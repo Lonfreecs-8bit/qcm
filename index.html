@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="QCM">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<title>QCM Trainer</title>
+</head>
+<body>
+<main id="view" aria-live="polite"></main>
+<nav id="tabs" aria-label="Navigation">
+  <a href="#/home" data-t="home"><i>⌂</i>Accueil</a>
+  <a href="#/train" data-t="train"><i>✎</i>Entraîner</a>
+  <a href="#/exam" data-t="exam"><i>⏱</i>Examen</a>
+  <a href="#/errors" data-t="errors"><i>⚑</i>Carnet</a>
+  <a href="#/settings" data-t="settings"><i>⚙</i>Réglages</a>
+</nav>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+// Construction des séances (fonctions pures, testables).
+export const EXAM_BLOCKS = { mi: 8, ms: 6, plexus: 2, sens: 4, parois: 3, cardio: 3, sn: 3, dig: 3, rachis: 2, uro: 1, intro: 1 }; // = 36
+
+export const scorable = it => Array.isArray(it.key) && !(it.flags || []).includes('image'); // les QCM sur schéma sont exclus (images absentes de la base)
+
+// stats : Map id -> { n, last, lastTs, box, due }
+export function pickExam(items, stats, rnd = Math.random) {
+  const pool = items.filter(scorable);
+  const byBlk = {};
+  pool.forEach(it => (byBlk[it.blk] ||= []).push(it));
+  const rank = it => { const s = stats.get(it.id); return (s ? 1 : 0) + rnd() * 0.5 + (s ? (s.lastTs || 0) / 1e15 : 0); };
+  const chosen = [], used = new Set();
+  for (const [b, n] of Object.entries(EXAM_BLOCKS)) {
+    (byBlk[b] || []).slice().sort((a, c) => rank(a) - rank(c)).slice(0, n).forEach(it => { chosen.push(it); used.add(it.id); });
+  }
+  const total = Object.values(EXAM_BLOCKS).reduce((a, b) => a + b, 0);
+  if (chosen.length < total) {
+    pool.filter(it => !used.has(it.id)).sort((a, c) => rank(a) - rank(c)).slice(0, total - chosen.length).forEach(it => chosen.push(it));
+  }
+  return shuffle(chosen, rnd);
+}
+
+export function shuffle(a, rnd = Math.random) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+export function todayPlan(items, stats, daysLeft, now = Date.now()) {
+  const pool = items.filter(scorable);
+  const due = pool.filter(it => { const s = stats.get(it.id); return s && s.due <= now; });
+  const unseen = pool.filter(it => !stats.has(it.id));
+  const horizon = Math.max(1, daysLeft - 3);
+  const newQuota = Math.min(unseen.length, Math.max(5, Math.min(40, Math.ceil(unseen.length / horizon))));
+  return { due, unseen, newQuota };
+}
+
+export function buildDaily(plan, rnd = Math.random) {
+  const due = shuffle(plan.due, rnd).slice(0, 40);
+  const fresh = shuffle(plan.unseen, rnd).slice(0, plan.newQuota);
+  return shuffle(due.concat(fresh), rnd);
+}
+
+export function filterItems(items, f, stats) {
+  return items.filter(it => {
+    if (!scorable(it)) return false;
+    if (f.blk && f.blk !== 'all' && it.blk !== f.blk) return false;
+    if (f.ch && (!it.tut || it.tut.ch !== f.ch)) return false;
+    if (f.src && f.src !== 'all' && it.src !== f.src) return false;
+    if (f.unseen && stats.has(it.id)) return false;
+    if (f.weak) { const s = stats.get(it.id); if (!s || s.last >= 1) return false; }
+    return true;
+  });
+}
