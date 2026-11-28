@@ -7,6 +7,8 @@ export function validateBase(doc) {
   if (doc.kind !== 'qcm-base') errors.push('Champ "kind" attendu : "qcm-base".');
   if (doc.schemaVersion !== 1) errors.push(`schemaVersion ${doc.schemaVersion} non pris en charge (attendu : 1).`);
   if (!Array.isArray(doc.items)) { errors.push('Champ "items" manquant.'); return { ok: false, errors, items: [] }; }
+  if (doc.exam != null && (typeof doc.exam !== 'object' || Array.isArray(doc.exam) || !Object.values(doc.exam).length
+    || Object.values(doc.exam).some(n => !Number.isInteger(n) || n < 1))) errors.push('Champ "exam" invalide : attendu { "bloc": nombre entier ≥ 1, … }.');
   const seen = new Set(), items = [];
   doc.items.forEach((it, i) => {
     const where = `QCM n°${i + 1}${it && it.id ? ' (' + it.id + ')' : ''}`;
@@ -39,5 +41,7 @@ export function parseCorrections(text) {
 export function validateBackup(doc) {
   if (!doc || doc.kind !== 'qcm-backup' || doc.schemaVersion !== 1) return { ok: false, errors: ['Ce n\'est pas une sauvegarde de cette app.'] };
   if (!Array.isArray(doc.attempts)) return { ok: false, errors: ['Sauvegarde sans historique.'] };
+  for (const k of ['state', 'notes', 'corrections']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
+  if ((doc.state || []).some(s => !s || typeof s.id !== 'string') || (doc.notes || []).some(n => !n || typeof n.id !== 'string')) return { ok: false, errors: ['Sauvegarde invalide : entrée sans identifiant.'] };
   return { ok: true, errors: [] };
 }

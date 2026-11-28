@@ -22,7 +22,8 @@ export function next(state, sc, now = Date.now(), examDate = null) {
   if (examDate) {
     const exam = startOfDay(new Date(examDate + 'T00:00:00').getTime());
     const cap = exam - DAY; // dernière révision la veille
-    if (due > cap) due = Math.max(cap, startOfDay(now) + DAY * (sc < 1 ? 1 : 0));
+    // Jamais « dû » le jour même : sinon un QCM réussi la veille de l'examen reviendrait aussitôt dans la séance.
+    if (due > cap) due = Math.max(cap, startOfDay(now) + DAY);
   }
   return { box, due };
 }

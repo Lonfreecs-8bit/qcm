@@ -2,7 +2,7 @@ import * as DB from './db.js';
 import { LETTERS, fautes, scoreFromFautes, fmt } from './scoring.js';
 import { next as nextState, daysUntil } from './scheduler.js';
 import { validateBase, parseCorrections, validateBackup } from './validate.js';
-import { pickExam, todayPlan, buildDaily, filterItems, scorable, EXAM_BLOCKS } from './select.js';
+import { pickExam, todayPlan, buildDaily, filterItems, scorable, examTotal, EXAM_BLOCKS } from './select.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -10,7 +10,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const S = {
-  items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [],
+  items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [], examBlocks: EXAM_BLOCKS,
   settings: { examDate: DEFAULT_EXAM }, session: null, pending: null, mode: 'indexeddb', lastExam: null, lastBackup: null, attempts: 0,
 };
 let timerId = null;
@@ -43,7 +43,7 @@ async function load() {
   S.lastBackup = (await DB.kvGet('lastBackup')) || null;
   S.attempts = (await DB.getAll('attempts')).length;
   const meta = await DB.kvGet('meta');
-  if (meta) { S.blocks = meta.blocks || {}; S.chapters = meta.chapters || []; }
+  if (meta) { S.blocks = meta.blocks || {}; S.chapters = meta.chapters || []; S.examBlocks = meta.exam || EXAM_BLOCKS; }
   const saved = await DB.kvGet('examSession');
   if (saved && saved.endAt) S.pending = saved;
 }
@@ -91,7 +91,7 @@ function viewHome() {
     <div class="card"><h3>Séance du jour</h3>
       <p class="mut"><b>${plan.due.length}</b> à revoir · <b>${plan.newQuota}</b> nouveaux (objectif calculé pour finir avant l'examen)</p>
       <button class="pri big" id="daily" ${dailyN ? '' : 'disabled'}>Lancer · ${dailyN} QCM</button></div>
-    <div class="grid2"><button id="gtrain">Entraînement ciblé</button><button id="gexam">Examen blanc (36)</button></div>
+    <div class="grid2"><button id="gtrain">Entraînement ciblé</button><button id="gexam">Examen blanc (${examTotal(S.examBlocks)})</button></div>
     ${sure ? `<div class="card" style="margin-top:12px"><b>${sure}</b> erreur${sure > 1 ? 's' : ''} où tu étais « sûr de toi » : à traiter en priorité. <a href="#/errors" style="color:var(--acc)">Voir le carnet</a></div>` : ''}
     <h2>Progression par bloc</h2>
     <div class="card">${need.map(o => {
@@ -111,7 +111,7 @@ function viewTrain() {
   if (!S.items.length) return go('home');
   const blocks = Object.entries(S.blocks).filter(([b]) => b !== 'inconnu');
   v.innerHTML = `<h1>Entraînement</h1><div class="card">
-    <label class="f">Bloc</label><select id="fb"><option value="all">Tous les blocs</option>${blocks.map(([b, l]) => `<option value="${b}">${esc(l)}</option>`).join('')}</select>
+    <label class="f">Bloc</label><select id="fb"><option value="all">Tous les blocs</option>${blocks.map(([b, l]) => `<option value="${esc(b)}">${esc(l)}</option>`).join('')}</select>
     <label class="f">Chapitre du TutAnat</label><select id="fc"><option value="0">Tous</option>${S.chapters.map(c => `<option value="${c.n}">Ch${c.n} · ${esc(c.name)}</option>`).join('')}</select>
     <label class="f">Source</label><select id="fs"><option value="all">Annales + examens blancs</option><option value="annales">Annales uniquement</option><option value="eb">Examens blancs uniquement</option></select>
     <label class="f">Nombre de QCM</label><select id="fn"><option>10</option><option selected>20</option><option>36</option><option value="0">Tous</option></select>
@@ -137,10 +137,14 @@ function startSession(mode, list, tab) {
   go('q');
 }
 
-function startExamSession(list, saved) {
+async function startExamSession(list, saved) {
+  // On ne garde que les QCM encore présents dans la base, et on construit list et ans à partir de la MÊME liste d'ids
+  // (sinon les réponses se décalent d'une question quand un QCM a disparu).
+  const ids = saved ? saved.ids.filter(id => S.byId.has(id)) : [];
+  if (saved && !ids.length) { await DB.kvDel('examSession'); S.pending = null; toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
   S.session = saved ? {
-    mode: 'exam', tab: 'exam', list: saved.ids.map(id => S.byId.get(id)).filter(Boolean), i: 0, startTs: saved.startTs, endAt: saved.endAt,
-    ans: saved.ids.map(id => ({ picked: saved.picked[id] || [], conf: null, done: false, score: null })),
+    mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, startTs: saved.startTs, endAt: saved.endAt,
+    ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], conf: null, done: false, score: null })),
   } : {
     mode: 'exam', tab: 'exam', list, i: 0, startTs: Date.now(), endAt: Date.now() + EXAM_MIN * 60000,
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })),
@@ -158,12 +162,12 @@ function viewExam() {
   if (!S.items.length) return go('home');
   const hasPending = S.pending && S.pending.endAt;
   v.innerHTML = `<h1>Examen blanc</h1><div class="card">
-    <p><b>36 QCM · ${EXAM_MIN} min</b>, répartis comme au concours (membre inférieur 8, membre supérieur 8, sens 4…).</p>
+    <p><b>${examTotal(S.examBlocks)} QCM · ${EXAM_MIN} min</b>, répartis par bloc comme au concours.</p>
     <p class="mut">Pas de correction avant la fin. Barème : 0 faute = 1 · 1 faute = 0,5 · 2 fautes = 0,2 · 3 fautes ou + = 0.</p>
     ${hasPending ? `<button class="pri big" id="resume">Reprendre l'examen en cours</button><p></p><button class="big" id="drop">Abandonner et recommencer</button>`
       : `<button class="pri big" id="start">Démarrer le chrono</button>`}</div>
     ${S.lastExam ? `<p class="mut">Dernier résultat : ${fmt(S.lastExam.score)} / ${S.lastExam.max} le ${new Date(S.lastExam.ts).toLocaleDateString('fr-FR')}.</p>` : ''}`;
-  const fresh = () => startExamSession(pickExam(S.items, S.stats));
+  const fresh = () => startExamSession(pickExam(S.items, S.stats, Math.random, S.examBlocks));
   if (hasPending) {
     $('#resume').onclick = () => startExamSession(null, S.pending);
     $('#drop').onclick = async () => { await DB.kvDel('examSession'); S.pending = null; fresh(); };
@@ -221,6 +225,7 @@ function viewQuestion() {
   const nl = $('.note-page');
   if (nl) { nl.onchange = () => saveNote(it, nl.value); nl.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nl.blur(); } }; }
   if (exam) {
+    clearInterval(timerId); // viewQuestion est rappelée à chaque clic : sans ça, un minuteur de plus s'empile à chaque fois
     const tick = () => {
       const left = Math.max(0, s.endAt - Date.now()), m = Math.floor(left / 60000), sec = Math.floor(left % 60000 / 1000);
       const el = $('#tm'); if (!el) return clearInterval(timerId);
@@ -255,9 +260,11 @@ async function saveNote(it, page) {
   toast('Page enregistrée');
 }
 
-async function record(it, a, mode, ms) {
+// persist = false : on note la réponse (pour le résultat affiché) sans toucher à la progression ni à l'historique.
+async function record(it, a, mode, ms, persist = true) {
   const f = fautes(a.picked, it.key), sc = scoreFromFautes(f), now = Date.now();
   a.fautes = f; a.score = sc; a.done = true;
+  if (!persist) return;
   const prev = S.stats.get(it.id);
   const ns = nextState(prev ? { box: prev.box, due: prev.due } : undefined, sc, now, S.settings.examDate);
   const st = { id: it.id, box: ns.box, due: ns.due, n: (prev ? prev.n : 0) + 1, last: sc, lastTs: now, lastConf: a.conf || null };
@@ -281,7 +288,8 @@ async function advance() {
 
 async function finishExam() {
   const s = S.session; if (!s || s.finishing) return; s.finishing = true; clearInterval(timerId);
-  for (let k = 0; k < s.list.length; k++) await record(s.list[k], s.ans[k], 'exam', null);
+  // Une question laissée sans aucune case cochée compte dans la note, mais n'entre pas dans la progression ni le carnet d'erreurs.
+  for (let k = 0; k < s.list.length; k++) await record(s.list[k], s.ans[k], 'exam', null, s.ans[k].picked.length > 0);
   const score = s.ans.reduce((x, a) => x + a.score, 0);
   S.lastExam = { score, max: s.list.length, ts: Date.now(), mins: Math.round((Date.now() - s.startTs) / 60000) };
   await DB.kvSet('lastExam', S.lastExam);
@@ -394,7 +402,7 @@ async function previewBase(file) {
     const old = new Map(S.byId);
     const merged = r.items.map(it => { const o = old.get(it.id); return o && o.ksrc === 'claude' && !Array.isArray(it.key) ? o : it; });
     await DB.putMany('items', merged);
-    await DB.kvSet('meta', { blocks: doc.blocks || S.blocks, chapters: (doc.tut && doc.tut.chapters) || S.chapters });
+    await DB.kvSet('meta', { blocks: doc.blocks || S.blocks, chapters: (doc.tut && doc.tut.chapters) || S.chapters, exam: doc.exam || S.examBlocks });
     await load(); toast(`${merged.length} QCM importés`); go('home');
   };
 }
@@ -428,15 +436,14 @@ async function importBackup(file) {
   if (!file) return;
   let doc; try { doc = await readJSON(file); } catch { return toast('Fichier illisible.'); }
   const r = validateBackup(doc); if (!r.ok) return toast(r.errors[0]);
-  await DB.clear('attempts'); for (const a of doc.attempts) await DB.put('attempts', a);
-  await DB.clear('state'); await DB.putMany('state', doc.state || []);
-  await DB.clear('notes'); await DB.putMany('notes', doc.notes || []);
-  if (doc.settings) await DB.kvSet('settings', doc.settings);
-  if (doc.lastExam) await DB.kvSet('lastExam', doc.lastExam);
-  if (doc.corrections && doc.corrections.length) {
-    const upd = doc.corrections.map(c => S.byId.get(c.id) && { ...S.byId.get(c.id), key: c.key, ksrc: 'claude' }).filter(Boolean);
-    if (upd.length) await DB.putMany('items', upd);
-  }
+  // Tout est préparé d'abord, puis écrit en UNE transaction : si ça échoue, l'ancienne progression reste intacte.
+  const ops = [{ store: 'attempts', clear: true }, ...doc.attempts.map(a => ({ store: 'attempts', put: a })),
+    { store: 'state', clear: true }, ...(doc.state || []).map(s => ({ store: 'state', put: s })),
+    { store: 'notes', clear: true }, ...(doc.notes || []).map(n => ({ store: 'notes', put: n }))];
+  if (doc.settings) ops.push({ store: 'kv', put: doc.settings, key: 'settings' });
+  if (doc.lastExam) ops.push({ store: 'kv', put: doc.lastExam, key: 'lastExam' });
+  (doc.corrections || []).forEach(c => { const it = S.byId.get(c.id); if (it && Array.isArray(c.key)) ops.push({ store: 'items', put: { ...it, key: c.key, ksrc: 'claude' } }); });
+  try { await DB.transact(ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
   await load(); toast('Sauvegarde restaurée'); viewSettings();
 }
 

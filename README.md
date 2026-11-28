@@ -1,6 +1,6 @@
 # QCM Trainer
 
-Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5 PASS/L.AS), sur iPad et PC. Elle fonctionne hors-ligne et ne dépend d'aucun serveur : toutes les données restent sur l'appareil.
+Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS 1), sur iPad et PC. Elle fonctionne hors-ligne et ne dépend d'aucun serveur : toutes les données restent sur l'appareil.
 
 > Ce dépôt contient **uniquement le code**. Les QCM, les annales et le contenu du TutAnat n'y figurent pas (ils appartiennent à leurs auteurs). La base de QCM s'importe depuis l'app.
 
@@ -8,7 +8,7 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5 PASS
 
 - **Séance du jour** : QCM à revoir (répétition espacée) + nouveaux QCM. Le quota est calculé pour tout couvrir avant la date d'examen, et les révisions sont plafonnées à la veille de l'examen.
 - **Entraînement ciblé** : filtres par bloc, chapitre du TutAnat, source (annales / examens blancs), QCM non vus, ou erreurs seulement.
-- **Examen blanc** : 36 QCM en 45 min, répartis comme au concours. Le chrono reste juste si l'app est fermée, et l'examen peut être repris.
+- **Examen blanc** : 36 QCM en 45 min, répartis comme au concours. Le chrono reste juste si l'app est fermée, et l'examen peut être repris. Les questions laissées sans réponse comptent dans la note mais n'entrent pas dans le carnet d'erreurs.
 - **Correction détaillée** : verdict par proposition (coché, oublié, coché à tort), justification quand elle existe, errata signalés.
 - **Repère TutAnat** : chaque QCM indique son chapitre et ses pages. Une page exacte personnelle peut être ajoutée.
 - **Carnet d'erreurs** : classé par chapitre, avec un filtre « sûr de moi » pour les erreurs commises avec certitude.
@@ -58,6 +58,7 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 ```
 
 - `key` : lettres exactes. S'il vaut `null`, le QCM est chargé mais non noté.
+- `exam` (facultatif) : répartition de l'examen blanc par bloc, par exemple `"exam": { "mi": 8, "ms": 6, "sens": 4 }`. Sans ce champ, la répartition par défaut du code (36 QCM) s'applique.
 - Les corrections peuvent s'ajouter plus tard depuis Réglages (JSON ou JSONL avec `id` et `bonnes_reponses_claude`). Un corrigé du Tutorat n'est jamais écrasé.
 - Les QCM dont l'énoncé repose sur un schéma sont exclus de la notation.
 
@@ -82,8 +83,8 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 ## Mise à jour
 
 1. Remplacer les fichiers modifiés sur GitHub (Add file → Upload files).
-2. **Changer la version du cache dans `sw.js`** (`qcm-trainer-v1` → `qcm-trainer-v2`, etc.). Sans cela, l'ancienne version peut rester affichée.
-3. Recharger l'app deux fois (ou supprimer et réinstaller l'icône).
+2. Ouvrir l'app, puis la fermer et la rouvrir : la nouvelle version est téléchargée en arrière-plan au premier lancement et affichée au suivant.
+3. Seulement si des fichiers ont été ajoutés ou retirés : changer la version du cache dans `sw.js` (`qcm-trainer-v2` → `qcm-trainer-v3`, etc.).
 
 La progression n'est pas touchée par une mise à jour.
 

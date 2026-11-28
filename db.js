@@ -49,6 +49,21 @@ export async function del(store, key) {
   if (!db) { mem[store].delete(key); return; }
   return wrap(tx(store, 'readwrite').delete(key));
 }
+// Exécute une liste d'opérations dans UNE transaction : tout est écrit, ou rien (en cas d'erreur, l'ancien état reste intact).
+// ops : { store, clear: true } | { store, put: valeur, key?: clé }
+export async function transact(ops) {
+  if (!ops.length) return;
+  if (!db) { for (const o of ops) { if (o.clear) await clear(o.store); else await put(o.store, o.put, o.key); } return; }
+  const names = [...new Set(ops.map(o => o.store))];
+  await new Promise((res, rej) => {
+    const t = db.transaction(names, 'readwrite');
+    t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('transaction annulée'));
+    for (const o of ops) {
+      const s = t.objectStore(o.store);
+      if (o.clear) s.clear(); else if (o.key !== undefined) s.put(o.put, o.key); else s.put(o.put);
+    }
+  });
+}
 export const kvGet = k => get('kv', k);
 export const kvSet = (k, v) => put('kv', v, k);
 export const kvDel = k => del('kv', k);

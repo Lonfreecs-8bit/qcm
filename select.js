@@ -4,16 +4,19 @@ export const EXAM_BLOCKS = { mi: 8, ms: 6, plexus: 2, sens: 4, parois: 3, cardio
 export const scorable = it => Array.isArray(it.key) && !(it.flags || []).includes('image'); // les QCM sur schéma sont exclus (images absentes de la base)
 
 // stats : Map id -> { n, last, lastTs, box, due }
-export function pickExam(items, stats, rnd = Math.random) {
+export const examTotal = (blocks = EXAM_BLOCKS) => Object.values(blocks).reduce((a, b) => a + b, 0);
+
+// blocks : répartition par bloc { clé: nombre } ; par défaut EXAM_BLOCKS, ou celle fournie par la base (champ "exam").
+export function pickExam(items, stats, rnd = Math.random, blocks = EXAM_BLOCKS) {
   const pool = items.filter(scorable);
   const byBlk = {};
   pool.forEach(it => (byBlk[it.blk] ||= []).push(it));
   const rank = it => { const s = stats.get(it.id); return (s ? 1 : 0) + rnd() * 0.5 + (s ? (s.lastTs || 0) / 1e15 : 0); };
   const chosen = [], used = new Set();
-  for (const [b, n] of Object.entries(EXAM_BLOCKS)) {
+  for (const [b, n] of Object.entries(blocks)) {
     (byBlk[b] || []).slice().sort((a, c) => rank(a) - rank(c)).slice(0, n).forEach(it => { chosen.push(it); used.add(it.id); });
   }
-  const total = Object.values(EXAM_BLOCKS).reduce((a, b) => a + b, 0);
+  const total = examTotal(blocks);
   if (chosen.length < total) {
     pool.filter(it => !used.has(it.id)).sort((a, c) => rank(a) - rank(c)).slice(0, total - chosen.length).forEach(it => chosen.push(it));
   }
