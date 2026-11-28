@@ -1,6 +1,6 @@
 # QCM Trainer
 
-Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS 1), sur iPad et PC. Elle fonctionne hors-ligne et ne dépend d'aucun serveur : toutes les données restent sur l'appareil.
+Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5 PASS/L.AS), sur iPad et PC. Elle fonctionne hors-ligne et ne dépend d'aucun serveur : toutes les données restent sur l'appareil.
 
 > Ce dépôt contient **uniquement le code**. Les QCM, les annales et le contenu du TutAnat n'y figurent pas (ils appartiennent à leurs auteurs). La base de QCM s'importe depuis l'app.
 
