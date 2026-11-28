@@ -13,6 +13,8 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Repère TutAnat** : chaque QCM indique son chapitre et ses pages. Une page exacte personnelle peut être ajoutée.
 - **Carnet d'erreurs** : classé par chapitre, avec un filtre « sûr de moi » pour les erreurs commises avec certitude.
 - **Sauvegarde** : export / import de la progression (JSON).
+- **Apparence** (Réglages) : thème Auto / Sombre / Clair, 7 couleurs d'accent (glace par défaut, bleu, violet pastel, rose, vert, ambre, graphite), navigation Auto / Latérale / Horizontale, animations Auto / Complètes / Réduites. Ces choix sont propres à chaque appareil et ne font pas partie de la sauvegarde.
+- **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `5` pour changer d'écran (ou `G` puis `H T E C R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
 
 ## Barème
 
@@ -72,7 +74,10 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `style.css` | Interface |
-| `app.js` | Écrans et navigation |
+| `app.js` | Écrans, navigation, réglages, clavier |
+| `palette.js` | Palette de commandes et aide des raccourcis |
+| `icons.js`, `motion.js`, `stats.js` | Icônes, animations, série de jours |
+| `fonts/` | Police Inter (3 graisses, sous-ensemble latin) |
 | `db.js` | Stockage IndexedDB |
 | `scoring.js` | Barème |
 | `scheduler.js` | Répétition espacée et plafond d'examen |
