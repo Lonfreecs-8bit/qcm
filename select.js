@@ -44,11 +44,23 @@ export function buildDaily(plan, rnd = Math.random) {
   return shuffle(due.concat(fresh), rnd);
 }
 
+// Proportions de l'examen ramenées à n QCM (plus forts restes), pour une course rapide.
+export function scaleBlocks(blocks = EXAM_BLOCKS, n = 10) {
+  const tot = examTotal(blocks) || 1, rows = Object.entries(blocks).map(([b, k]) => { const x = k * n / tot; return { b, k: Math.floor(x), r: x - Math.floor(x) }; });
+  let left = n - rows.reduce((t, x) => t + x.k, 0);
+  rows.slice().sort((a, c) => c.r - a.r).forEach(x => { if (left > 0) { x.k++; left--; } });
+  return Object.fromEntries(rows.filter(x => x.k > 0).map(x => [x.b, x.k]));
+}
+export const pickQuick = (items, stats, n = 10, rnd = Math.random, blocks = EXAM_BLOCKS) => pickExam(items, stats, rnd, scaleBlocks(blocks, n));
+
+// f.blk / f.ch : 'all' ou 0 (tout), une valeur, ou un tableau de valeurs (vide = tout).
+const asSet = (v, none) => (Array.isArray(v) ? (v.length ? new Set(v) : null) : v && v !== none ? new Set([v]) : null);
 export function filterItems(items, f, stats) {
+  const blks = asSet(f.blk, 'all'), chs = asSet(f.ch, 0);
   return items.filter(it => {
     if (!scorable(it)) return false;
-    if (f.blk && f.blk !== 'all' && it.blk !== f.blk) return false;
-    if (f.ch && (!it.tut || it.tut.ch !== f.ch)) return false;
+    if (blks && !blks.has(it.blk)) return false;
+    if (chs && (!it.tut || !chs.has(it.tut.ch))) return false;
     if (f.src && f.src !== 'all' && it.src !== f.src) return false;
     if (f.unseen && stats.has(it.id)) return false;
     if (f.weak) { const s = stats.get(it.id); if (!s || s.last >= 1) return false; }

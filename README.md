@@ -7,7 +7,10 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 ## Fonctionnalités
 
 - **Séance du jour** : QCM à revoir (répétition espacée) + nouveaux QCM. Le quota est calculé pour tout couvrir avant la date d'examen, et les révisions sont plafonnées à la veille de l'examen.
-- **Entraînement ciblé** : filtres par bloc, chapitre du TutAnat, source (annales / examens blancs), QCM non vus, ou erreurs seulement.
+- **Entraînement en 3 étapes** : (1) entraînements **recommandés** lancés en un toucher (erreurs « sûr de moi », chapitre le plus faible, bloc à découvrir, révision express) et « comme la dernière fois » ; (2) **bibliothèque** de blocs et de chapitres avec recherche (« genou », « 22 ») et sélection multiple, chaque carte montrant la progression et la médaille de maîtrise ; (3) options en pastilles (quels QCM, source, nombre).
+- **Écrans sans défilement** (iPad et PC) : Accueil, Entraînement, question, examen et bilan tiennent dans l'écran ; le texte d'une question longue se resserre automatiquement, et seules certaines listes défilent dans leur carte. Sur téléphone, défilement normal.
+- **Récompenses** : chaque réponse rapporte de l'XP (10 × la note, + 5 pour un QCM parfait), qui fait monter de niveau (avec un titre). 16 **badges** à débloquer (sans-faute, séries, examens, chapitre en or, courses…) et une **maîtrise par chapitre** Bronze / Argent / Or. Tout est recalculé à partir des réponses : rien de plus à sauvegarder. Onglet Stats → Récompenses.
+- **Bonne réponse satisfaisante** : éclats, petit son (réglable dans Réglages → Sons), « +15 XP » qui s'envole, bannière de niveau et de badge.
 - **Examen blanc** : 36 QCM en 45 min, répartis comme au concours. Le chrono reste juste si l'app est fermée, et l'examen peut être repris. Les questions laissées sans réponse comptent dans la note mais n'entrent pas dans le carnet d'erreurs.
 - **Correction détaillée** : verdict par proposition (coché, oublié, coché à tort), justification quand elle existe, errata signalés.
 - **Repère TutAnat** : chaque QCM indique son chapitre et ses pages. Une page exacte personnelle peut être ajoutée.
@@ -16,8 +19,8 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Historique des sessions** (Stats → Historique) : toutes les séances, entraînements et examens, filtrables par statut et par mode. On peut rouvrir le bilan d'une session terminée, **reprendre** une session en pause, en supprimer une ou plusieurs (option : retirer aussi leurs réponses de la progression, la répétition espacée est alors recalculée).
 - **Reprise automatique** : un entraînement est sauvegardé à chaque réponse. Fenêtre fermée ou app quittée = session en pause, proposée sur l'accueil. Un examen solo repris après fermeture récupère le temps restant (le temps passé hors de l'app n'est pas décompté) ; une course suit toujours l'horloge du serveur.
 - **Sauvegarde complète** : l'export contient réponses, répétition espacée, notes de page, historique des sessions, corrections et (au choix) la base de QCM. L'import propose **Fusionner** (ajoute ce qui manque, sans rien supprimer : idéal iPad + PC, refaire une fusion ne duplique rien) ou **Remplacer**. Les anciennes sauvegardes restent lisibles.
-- **Groupe (mode en ligne, facultatif)** : code de groupe, classement (aujourd'hui, 7 jours, total), tableau chapitres × membres, détail par personne, et **course d'examen blanc** en direct. Voir « Mode en ligne » plus bas.
-- **Apparence** (Réglages) : thème Auto / Sombre / Clair, 7 couleurs d'accent (glace par défaut, bleu, violet pastel, rose, vert, ambre, graphite), navigation Auto / Latérale / Horizontale, animations Auto / Complètes / Réduites. Ces choix sont propres à chaque appareil et ne font pas partie de la sauvegarde.
+- **Groupe (mode en ligne, facultatif)** : code de groupe, carte Groupe sur l'accueil (qui a révisé aujourd'hui, ta place de la semaine), **défi de la semaine** commun, classement (aujourd'hui, 7 jours, total, niveau), tableau chapitres × membres, détail par personne, **course rapide** (10 QCM, 10 min) et **course d'examen blanc** en direct. Voir « Mode en ligne » plus bas.
+- **Apparence** (Réglages) : thème Auto / Sombre / Clair, 7 couleurs d'accent (glace par défaut, bleu, violet pastel, rose, vert, ambre, graphite), navigation Auto / Latérale / Horizontale, animations Auto / Complètes / Réduites, sons Activés / Désactivés. Ces choix sont propres à chaque appareil et ne font pas partie de la sauvegarde.
 - **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `7` pour changer d'écran (ou `G` puis `H T E C S G R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
 
 ## Barème
@@ -79,6 +82,10 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 |---|---|
 | `index.html`, `style.css` | Interface |
 | `app.js` | Écrans, navigation, réglages, clavier |
+| `train.js` | Écran Entraînement en étapes (recommandé, bibliothèque, options) |
+| `recommend.js` | Entraînements recommandés |
+| `gamify.js` | XP, niveaux, maîtrise par chapitre, badges |
+| `fx.js` | Effets de récompense (éclats, son, « +XP ») |
 | `palette.js` | Palette de commandes et aide des raccourcis |
 | `icons.js`, `motion.js`, `stats.js` | Icônes, animations, série de jours |
 | `analytics.js` | Calculs des statistiques, CSV, reconstruction de la répétition espacée |
@@ -91,6 +98,7 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 | `select.js` | Construction des séances et de l'examen |
 | `validate.js` | Validation des imports |
 | `sw.js`, `manifest.json`, icônes | Mode hors-ligne et installation |
+| `tests/`, `package.json` | Tests des fonctions pures (`npm test`, Node 20+), inutiles pour utiliser l'app |
 
 ## Mise à jour
 
@@ -123,11 +131,13 @@ Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de cha
 4. Les coller dans `config.js` (`url` et `key`), puis pousser le dépôt. Ne jamais y mettre la clé `service_role` ni `secret`.
 5. Sur chaque appareil, ouvrir l'app, aller dans **Groupe**, puis créer un groupe (un seul membre) ou le rejoindre avec le code à 6 caractères (ou le lien d'invitation).
 
+**Déjà installé avant la version 4 ?** Relancer une fois `supabase/schema.sql` dans le SQL Editor : il ajoute l'XP des membres (classement « Niveau ») et le décompte du défi de la semaine. Sans cette mise à jour, tout fonctionne, mais l'XP des autres membres s'affiche « — » et le défi compte les 7 derniers jours.
+
 Pour que tout le monde voie les mêmes QCM dans une course, chacun doit avoir importé **le même `qcm-base.json`**.
 
 ### Course d'examen blanc
 
-Un membre lance une course, les autres la rejoignent depuis l'onglet Groupe, puis l'organisateur démarre pour tous : compte à rebours de 10 s à l'horloge du serveur, mêmes QCM, même durée. Pendant l'épreuve, chacun voit la **progression** des autres (questions répondues) mais pas leurs notes. Les notes apparaissent une fois qu'on a fini soi-même. Si la connexion tombe en cours de route, l'épreuve continue et la note part à la reconnexion (jusqu'à 24 h après).
+Un membre lance une course (**rapide** : 10 QCM en 10 minutes, répartis comme l'examen ; ou **examen blanc** complet), les autres la rejoignent depuis l'onglet Groupe ou l'accueil, puis l'organisateur démarre pour tous : compte à rebours de 10 s à l'horloge du serveur, mêmes QCM, même durée. Pendant l'épreuve, chacun voit la **progression** des autres (questions répondues) mais pas leurs notes. Les notes apparaissent une fois qu'on a fini soi-même. Si la connexion tombe en cours de route, l'épreuve continue et la note part à la reconnexion (jusqu'à 24 h après).
 
 ### Limites à connaître
 

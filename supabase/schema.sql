@@ -252,11 +252,14 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   me qcm_members; g qcm_groups; now_ms bigint := _qcm_now();
   tz_ms bigint := (greatest(-840, least(840, coalesce(p_tz, 0))))::bigint * 60000;
-  v_today int; v_members jsonb; v_races jsonb;
+  v_today int; v_members jsonb; v_races jsonb; v_days bigint; v_monday bigint;
 begin
   me := _qcm_me(p_token);
   select * into g from qcm_groups where id = me.group_id;
   v_today := _qcm_daykey(now_ms, tz_ms);
+  -- Lundi 0 h, heure de l'appareil (le 1er janvier 1970 était un jeudi) : début du défi de la semaine.
+  v_days := floor((now_ms + tz_ms)::numeric / 86400000)::bigint;
+  v_monday := (v_days - ((v_days + 3) % 7)) * 86400000 - tz_ms;
   update qcm_members set last_seen = now() where id = me.id and last_seen < now() - interval '20 seconds';
 
   with mem as (select * from qcm_members where group_id = g.id),
@@ -265,7 +268,10 @@ begin
   tot as (
     select member_id, count(*) as n,
            count(*) filter (where ts >= now_ms - 7 * 86400000::bigint) as wk,
-           count(*) filter (where _qcm_daykey(ts, tz_ms) = v_today) as td
+           count(*) filter (where _qcm_daykey(ts, tz_ms) = v_today) as td,
+           count(*) filter (where ts >= v_monday) as wc,
+           -- même formule que l'app (gamify.js) : 10 × la note, + 5 pour un QCM parfait
+           sum(round((score * 10)::numeric) + case when score >= 1 then 5 else 0 end)::bigint as xp
     from ev group by member_id),
   dys as (
     select member_id, jsonb_agg(dk order by dk desc) as days
@@ -281,6 +287,7 @@ begin
       'id', mem.id, 'pseudo', mem.pseudo, 'share', mem.share,
       'last_seen', (extract(epoch from mem.last_seen) * 1000)::bigint,
       'total', coalesce(tot.n, 0), 'today', coalesce(tot.td, 0), 'week', coalesce(tot.wk, 0),
+      'wk_cal', coalesce(tot.wc, 0), 'xp', coalesce(tot.xp, 0),
       'days', coalesce(dys.days, '[]'::jsonb),
       'seen', case when mem.share = 'all' or mem.id = me.id then coalesce(sn.seen, 0) end,
       'avg', case when mem.share = 'all' or mem.id = me.id then round(sn.avg::numeric, 3) end,

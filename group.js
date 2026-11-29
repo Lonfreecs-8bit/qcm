@@ -24,7 +24,7 @@ const ERR = {
   pseudo_taken: 'Ce pseudo est déjà pris dans ce groupe.', bad_pseudo: 'Pseudo : 1 à 24 caractères.', bad_name: 'Nom du groupe : 1 à 40 caractères.',
   token_in_use: "Cette clé est déjà utilisée dans un autre groupe : quitte-le d'abord.", group_full: 'Le groupe est complet (40 membres).',
   race_active: 'Une course est déjà en cours dans le groupe.', race_closed: "Cette course n'accepte plus de joueurs.", race_not_found: 'Course introuvable.',
-  not_host: "Seul l'organisateur peut faire ça.", no_group: "Tu n'es dans aucun groupe.",
+  not_host: "Seul l'organisateur peut faire ça.", no_group: "Tu n'es dans aucun groupe.", no_base: "Importe d'abord ta base de QCM.",
 };
 const errMsg = e => ERR[e && e.code] || `Erreur du serveur (${(e && e.code) || 'inconnue'}).`;
 const ago = t => {
@@ -105,12 +105,27 @@ function totals() {
   return { ch, blk };
 }
 // Liste des membres, « moi » complété par les données locales (toujours à jour, même si l'envoi n'est pas fini).
-function members() {
-  const id = Cloud.me(), loc = localMe();
-  const list = (G.stats ? G.stats.members : []).map(m => (m.id === id.member ? { ...m, seen: loc.seen, avg: loc.avg, ch: loc.ch, blk: loc.blk, days: loc.days.length ? loc.days : m.days } : m));
-  if (!list.some(m => m.id === id.member)) list.unshift({ id: id.member, pseudo: id.pseudo, share: id.share, total: C.S.attempts, today: 0, week: 0, last_seen: Date.now(), seen: loc.seen, avg: loc.avg, ch: loc.ch, blk: loc.blk, days: loc.days });
+// xp : calculée par le serveur depuis la mise à jour de schema.sql (absente sinon) ; wk : réponses depuis lundi (repli : 7 derniers jours).
+function members(stats = G.stats) {
+  const id = Cloud.me(), loc = localMe(), xp = C.myXp();
+  const wkOf = m => (m.wk_cal != null ? m.wk_cal : m.week || 0);
+  const list = (stats ? stats.members : []).map(m => (m.id === id.member ? { ...m, seen: loc.seen, avg: loc.avg, ch: loc.ch, blk: loc.blk, days: loc.days.length ? loc.days : m.days, xp, wk: Math.max(C.myWeek(), wkOf(m)) } : { ...m, xp: m.xp == null ? null : m.xp, wk: wkOf(m) }));
+  if (!list.some(m => m.id === id.member)) list.unshift({ id: id.member, pseudo: id.pseudo, share: id.share, total: C.S.attempts, today: 0, week: 0, last_seen: Date.now(), seen: loc.seen, avg: loc.avg, ch: loc.ch, blk: loc.blk, days: loc.days, xp, wk: C.myWeek() });
   return list.sort((a, b) => (a.id === id.member ? -1 : b.id === id.member ? 1 : 0));
 }
+// Défi de la semaine : objectif commun, 100 QCM par membre (au moins 200), du lundi au dimanche.
+function challenge(ms) {
+  const goal = Math.max(200, 100 * ms.length), done = ms.reduce((t, m) => t + (m.wk || 0), 0);
+  const d = new Date(), left = 7 - ((d.getDay() + 6) % 7);
+  return { goal, done, p: Math.min(1, done / goal), left, top: ms.slice().sort((a, b) => b.wk - a.wk).filter(m => m.wk > 0) };
+}
+function challengeHtml(ms, compact = false) {
+  const c = challenge(ms), { esc, plural } = C, ok = c.done >= c.goal;
+  return `<div class="chal ${ok ? 'won' : ''}"><div class="row between"><b>${ok ? 'Défi de la semaine réussi !' : 'Défi de la semaine'}</b><span class="num mut">${c.done} / ${c.goal} QCM</span></div>
+    <div class="pb chalbar"><i style="--p:${c.p.toFixed(3)}"></i></div>
+    <small class="num">${ok ? 'Bravo à tout le groupe.' : `Encore ${c.goal - c.done} QCM à plusieurs, ${c.left} jour${plural(c.left, '', 's')} restant${plural(c.left, '', 's')}.`}${!compact && c.top.length ? ' ' + c.top.slice(0, 4).map(m => `${esc(m.pseudo)} ${m.wk}`).join(' · ') : ''}</small></div>`;
+}
+const lvTag = m => (m.xp == null ? '' : ` <small class="lvt num">Niv. ${C.levelFor(m.xp).n}</small>`);
 const chapName = n => { const c = C.S.chapters.find(x => x.n === +n); return c ? `Ch${n}, ${c.name}` : `Ch${n}`; };
 const keyLabel = (tab, k) => (tab === 'ch' ? chapName(k) : (C.S.blocks[k] || k));
 
@@ -119,7 +134,7 @@ const keyLabel = (tab, k) => (tab === 'ch' ? chapName(k) : (C.S.blocks[k] || k))
 /* ====================================================================== */
 function renderShell() {
   const v = C.$('#view'), id = Cloud.me(), { esc } = C;
-  v.innerHTML = `<div class="page wide"><h1>${esc(id.name)}</h1><div id="g-top"></div><div id="g-alert"></div>
+  v.innerHTML = `<div class="page wide"><h1>${esc(id.name)}</h1><div id="g-top"></div><div id="g-alert"></div><section class="grp" id="g-chal" hidden></section>
     <div class="cols"><div><section class="grp" id="g-race"></section><section class="grp" id="g-board"></section></div>
     <div><section class="grp" id="g-map"></section><section class="grp" id="g-detail"></section></div></div>
     <section class="grp" id="g-set"></section></div>`;
@@ -175,19 +190,21 @@ function renderAlert() {
 }
 
 /* ---------- classement + progression ---------- */
-function renderStats() { renderBoard(); renderMap(); renderDetail(); }
+function renderStats() { renderChal(); renderBoard(); renderMap(); renderDetail(); }
+function renderChal() { const el = C.$('#g-chal'); if (!el) return; el.hidden = false; el.innerHTML = `<div class="pad2">${challengeHtml(members())}</div>`; }
 
 function renderBoard() {
   const el = C.$('#g-board'); if (!el) return;
   const { esc, ic } = C, id = Cloud.me(), now = Cloud.serverNow();
-  const key = { today: 'today', week: 'week', total: 'total' }[G.period];
-  const ms = members().slice().sort((a, b) => (b[key] - a[key]) || (b.total - a.total) || a.pseudo.localeCompare(b.pseudo));
-  const seg = [['today', "Aujourd'hui"], ['week', '7 jours'], ['total', 'Total']];
-  el.innerHTML = `<div class="ghead"><span>Classement</span><span class="seg" style="--n:3;--k:${seg.findIndex(s => s[0] === G.period)}" role="radiogroup" aria-label="Période">${seg.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === G.period}" data-v="${v}">${l}</button>`).join('')}</span></div>
-    <div class="tbl" role="table" aria-label="Classement du groupe"><div class="tr th gb" role="row"><span>Membre</span><span class="r">QCM</span><span class="r">Série</span><span class="r">Moy.</span></div>
+  const key = { today: 'today', week: 'week', total: 'total', xp: 'xp' }[G.period] || 'today';
+  const val = m => (m[key] == null ? -1 : m[key]);
+  const ms = members().slice().sort((a, b) => (val(b) - val(a)) || (b.total - a.total) || a.pseudo.localeCompare(b.pseudo));
+  const seg = [['today', "Aujourd'hui"], ['week', '7 jours'], ['total', 'Total'], ['xp', 'Niveau']];
+  el.innerHTML = `<div class="ghead"><span>Classement</span><span class="seg" style="--n:4;--k:${Math.max(0, seg.findIndex(s => s[0] === G.period))}" role="radiogroup" aria-label="Période">${seg.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === G.period}" data-v="${v}">${l}</button>`).join('')}</span></div>
+    <div class="tbl" role="table" aria-label="Classement du groupe"><div class="tr th gb" role="row"><span>Membre</span><span class="r">${key === 'xp' ? 'XP' : 'QCM'}</span><span class="r">Série</span><span class="r">Moy.</span></div>
     ${ms.map((m, i) => { const st = streak(new Set(m.days || [])), on = now - m.last_seen < 120000, mine = m.id === id.member, c = m.avg == null ? '' : C.colorFor(m.avg);
-      return `<div class="tr gb spot" role="row" data-id="${esc(m.id)}" tabindex="0"><span><i class="dot" style="background:${on ? 'var(--ok)' : 'var(--dim)'}" title="${on ? 'en ligne' : 'hors-ligne'}"></i><b>${i + 1}. ${esc(m.pseudo)}${mine ? ' <small>(toi)</small>' : ''}</b></span>
-        <span class="r num">${m[key]}</span><span class="r num">${st ? flame(16) + ' ' + st : '—'}</span><span class="r num" style="color:${m.avg == null ? 'var(--mut)' : C.colVar(c)}">${pct(m.avg)}</span></div>`; }).join('')}</div>
+      return `<div class="tr gb spot" role="row" data-id="${esc(m.id)}" tabindex="0"><span><i class="dot" style="background:${on ? 'var(--ok)' : 'var(--dim)'}" title="${on ? 'en ligne' : 'hors-ligne'}"></i><b>${i + 1}. ${esc(m.pseudo)}${mine ? ' <small>(toi)</small>' : ''}</b>${lvTag(m)}</span>
+        <span class="r num">${m[key] == null ? '—' : m[key]}</span><span class="r num">${st ? flame(16) + ' ' + st : '—'}</span><span class="r num" style="color:${m.avg == null ? 'var(--mut)' : C.colVar(c)}">${pct(m.avg)}</span></div>`; }).join('')}</div>
     ${G.stale ? `<p class="mut" style="padding:10px 22px;font-size:16px">Dernière mise à jour ${G.statsAt ? ago(G.statsAt) : 'inconnue'}.</p>` : ''}`;
   const sg = el.querySelector('.seg');
   sg.onclick = e => { const b = e.target.closest('button'); if (b) { G.period = b.dataset.v; renderBoard(); } };
@@ -297,17 +314,18 @@ function renderRace() {
   let r = G.race && G.race.phase !== 'cancelled' ? G.race : null;
   const unknown = G.race === undefined;
   if (r && r.phase === 'over' && now - r.created_ms > 6 * 3600e3) r = null; // une vieille course ne reste pas affichée
-  const tot = C.examTotal(), min = C.examMin;
+  const tot = C.examTotal(), min = C.examMin, on = C.S.items.length > 0;
+  const newBtns = (label = 'Lancer') => `<div class="row wrap"><button type="button" class="btn pri big grow brk" id="r-quick" ${on ? '' : 'disabled'}>${ic('bolt')}Course rapide · 10 QCM, 10 min</button><button type="button" class="btn big grow brk" id="r-new" ${on ? '' : 'disabled'}>${label === 'Lancer' ? 'Examen blanc' : 'Nouvel examen blanc'} · ${tot} QCM, ${min} min</button></div>`;
   const missing = r ? r.ids.filter(x => !C.S.byId.has(x)).length : 0;
   const soloPending = C.S.pending && C.S.pending.endAt && !C.S.pending.race;
-  const idle = `<p class="mut">Les mêmes ${tot} QCM pour tout le monde, ${min} minutes, départ synchronisé. Les notes des autres ne s'affichent que quand tu as fini.</p>
+  const idle = `<p class="mut">Les mêmes QCM pour tout le monde, départ synchronisé. Les notes des autres ne s'affichent que quand tu as fini.</p>
     ${soloPending ? '<p class="mut">Ton examen solo en cours sera abandonné si tu lances ou rejoins une course.</p>' : ''}
-    <button type="button" class="btn pri big block brk" id="r-new" ${C.S.items.length ? '' : 'disabled'}>Lancer une course</button>${C.S.items.length ? '' : '<p class="mut" style="margin-top:10px">Importe d\'abord ta base de QCM.</p>'}`;
-  let body = '', title = "Course d'examen blanc", right = '';
+    ${newBtns()}${on ? '' : '<p class="mut" style="margin-top:10px">Importe d\'abord ta base de QCM.</p>'}`;
+  let body = '', title = 'Course', right = '';
   if (unknown) body = Cloud.status().online ? '<p class="mut">Chargement…</p>' : '<p class="mut">Les courses demandent une connexion.</p>';
   else if (!r) body = idle;
   else if (r.phase === 'lobby') {
-    title = 'Course en préparation'; right = `par ${esc(r.host_pseudo || '?')}`;
+    title = 'Course en préparation'; right = `${r.n} QCM, ${r.duration_min || min} min · par ${esc(r.host_pseudo || '?')}`;
     const host = r.host === id.member;
     body = `${playersChips(r)}${missing ? `<div class="alert">Il te manque ${missing} QCM de cette course : importe la même base que les autres pour participer.</div>` : ''}
       ${soloPending && !r.me_joined ? '<p class="mut">Ton examen solo en cours sera abandonné si tu rejoins.</p>' : ''}
@@ -328,7 +346,8 @@ function renderRace() {
     }
   } else if (r.phase === 'over') {
     title = 'Dernière course'; right = `${r.n} QCM`;
-    body = `${resultsHtml(r)}<div style="margin-top:16px"><button type="button" class="btn pri big block brk" id="r-new" ${C.S.items.length ? '' : 'disabled'}>Lancer une nouvelle course</button></div>`;
+    body = `${resultsHtml(r)}<div style="margin-top:16px">${newBtns('Nouvelle')}</div>`;
+    noteWin(r);
   }
   const past = (G.stats && G.stats.races || []).filter(x => !r || x.id !== r.id).slice(0, 3);
   el.innerHTML = `<div class="ghead"><span>${esc(title)}</span><span>${right}</span></div><div class="pad2">${body}</div>
@@ -353,13 +372,22 @@ function launch(r) {
   G.launched = r.id; C.startRace(r, Cloud.clockOffset());
 }
 
+// n = 0 : examen blanc complet. La course rapide reprend la répartition de l'examen, réduite à n QCM.
+async function createRace(n, minutes) {
+  const ids = C.pickRaceIds(n); if (!ids.length) throw Object.assign(new Error('no_base'), { code: 'no_base' });
+  return Cloud.call('qcm_race_create', { p_ids: ids, p_duration: minutes });
+}
+// Course terminée : si je suis premier (meilleure note, puis temps), c'est une victoire (badge).
+function noteWin(r) {
+  const id = Cloud.me(); if (!r || r.phase !== 'over' || !id || r.players.length < 2) return;
+  const fin = r.players.filter(p => p.finished && p.score != null);
+  if (fin.length && fin[0].id === id.member) C.onRaceWin(r.id);
+}
 function bindRace(r) {
   const $ = C.$, act = (sel, fn) => { const b = $(sel); if (b) b.onclick = e => withBusy(e.currentTarget, async () => { try { await fn(); } catch (er) { C.toast(errMsg(er)); if (er.code === 'race_closed' || er.code === 'race_active') tick(G.gen, false); } }); };
   const take = x => { G.race = x.race; renderRace(); };
-  act('#r-new', async () => {
-    const ids = C.pickRaceIds(); if (!ids.length) return C.toast("Importe d'abord ta base de QCM.");
-    take(await Cloud.call('qcm_race_create', { p_ids: ids, p_duration: C.examMin }));
-  });
+  act('#r-new', async () => take(await createRace(0, C.examMin)));
+  act('#r-quick', async () => take(await createRace(10, 10)));
   act('#r-join', async () => take(await Cloud.call('qcm_race_join', { p_race: r.id })));
   act('#r-start', async () => take(await Cloud.call('qcm_race_start', { p_race: r.id })));
   act('#r-cancel', async () => { await Cloud.call('qcm_race_cancel', { p_race: r.id }); G.race = null; renderRace(); });
@@ -394,7 +422,7 @@ export function mountRaceRanking(el, raceId, mine) {
       const b = body(); if (!b) return;
       const fin = r.players.filter(p => p.finished).length;
       b.innerHTML = `${r.phase === 'over' ? '' : `<p class="mut">${fin} / ${r.players.length} ont fini. Les autres notes apparaissent quand tu as fini et que ta note est envoyée.</p>`}${resultsHtml(r)}`;
-      if (r.phase === 'over') { G.timers.forEach(t => clearInterval(t)); G.timers = []; }
+      if (r.phase === 'over') { G.timers.forEach(t => clearInterval(t)); G.timers = []; noteWin(r); }
     } catch (e) {
       const b = body(); if (b && e.offline) b.innerHTML = `<p class="mut">Hors-ligne : ta note sera envoyée dès que la connexion revient. Retrouve le classement dans l'onglet Groupe.</p>`;
     }
@@ -411,4 +439,40 @@ export async function raceBanner(el) {
     const open = r.phase === 'lobby' || (r.phase === 'running' && r.me_joined && !r.me_finished && Cloud.serverNow() < r.end_at);
     if (open) el.insertAdjacentHTML('afterbegin', `<div class="alert"><b>Course ${r.phase === 'lobby' ? 'en préparation' : 'en cours'}</b> dans ton groupe. <a href="#/group">Ouvrir</a></div>`);
   } catch (e) { /* hors-ligne : pas de bandeau */ }
+}
+
+/* ---------- carte « Groupe » sur l'accueil ---------- */
+// Affiche qui a révisé aujourd'hui, ma place de la semaine, le défi commun, une course ouverte, et lance une course rapide en un geste.
+export async function homeGroupCard(el) {
+  if (!el || !Cloud.enabled()) return;
+  const { esc, ic } = C, id = Cloud.me();
+  el.hidden = false;
+  if (!id) {
+    el.innerHTML = `<div class="pad2 hg-invite"><b>Révise avec ta promo</b><p class="mut">Classement, défi de la semaine, courses d'examen blanc.</p><a class="btn brk" href="#/group">${ic('group')}Rejoindre un groupe</a></div>`;
+    return;
+  }
+  const draw = (gs, stale) => {
+    if (!el.isConnected) return;
+    const ms = members(gs), wk = ms.slice().sort((a, b) => b.wk - a.wk || a.pseudo.localeCompare(b.pseudo));
+    const rank = wk.findIndex(m => m.id === id.member) + 1, active = ms.filter(m => (m.id === id.member ? C.S.todayDaily > 0 || m.today > 0 : m.today > 0));
+    el.innerHTML = `<div class="ghead"><span>${esc(id.name)}</span><a href="#/group">Ouvrir</a></div><div class="pad2 hg">
+      <div id="hg-race"></div>
+      <div class="row between wrap hg-top"><span class="chips" style="margin:0">${active.length ? active.slice(0, 6).map(m => `<span class="chip2 ${m.id === id.member ? 'me' : ''}">${esc(m.pseudo)}</span>`).join('') : '<span class="mut">Personne n\'a encore révisé aujourd\'hui.</span>'}</span>
+        ${ms.length > 1 ? `<span class="num mut">${rank}<sup>${rank === 1 ? 'er' : 'e'}</sup> sur ${ms.length} cette semaine</span>` : ''}</div>
+      ${challengeHtml(ms, true)}
+      <div class="row wrap" style="margin-top:12px"><button type="button" class="btn pri grow brk" id="hg-quick" ${C.S.items.length ? '' : 'disabled'}>${ic('bolt')}Course rapide</button><a class="btn grow brk" href="#/group">Classement</a></div>
+      ${stale ? '<p class="mut" style="margin:8px 0 0;font-size:15px">Hors-ligne : dernières données reçues.</p>' : ''}</div>`;
+    const q = el.querySelector('#hg-quick');
+    if (q) q.onclick = e => withBusy(e.currentTarget, async () => { try { await createRace(10, 10); C.toast('Course créée : invite le groupe à la rejoindre'); C.go('group'); } catch (er) { C.toast(errMsg(er)); } });
+    if (G.homeRace) showRace(G.homeRace);
+  };
+  const showRace = r => {
+    const box = el.querySelector('#hg-race'); if (!box || !r) return;
+    const open = r.phase === 'lobby' || (r.phase === 'running' && Cloud.serverNow() < r.end_at && (!r.me_joined || !r.me_finished));
+    box.innerHTML = open ? `<a class="pill wa" href="#/group" style="margin:0 0 12px">${ic('bolt', { size: 18 })}Course ${r.phase === 'lobby' ? 'en préparation' : 'en cours'} · ${r.n} QCM · rejoindre</a>` : '';
+  };
+  G.homeRace = null;
+  try { const c = await Cloud.cachedStats(); if (c) draw(c.data, true); else draw(null, false); } catch (e) { draw(null, false); }
+  try { const gs = await Cloud.fetchStats(); draw(gs, false); } catch (e) { /* hors-ligne : la copie locale reste affichée */ }
+  try { const rs = await Cloud.call('qcm_race_state', {}, 4000); G.homeRace = rs.race; if (el.isConnected) showRace(rs.race); } catch (e) { /* pas de course visible hors-ligne */ }
 }
