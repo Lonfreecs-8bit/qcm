@@ -7,6 +7,8 @@ import { ic, flame } from './icons.js';
 import * as M from './motion.js';
 import { initOverlay } from './palette.js';
 import { dayKey, activeDays, streak, lastDays, doneToday } from './stats.js';
+import * as Cloud from './cloud.js';
+import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, raceBanner } from './group.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -111,7 +113,7 @@ async function load() {
 }
 
 /* ---------- navigation ---------- */
-const NAV = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['settings', 'Réglages', 'settings', '5', 'r']];
+const NAV = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['group', 'Groupe', 'group', '5', 'g'], ['settings', 'Réglages', 'settings', '6', 'r']];
 function renderNav() {
   $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span>QCM</span></div>
     ${NAV.map(([id, label, icon, k]) => `<a class="nv spot brk" href="#/${id}" data-t="${id}"><span class="chip">${ic(icon)}</span><span class="lbl">${label}</span><kbd>${MOD} ${k}</kbd></a>`).join('')}
@@ -128,12 +130,12 @@ const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split(
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, settings: viewSettings, q: viewQuestion, result: viewResult };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  clearInterval(timerId); endReveal();
+  clearInterval(timerId); endReveal(); stopGroup();
   V[view](arg);
   window.scrollTo(0, 0);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
@@ -192,6 +194,7 @@ function viewHome() {
       </div></section>
     </div></div>
     <p class="mut" style="margin-top:22px;font-size:16px">${n} QCM notés, ${imgCount()} sur schéma exclus (images absentes de la base), ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé.</p></div>`;
+  raceBanner(v.querySelector('.page'));
   $('#daily').onclick = () => startSession('daily', buildDaily(plan), 'home');
   $('#gtrain').onclick = () => go('train');
   $('#gexam').onclick = () => go('exam');
@@ -243,7 +246,7 @@ async function startExamSession(list, saved) {
   const ids = saved ? saved.ids.filter(id => S.byId.has(id)) : [];
   if (saved && !ids.length) { await DB.kvDel('examSession'); S.pending = null; toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
   S.session = saved ? {
-    mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, startTs: saved.startTs, endAt: saved.endAt,
+    mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, startTs: saved.startTs, endAt: saved.endAt, race: saved.race || null,
     ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], conf: null, done: false, score: null })),
   } : {
     mode: 'exam', tab: 'exam', list, i: 0, startTs: Date.now(), endAt: Date.now() + EXAM_MIN * 60000,
@@ -254,8 +257,18 @@ async function startExamSession(list, saved) {
 const saveExam = () => {
   const s = S.session; if (!s || s.mode !== 'exam') return;
   const picked = {}; s.list.forEach((it, k) => picked[it.id] = s.ans[k].picked);
-  DB.kvSet('examSession', { ids: s.list.map(i => i.id), picked, startTs: s.startTs, endAt: s.endAt });
+  DB.kvSet('examSession', { ids: s.list.map(i => i.id), picked, startTs: s.startTs, endAt: s.endAt, race: s.race || null });
 };
+
+// Départ d'une course : même liste de QCM pour tous, horaires du serveur convertis à l'horloge de cet appareil.
+async function startRace(race, offset) {
+  if (S.pending && S.pending.race === race.id) return startExamSession(null, S.pending); // reprise de ma propre course
+  const list = race.ids.map(id => S.byId.get(id));
+  if (list.some(x => !x)) return toast('Il te manque des QCM de cette course : importe la même base que les autres.');
+  S.session = { mode: 'exam', tab: 'exam', list, i: 0, startTs: race.start_at - offset, endAt: race.end_at - offset, race: race.id,
+    ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })) };
+  S.pending = null; saveExam(); go('q');
+}
 
 function viewExam() {
   const v = $('#view');
@@ -294,6 +307,7 @@ function viewQuestion() {
   const exam = s.mode === 'exam';
   v.innerHTML = `<div class="qwrap"><div class="prog" id="prog" aria-hidden="true"><i></i></div><div class="crumb" id="crumb"></div>
     ${exam ? `<div class="knav" id="knav" role="group" aria-label="Aller à la question">${s.list.map((_, k) => `<button type="button" class="kn" data-k="${k}" aria-label="Question ${k + 1}">${k + 1}</button>`).join('')}</div>` : ''}
+    ${s.race ? '<div class="racebar" id="racebar" aria-label="Progression de la course"></div>' : ''}
     <div class="qgrid" id="qgrid"><div class="qmain"><div class="qhost" id="qhost"></div></div><aside class="panel in" id="panel" hidden aria-label="Correction"></aside></div>
     <div class="dock" id="dock"></div></div>`;
   Q.qhost = $('#qhost'); Q.asked = false; Q.busy = false; Q.revealing = false;
@@ -308,6 +322,7 @@ function viewQuestion() {
   $('#crumb').onclick = e => { if (e.target.closest('#quit')) quit(); };
   showQuestion(0, true);
   if (exam) startTimer();
+  if (s.race) mountRaceBar($('#racebar'), s.race);
 }
 
 function showQuestion(dir, first) {
@@ -322,7 +337,7 @@ function updateChrome() {
   const s = S.session, exam = s.mode === 'exam', n = s.list.length;
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
-    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b></span><span class="timer" id="tm" role="timer" aria-live="off"></span><button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
+    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span><button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
     : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span><button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
@@ -346,6 +361,7 @@ function toggle(l) {
   if (a.done && !exam) return;
   const k = a.picked.indexOf(l); if (k >= 0) a.picked.splice(k, 1); else a.picked.push(l);
   a.picked.sort(); saveExam();
+  if (s.race) Cloud.raceProgress(s.race, s.ans.filter(x => x.picked.length).length);
   const el = Q.qhost.querySelector(`.opt[data-l="${l}"]`);
   if (el) { const on = a.picked.includes(l); el.classList.toggle('sel', on); el.setAttribute('aria-checked', String(on)); el.classList.add('kp'); setTimeout(() => el.classList.remove('kp'), 110); }
   if (exam) { const b = document.querySelector(`#knav .kn[data-k="${s.i}"]`); if (b) b.classList.toggle('done', a.picked.length > 0); }
@@ -426,6 +442,7 @@ async function record(it, a, mode, ms, persist = true) {
   await DB.put('attempts', { itemId: it.id, ts: now, mode, picked: a.picked.slice(), fautes: f, score: sc, conf: a.conf || null, ms });
   await DB.put('state', st);
   S.attempts++; S.days.add(dayKey(now)); if (mode === 'daily') S.todayDaily++;
+  Cloud.noteAnswer();
 }
 async function advance() {
   const s = S.session; if (!s) return;
@@ -466,6 +483,7 @@ async function finishExam() {
   S.lastExam = { score, max: s.list.length, ts: Date.now(), mins: Math.round((Date.now() - s.startTs) / 60000) };
   await DB.kvSet('lastExam', S.lastExam);
   await DB.kvDel('examSession'); S.pending = null;
+  if (s.race) Cloud.raceFinish({ race: s.race, score, answered: s.ans.filter(a => a.picked.length).length, elapsed: Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs)) }); // sans attendre : mis de côté, envoyé dès que possible
   updateFoot(); go('result');
 }
 
@@ -482,11 +500,13 @@ function viewResult() {
   v.innerHTML = `<div class="page"><h1>${s.mode === 'exam' ? "Résultat de l'examen" : 'Bilan'}</h1>
     <section class="grp"><div class="pad2"><div class="bigscore"><span id="tot">${fmt(sum)}</span><small> / ${done.length}</small></div>
       <p class="mut num">${perfect} QCM parfait${plural(perfect, '', 's')}, ${wrong.length} à revoir${S.lastExam && s.mode === 'exam' ? `, ${S.lastExam.mins} min` : ''}</p></div></section>
+    ${s.race ? '<h2>Course</h2><section class="grp" id="racerank"></section>' : ''}
     <h2>Par bloc</h2><section class="grp"><div class="tbl">${Object.entries(byB).map(([b, o]) => { const p = o.sum / o.n, c = colorFor(p);
       return `<div class="tr" style="grid-template-columns:minmax(0,1.4fr) minmax(70px,1fr) auto"><span><i class="dot" style="background:${colVar(c)}"></i><b>${esc(S.blocks[b] || b)}</b></span><div class="pb" style="--c:${colVar(c)}"><i style="--p:${p}"></i></div><span class="r num">${fmt(o.sum)} / ${o.n}</span></div>`; }).join('')}</div></section>
     <h2>Questions</h2><div>${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(x.it.q.slice(0, 70))}…</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div>
     <div class="row" style="margin-top:22px"><button type="button" class="btn pri big grow brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button><button type="button" class="btn big" id="home">Accueil</button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
+  if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { const k = +b.dataset.k; startReview(s.list[k], s.ans[k], true, 'result'); });
   $('#home').onclick = () => { S.session = null; go('home'); };
   $('#again').onclick = () => { const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' ? 'train' : s.tab); };
@@ -536,7 +556,7 @@ function viewSettings() {
       <div style="display:grid;gap:12px">${fileBtn('fbase', 'Importer ou mettre à jour la base', '.json,application/json', 'upload')}${fileBtn('fcor', 'Importer des corrections (JSON ou JSONL)', '.json,.jsonl,.txt', 'upload')}</div><div id="prev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Sauvegarde de ta progression</span><p class="desc num">${S.attempts} réponse${plural(S.attempts, '', 's')} enregistrée${plural(S.attempts, '', 's')} sur cet appareil${S.lastBackup ? ', dernière sauvegarde le ' + new Date(S.lastBackup).toLocaleDateString('fr-FR') : ''}. L'iPad et le PC ne partagent rien : utilise l'export et l'import pour les synchroniser. Supprimer l'icône ou vider Safari efface tout.</p>
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter la progression</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div></div></section>
-    <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 5 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
+    <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 6 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
     <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 2</p></div>`;
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x));
@@ -552,7 +572,7 @@ function viewSettings() {
     if (!ask) { ask = true; $('#rst').textContent = 'Appuie encore pour confirmer'; return; }
     for (const st of ['attempts', 'state', 'notes']) await DB.clear(st);
     await DB.kvDel('lastExam'); await DB.kvDel('examSession'); S.stats.clear(); S.notes.clear(); S.attempts = 0; S.lastExam = null; S.pending = null; S.days = new Set(); S.todayDaily = 0;
-    updateFoot(); toast('Progression effacée'); viewSettings();
+    Cloud.afterLocalReset(); updateFoot(); toast('Progression effacée'); viewSettings();
   };
 }
 
@@ -612,7 +632,7 @@ async function importBackup(file) {
   if (doc.lastExam) ops.push({ store: 'kv', put: doc.lastExam, key: 'lastExam' });
   (doc.corrections || []).forEach(c => { const it = S.byId.get(c.id); if (it && Array.isArray(c.key)) ops.push({ store: 'items', put: { ...it, key: c.key, ksrc: 'claude' } }); });
   try { await DB.transact(ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
-  await load(); updateFoot(); toast('Sauvegarde restaurée'); viewSettings();
+  await load(); Cloud.resetCursor(); updateFoot(); toast('Sauvegarde restaurée'); viewSettings();
 }
 
 /* ---------- palette et raccourcis ---------- */
@@ -625,6 +645,8 @@ function commands() {
   }
   NAV.forEach(([id, label, icon, k]) => nav(id, label, icon, k));
   if (has) c.push({ label: "Réviser mes erreurs", icon: 'errors', words: 'carnet', run: () => { S.sureOnly = false; go('errors'); } });
+  c.push({ label: 'Ouvrir le groupe', icon: 'group', words: 'classement course amis collegues', run: () => go('group') });
+  if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : 'Synchronisation impossible pour le moment') });
   c.push({ label: 'Exporter la progression', icon: 'download', words: 'sauvegarde backup', run: exportBackup });
   c.push({ label: 'Importer une base de QCM', icon: 'upload', words: 'fichier json', run: () => { go('settings'); setTimeout(() => { const b = $('#p-fbase'); if (b) b.focus(); }, 30); } });
   c.push({ label: 'Voir les raccourcis clavier', icon: 'keyboard', keys: ['?'], words: 'aide', run: () => ov.openHelp() });
@@ -635,7 +657,7 @@ function commands() {
   return c;
 }
 const SHORTCUTS = () => [
-  { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Accueil, Entraîner, Examen, Carnet, Réglages', keys: [MOD, '1 à 5'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C R'] }] },
+  { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Accueil, Entraîner, Examen, Carnet, Groupe, Réglages', keys: [MOD, '1 à 6'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C G R'] }] },
   { group: 'Accueil', rows: [{ label: 'Lancer la séance', keys: ['↵'] }, { label: 'Lancer la séance (alternative)', keys: ['S'] }, { label: 'Entraînement', keys: ['T'] }, { label: 'Examen blanc', keys: ['E'] }] },
   { group: 'Question', rows: [{ label: 'Cocher une proposition', keys: ['A', 'B', 'C', 'D', 'E'] }, { label: 'Certitude : doute, moyen, sûr', keys: ['1', '2', '3'] }, { label: 'Valider, puis question suivante', keys: ['↵'] }, { label: 'Question précédente ou suivante (examen)', keys: ['←', '→'] }, { label: 'Ma page TutAnat (après correction)', keys: ['P'] }, { label: 'Quitter', keys: ['Échap'] }] },
   { group: 'Palette', rows: [{ label: 'Naviguer, exécuter, fermer', keys: ['↑', '↓', '↵', 'Échap'] }] },
@@ -660,7 +682,7 @@ document.addEventListener('keydown', e => {
   const t = e.target, typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   const mod = e.metaKey || e.ctrlKey, key = e.key || '';
   if (mod && !e.altKey && key.toLowerCase() === 'k') { e.preventDefault(); ov.openPalette(); return; }
-  if (mod && !e.altKey && /^[1-5]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
+  if (mod && !e.altKey && /^[1-6]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
   if (typing || mod || e.altKey || e.repeat) return;
   const r = currentRoute();
   if (key === '?') { e.preventDefault(); ov.openHelp(); return; }
@@ -682,7 +704,13 @@ window.addEventListener('hashchange', route);
 (async () => {
   try { S.prefs = cleanPrefs(JSON.parse(localStorage.getItem('qcm-prefs') || '{}')); } catch (e) { /* valeurs par défaut */ }
   applyPrefs(); renderNav(); M.spotlight(document);
+  initGroup({ S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal: () => examTotal(S.examBlocks), examMin: EXAM_MIN,
+    pickRaceIds: () => pickExam(S.items, new Map(), Math.random, S.examBlocks).map(i => i.id), startRace });
   try { await load(); } catch (e) { console.error(e); }
+  try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
+  addEventListener('online', () => Cloud.scheduleSync(500));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) Cloud.scheduleSync(800); });
+  Cloud.scheduleSync(1500);
   updateFoot(); route();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

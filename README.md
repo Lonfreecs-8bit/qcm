@@ -1,6 +1,6 @@
 # QCM Trainer
 
-Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS 1), sur iPad et PC. Elle fonctionne hors-ligne et ne dépend d'aucun serveur : toutes les données restent sur l'appareil.
+Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS 1), sur iPad et PC. Elle fonctionne hors-ligne et, par défaut, ne dépend d'aucun serveur : toutes les données restent sur l'appareil. Un **mode en ligne facultatif** (groupes, progression partagée, course d'examen blanc) peut être activé ensuite.
 
 > Ce dépôt contient **uniquement le code**. Les QCM, les annales et le contenu du TutAnat n'y figurent pas (ils appartiennent à leurs auteurs). La base de QCM s'importe depuis l'app.
 
@@ -13,8 +13,9 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Repère TutAnat** : chaque QCM indique son chapitre et ses pages. Une page exacte personnelle peut être ajoutée.
 - **Carnet d'erreurs** : classé par chapitre, avec un filtre « sûr de moi » pour les erreurs commises avec certitude.
 - **Sauvegarde** : export / import de la progression (JSON).
+- **Groupe (mode en ligne, facultatif)** : code de groupe, classement (aujourd'hui, 7 jours, total), tableau chapitres × membres, détail par personne, et **course d'examen blanc** en direct. Voir « Mode en ligne » plus bas.
 - **Apparence** (Réglages) : thème Auto / Sombre / Clair, 7 couleurs d'accent (glace par défaut, bleu, violet pastel, rose, vert, ambre, graphite), navigation Auto / Latérale / Horizontale, animations Auto / Complètes / Réduites. Ces choix sont propres à chaque appareil et ne font pas partie de la sauvegarde.
-- **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `5` pour changer d'écran (ou `G` puis `H T E C R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
+- **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `6` pour changer d'écran (ou `G` puis `H T E C G R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
 
 ## Barème
 
@@ -98,3 +99,33 @@ La progression n'est pas touchée par une mise à jour.
 - Les chapitres du TutAnat sont estimés par mots-clés pour une partie des QCM (indiqué « chapitre estimé » dans l'app).
 - Les examens blancs sans corrigé ne sont pas notés tant qu'ils ne sont pas corrigés.
 - Testé sur un écran de la taille d'un iPad et en hors-ligne, mais pas sur appareil réel.
+
+
+## Mode en ligne (facultatif)
+
+Sans configuration, l'onglet **Groupe** explique comment l'activer et le reste de l'app ne change pas. Une fois activé, l'app reste **hors-ligne d'abord** : IndexedDB reste la source de vérité, tes réponses sont mises en file d'attente et partent dès que la connexion revient.
+
+### Ce qui est envoyé
+
+Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de chapitre, le mode et la date. **Jamais le texte des QCM ni des annales.** Chaque membre choisit de partager « Tout » (notes par chapitre) ou « Activité » seulement (nombre de QCM et série).
+
+### Mise en place (une seule fois, environ 10 minutes)
+
+1. Créer un projet gratuit sur [supabase.com](https://supabase.com).
+2. Ouvrir **SQL Editor**, coller le contenu de `supabase/schema.sql`, cliquer **Run** (le script peut être relancé sans risque).
+3. Dans **Project Settings > API**, copier l'adresse du projet (*Project URL*) et la clé publique (*anon* ou *publishable*).
+4. Les coller dans `config.js` (`url` et `key`), puis pousser le dépôt. Ne jamais y mettre la clé `service_role` ni `secret`.
+5. Sur chaque appareil, ouvrir l'app, aller dans **Groupe**, puis créer un groupe (un seul membre) ou le rejoindre avec le code à 6 caractères (ou le lien d'invitation).
+
+Pour que tout le monde voie les mêmes QCM dans une course, chacun doit avoir importé **le même `qcm-base.json`**.
+
+### Course d'examen blanc
+
+Un membre lance une course, les autres la rejoignent depuis l'onglet Groupe, puis l'organisateur démarre pour tous : compte à rebours de 10 s à l'horloge du serveur, mêmes QCM, même durée. Pendant l'épreuve, chacun voit la **progression** des autres (questions répondues) mais pas leurs notes. Les notes apparaissent une fois qu'on a fini soi-même. Si la connexion tombe en cours de route, l'épreuve continue et la note part à la reconnexion (jusqu'à 24 h après).
+
+### Limites à connaître
+
+- Pas de compte : chaque appareil a une clé personnelle (onglet Groupe, « Utiliser un autre appareil » pour relier le PC et l'iPad). Ne pas la partager.
+- Le code du groupe est la seule barrière d'entrée : le partager seulement avec la promo.
+- Les notes de course sont calculées par chaque appareil (le serveur ne connaît pas les corrigés) : prévu pour un usage entre amis.
+- Les données sont rafraîchies par interrogation du serveur toutes les 3 secondes (course) ou 24 secondes (classement), sans connexion permanente, ce qui est plus fiable sur iPad.
