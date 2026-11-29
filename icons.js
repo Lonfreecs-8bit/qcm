@@ -15,6 +15,10 @@ const P = {
   download: '<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/>',
   upload: '<path d="M12 16V5M7.5 9 12 4.5 16.5 9M5 20h14"/>',
   stats: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+  bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5c0 3 1.5 4.5 3.7 4.6M16 6h3.5c0 3-1.5 4.5-3.7 4.6M12 13v4M8.5 20h7"/>',
   group: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.5-3.4 3-5.2 6-5.2s5.5 1.8 6 5.2"/><circle cx="17.2" cy="9.5" r="2.4"/><path d="M17.5 14.2c2.2.2 3.8 1.8 4.2 4.3"/>',
 };
 export function ic(name, o = {}) {
@@ -23,3 +27,6 @@ export function ic(name, o = {}) {
   return `<svg class="ic ic-${name}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${o.w || 1.9}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 export const flame = (size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2c.8 3.6 5.5 5.6 5.5 10.8a5.5 5.5 0 0 1-11 0c0-2.2 1-3.6 2.3-4.8.2 2 1 3 2.2 3.2-.6-4 .4-6.4 1-9.2z" fill="#FF8A1F"/><path d="M12 11.5c.4 1.6 2.3 2.4 2.3 4.4a2.3 2.3 0 0 1-4.6 0c0-1 .5-1.7 1.1-2.3.3.8.7 1.2 1.2 1.3-.2-1.6 0-2.4 0-3.4z" fill="#FFD23F"/></svg>`;
+// Médaille de maîtrise (Bronze, Argent, Or)
+const TIER_LABEL = { bronze: 'Bronze', argent: 'Argent', or: 'Or' };
+export const medal = (tier, size = 20) => (tier ? `<span class="medal ${tier}" title="Maîtrise : ${TIER_LABEL[tier]}" role="img" aria-label="Maîtrise ${TIER_LABEL[tier]}"><svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 2.5h3l1 5-3 .5zM16 2.5h-3l-1 5 3 .5z" fill="currentColor" opacity=".55"/><circle cx="12" cy="14.5" r="6.5" fill="currentColor"/><path d="M12 10.8l1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="rgba(0,0,0,.28)"/></svg></span>` : '');
