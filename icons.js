@@ -14,6 +14,7 @@ const P = {
   keyboard: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
   download: '<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/>',
   upload: '<path d="M12 16V5M7.5 9 12 4.5 16.5 9M5 20h14"/>',
+  stats: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
   group: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.5-3.4 3-5.2 6-5.2s5.5 1.8 6 5.2"/><circle cx="17.2" cy="9.5" r="2.4"/><path d="M17.5 14.2c2.2.2 3.8 1.8 4.2 4.3"/>',
 };
 export function ic(name, o = {}) {

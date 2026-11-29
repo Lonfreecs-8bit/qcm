@@ -12,10 +12,13 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Correction détaillée** : verdict par proposition (coché, oublié, coché à tort), justification quand elle existe, errata signalés.
 - **Repère TutAnat** : chaque QCM indique son chapitre et ses pages. Une page exacte personnelle peut être ajoutée.
 - **Carnet d'erreurs** : classé par chapitre, avec un filtre « sûr de moi » pour les erreurs commises avec certitude.
-- **Sauvegarde** : export / import de la progression (JSON).
+- **Statistiques** (onglet Stats) : réponses, note moyenne, QCM parfaits, série et record, temps médian, erreurs « sûr mais faux », courbe d'activité (jour ou semaine), détail par bloc et par chapitre (toucher un chapitre lance un entraînement dessus), fiabilité de la certitude, répartition en répétition espacée, historique des examens blancs, QCM les plus difficiles, export CSV. Filtres par période et par mode.
+- **Historique des sessions** (Stats → Historique) : toutes les séances, entraînements et examens, filtrables par statut et par mode. On peut rouvrir le bilan d'une session terminée, **reprendre** une session en pause, en supprimer une ou plusieurs (option : retirer aussi leurs réponses de la progression, la répétition espacée est alors recalculée).
+- **Reprise automatique** : un entraînement est sauvegardé à chaque réponse. Fenêtre fermée ou app quittée = session en pause, proposée sur l'accueil. Un examen solo repris après fermeture récupère le temps restant (le temps passé hors de l'app n'est pas décompté) ; une course suit toujours l'horloge du serveur.
+- **Sauvegarde complète** : l'export contient réponses, répétition espacée, notes de page, historique des sessions, corrections et (au choix) la base de QCM. L'import propose **Fusionner** (ajoute ce qui manque, sans rien supprimer : idéal iPad + PC, refaire une fusion ne duplique rien) ou **Remplacer**. Les anciennes sauvegardes restent lisibles.
 - **Groupe (mode en ligne, facultatif)** : code de groupe, classement (aujourd'hui, 7 jours, total), tableau chapitres × membres, détail par personne, et **course d'examen blanc** en direct. Voir « Mode en ligne » plus bas.
 - **Apparence** (Réglages) : thème Auto / Sombre / Clair, 7 couleurs d'accent (glace par défaut, bleu, violet pastel, rose, vert, ambre, graphite), navigation Auto / Latérale / Horizontale, animations Auto / Complètes / Réduites. Ces choix sont propres à chaque appareil et ne font pas partie de la sauvegarde.
-- **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `6` pour changer d'écran (ou `G` puis `H T E C G R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
+- **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `7` pour changer d'écran (ou `G` puis `H T E C S G R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
 
 ## Barème
 
@@ -67,7 +70,7 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 
 ## Données et sauvegarde
 
-- Stockage : IndexedDB, sur l'appareil. L'iPad et le PC **ne partagent rien** : utiliser Réglages → Exporter / Importer pour les synchroniser.
+- Stockage : IndexedDB, sur l'appareil. L'iPad et le PC **ne partagent rien** : exporter d'un côté (Réglages), puis importer en « Fusionner » de l'autre.
 - Supprimer l'icône de l'écran d'accueil ou vider les données de Safari efface la progression : exporter régulièrement (l'app le rappelle après 7 jours).
 
 ## Structure du dépôt
@@ -78,6 +81,9 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 | `app.js` | Écrans, navigation, réglages, clavier |
 | `palette.js` | Palette de commandes et aide des raccourcis |
 | `icons.js`, `motion.js`, `stats.js` | Icônes, animations, série de jours |
+| `analytics.js` | Calculs des statistiques, CSV, reconstruction de la répétition espacée |
+| `history.js` | Écran Stats : vue d'ensemble et historique des sessions |
+| `backup.js` | Fichier de sauvegarde, validation, plan d'import (fusion / remplacement) |
 | `fonts/` | Police Inter (3 graisses, sous-ensemble latin) |
 | `db.js` | Stockage IndexedDB |
 | `scoring.js` | Barème |

@@ -50,20 +50,36 @@ export async function del(store, key) {
   return wrap(tx(store, 'readwrite').delete(key));
 }
 // Exécute une liste d'opérations dans UNE transaction : tout est écrit, ou rien (en cas d'erreur, l'ancien état reste intact).
-// ops : { store, clear: true } | { store, put: valeur, key?: clé }
+// ops : { store, clear: true } | { store, put: valeur, key?: clé } | { store, del: clé }
 export async function transact(ops) {
   if (!ops.length) return;
-  if (!db) { for (const o of ops) { if (o.clear) await clear(o.store); else await put(o.store, o.put, o.key); } return; }
+  if (!db) { for (const o of ops) { if (o.clear) await clear(o.store); else if (o.del !== undefined) await del(o.store, o.del); else await put(o.store, o.put, o.key); } return; }
   const names = [...new Set(ops.map(o => o.store))];
   await new Promise((res, rej) => {
     const t = db.transaction(names, 'readwrite');
     t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('transaction annulée'));
     for (const o of ops) {
       const s = t.objectStore(o.store);
-      if (o.clear) s.clear(); else if (o.key !== undefined) s.put(o.put, o.key); else s.put(o.put);
+      if (o.clear) s.clear(); else if (o.del !== undefined) s.delete(o.del); else if (o.key !== undefined) s.put(o.put, o.key); else s.put(o.put);
     }
   });
 }
 export const kvGet = k => get('kv', k);
 export const kvSet = (k, v) => put('kv', v, k);
 export const kvDel = k => del('kv', k);
+
+// Sessions (historique) : stockées dans « kv » sous la clé « sess:<id> » (aucune migration de la base nécessaire).
+export const SESS = 'sess:';
+export const sessAll = async () => (await getAll('kv')).filter(v => v && v.kind === 'session' && typeof v.id === 'string');
+export const sessPut = rec => put('kv', rec, SESS + rec.id);
+export const sessDel = id => del('kv', SESS + id);
+
+// Supprime les réponses (store « attempts ») qui vérifient pred(réponse). Renvoie le nombre supprimé.
+export async function deleteAttemptsWhere(pred) {
+  if (!db) { const n = mem.attempts.length; mem.attempts = mem.attempts.filter(a => !pred(a)); return n - mem.attempts.length; }
+  return new Promise((res, rej) => {
+    const t = db.transaction('attempts', 'readwrite'), s = t.objectStore('attempts'); let n = 0;
+    s.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (pred(c.value)) { c.delete(); n++; } c.continue(); };
+    t.oncomplete = () => res(n); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('transaction annulée'));
+  });
+}
