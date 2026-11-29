@@ -3,4 +3,4 @@
 // l'adresse du projet (Project Settings > API > Project URL) et sa clé PUBLIQUE (« anon » ou « publishable »).
 // Cette clé est faite pour figurer dans le code d'un site : elle ne donne accès à rien sans la clé personnelle de chaque appareil.
 // Ne jamais y mettre la clé « service_role » ni « secret ».
-export const CLOUD = { url: 'https://hqmmhiidbqtzolhxvazj.supabase.co/rest/v1/', key: 'sb_publishable_EyHt7B-2ml7FeD59lQEQLw_4dNR5Jyx' };
+export const CLOUD = { url: 'https://hqmmhiidbqtzolhxvazj.supabase.co', key: 'sb_publishable_EyHt7B-2ml7FeD59lQEQLw_4dNR5Jyx' };
