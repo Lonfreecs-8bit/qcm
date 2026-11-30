@@ -74,6 +74,23 @@ async function setPref(k, v) {
   try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* stockage local indisponible : on garde la valeur en mémoire */ }
   try { await DB.kvSet('prefs', S.prefs); } catch (e) { console.error(e); }
 }
+/* Pastille des sélecteurs : on la place d'après la position réelle du bouton actif (et non d'après un partage en colonnes égales). */
+function placeSegs() {
+  document.querySelectorAll('.seg').forEach(sg => {
+    const b = sg.querySelector('button[aria-checked="true"], button[aria-pressed="true"]');
+    if (!b || !b.offsetWidth) return;
+    sg.style.setProperty('--sx', b.offsetLeft + 'px'); sg.style.setProperty('--sy', b.offsetTop + 'px');
+    sg.style.setProperty('--sw', b.offsetWidth + 'px'); sg.style.setProperty('--sh', b.offsetHeight + 'px'); sg.dataset.m = '';
+    // sélecteur plus large que son cadre (petit écran) : l'onglet actif doit rester visible
+    if (sg.scrollWidth > sg.clientWidth + 1 && (b.offsetLeft < sg.scrollLeft || b.offsetLeft + b.offsetWidth > sg.scrollLeft + sg.clientWidth)) sg.scrollLeft = Math.max(0, b.offsetLeft - (sg.clientWidth - b.offsetWidth) / 2);
+  });
+}
+let segRaf = 0;
+const queueSegs = () => { if (!segRaf) segRaf = requestAnimationFrame(() => { segRaf = 0; placeSegs(); }); };
+new MutationObserver(queueSegs).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-checked', 'aria-pressed'] });
+addEventListener('resize', queueSegs); addEventListener('orientationchange', queueSegs);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueSegs);
+
 const wideMQ = matchMedia('(min-width: 1000px)');
 const syncWide = () => document.documentElement.toggleAttribute('data-wide', wideMQ.matches);
 if (wideMQ.addEventListener) wideMQ.addEventListener('change', syncWide); syncWide();

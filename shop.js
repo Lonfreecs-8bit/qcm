@@ -173,7 +173,7 @@ function renderShop() {
     const pvb = t.dark && !active ? `<button type="button" class="btn ico" data-pv="${t.id}" aria-label="Aperçu de ${esc(t.name)}" title="Aperçu 15 s">${ic('eye', { size: 20 })}</button>` : '';
     const hint = need ? `${ic('lock', { size: 15 })} Badge « ${esc(badgeName(t.badge))} » requis` : !own && r && r.reason === 'coins' ? `Encore ${r.missing} pièce${r.missing > 1 ? 's' : ''}` : '';
     return `<article class="thc ${active ? 'act' : ''} ${pv === t.id ? 'pv' : ''}" data-t="${t.id}">${thumbHTML(t, m)}
-      <div class="thb"><div class="row between"><b>${esc(t.name)}</b><span class="tier ${TIER_CLS[t.tier] || ''}">${t.id === 'editor' ? 'Outil' : T.TIERS[t.tier]}${t.scene ? ' · animé' : ''}</span></div>
+      <div class="thb"><div class="thh"><b>${esc(t.name)}</b><span class="tier ${TIER_CLS[t.tier] || ''}">${t.id === 'editor' ? 'Outil' : T.TIERS[t.tier]}${t.scene ? ' · animé' : ''}</span></div>
       <p>${esc(t.desc)}</p>${hint ? `<small class="hint">${hint}</small>` : ''}
       <div class="tha">${act}${pvb}</div></div></article>`;
   };
@@ -191,7 +191,7 @@ function renderShop() {
     ${owns('editor') ? `<div class="sech"><h2>Mes thèmes</h2><button type="button" class="btn" data-new>${ic('plus', { size: 18 })}Créer</button></div>
       <div class="shopgrid">${K.custom.map(c => { const d = T.derive(c.bg, c.acc), p = d[m], act = cur === c.id && !K.preview;
         return `<article class="thc ${act ? 'act' : ''}"><div class="th-mock" style="--b:${p.bg};--s:${p.s1};--a:${p.acc};--t:${p.tx}${c.image ? `;background-image:url('${c.image}');background-size:cover` : ''}">${c.scene && !c.image ? `<canvas data-scene="${c.scene}"></canvas>` : ''}<i></i><b></b><u></u></div>
-          <div class="thb"><div class="row between"><b>${esc(c.name)}</b><span class="tier k">Perso</span></div>
+          <div class="thb"><div class="thh"><b>${esc(c.name)}</b><span class="tier k">Perso</span></div>
           <div class="tha">${act ? '<span class="tag on">Actif</span>' : `<button type="button" class="btn pri" data-use="${c.id}">Utiliser</button>`}<button type="button" class="btn" data-edit="${c.id}">Modifier</button></div></div></article>`; }).join('') || '<p class="mut">Aucun thème perso pour l\'instant.</p>'}</div>` : ''}`;
   C.bindSeg(document.getElementById('shf'), f => { K.filter = f; renderShop(); });
   box.onclick = e => {
