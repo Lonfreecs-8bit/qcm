@@ -8,7 +8,9 @@ export const setSound = on => { sound = !!on; };
 export function burst(x, y, { n = 34, colors = null } = {}) {
   if (reduced() || typeof document === 'undefined') return;
   const cs = getComputedStyle(document.documentElement);
-  const pal = colors || [cs.getPropertyValue('--ok'), cs.getPropertyValue('--acc'), '#FFD23F', '#FFFFFF'].map(c => c.trim()).filter(Boolean);
+  // Les thèmes légendaires ont leurs propres éclats (pluie d'or, cœurs, sang rouge et bleu).
+  const SKIN_FX = { gold: ['#F2C85A', '#FFE7A0', '#C9971F', '#FFFFFF'], hearts: ['#FF5C86', '#FF9DB8', '#FFD1DE', '#FFFFFF'], blood: ['#FF3B4E', '#FF8A95', '#6E8BFF', '#FFFFFF'] };
+  const pal = colors || SKIN_FX[document.documentElement.dataset.fx] || [cs.getPropertyValue('--ok'), cs.getPropertyValue('--acc'), '#FFD23F', '#FFFFFF'].map(c => c.trim()).filter(Boolean);
   const cv = document.createElement('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1);
   cv.className = 'fx-canvas'; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
   document.body.appendChild(cv);

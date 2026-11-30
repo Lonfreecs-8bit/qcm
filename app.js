@@ -17,6 +17,8 @@ import { dayKey, activeDays, streak, lastDays, doneToday } from './stats.js';
 import * as Cloud from './cloud.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
 import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
+import * as Shop from './shop.js';
+import * as BG from './bgfx.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -35,8 +37,10 @@ const ACCENTS = [ // id, libellé, sombre, clair, texte sur sombre, texte sur cl
 ];
 const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'],
   intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'] };
-const DEF_PREFS = { theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on' };
-const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; return o; };
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on' };
+// Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
+const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
+const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
 
 const S = {
   items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [], examBlocks: EXAM_BLOCKS,
@@ -59,11 +63,13 @@ function applyPrefs() {
   d.dataset.accent = p.accent; d.dataset.nav = p.nav;
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
-  const light = p.theme === 'light' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
-  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = light ? '#F6F7F9' : '#0D0F12';
+  const light = isLight(), bg = Shop.apply(p, light, M.reduced());
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m && bg !== undefined) m.content = bg || (light ? '#F6F7F9' : '#0D0F12');
 }
+const isLight = () => S.prefs.theme === 'light' || (S.prefs.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
 async function setPref(k, v) {
-  if (!PREF_OPTS[k] || !PREF_OPTS[k].includes(v)) return;
+  if (k === 'skin' ? !SKIN_RE.test(v || '') : (!PREF_OPTS[k] || !PREF_OPTS[k].includes(v))) return;
   S.prefs[k] = v; applyPrefs();
   try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* stockage local indisponible : on garde la valeur en mémoire */ }
   try { await DB.kvSet('prefs', S.prefs); } catch (e) { console.error(e); }
@@ -170,7 +176,10 @@ async function load() {
   if (Array.isArray(seen)) S.badgesSeen = new Set(seen);
   else { S.badgesSeen = new Set(badgesNow().filter(b => b.got).map(b => b.id)); await DB.kvSet('badgesSeen', [...S.badgesSeen]); }
   let hasLocal = false; try { hasLocal = !!localStorage.getItem('qcm-prefs'); } catch (e) { /* ignoré */ }
-  const kp = hasLocal ? null : await DB.kvGet('prefs'); if (kp) { S.prefs = cleanPrefs(kp); applyPrefs(); try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ } }
+  const kp = hasLocal ? null : await DB.kvGet('prefs'); if (kp) { S.prefs = cleanPrefs(kp); try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ } }
+  // Boutique : achats, thèmes perso, code. Un thème qui n'est plus possédé revient à Classique.
+  try { await Shop.load(); } catch (e) { console.error(e); }
+  Shop.validate(); applyPrefs();
 }
 
 /* ---------- navigation ---------- */
@@ -197,7 +206,7 @@ function route() {
   document.body.dataset.route = view;
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  clearInterval(timerId); endReveal(); stopGroup();
+  clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
   V[view](arg);
   window.scrollTo(0, 0);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
@@ -507,6 +516,7 @@ function reward(a) {
   const sc = $('#score'), p = $('#panel');
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
+    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad');
     if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
     else if (a.score > 0) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
@@ -694,13 +704,15 @@ function viewSettings() {
   const v = $('#view'), n = scorables().length, P = S.prefs;
   v.innerHTML = `<div class="page"><h1>Réglages</h1>
     <section class="grp"><div class="ghead"><span>Apparence</span><span>propre à cet appareil</span></div>
-      <div class="setrow"><span class="lb">Thème</span><p class="desc">Auto suit le réglage de l'iPad ou du PC.</p>${seg('pt', [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']], P.theme, '', 'Thème')}</div>
-      <div class="setrow"><span class="lb">Couleur d'accent</span><p class="desc">Appliquée aux boutons, aux sélections et à la progression.</p>
+      ${Shop.settingsHTML()}
+      <div class="setrow"><span class="lb">Mode</span><p class="desc">Sombre ou clair. Auto suit le réglage de l'iPad ou du Mac. Chaque thème a les deux versions.</p>${seg('pt', [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']], P.theme, '', 'Mode')}</div>
+      <div class="setrow${Shop.isClassic() ? '' : ' dis'}" id="accrow"><span class="lb">Couleur d'accent</span><p class="desc">${Shop.isClassic() ? 'Appliquée aux boutons, aux sélections et à la progression.' : 'Réservée au thème Classique : les autres thèmes ont leur propre accent.'}</p>
         <div class="swatches" role="radiogroup" aria-label="Couleur d'accent">${ACCENTS.map(([id, label, dk, lt, od, ol]) => `<button type="button" class="swa brk" role="radio" aria-checked="${P.accent === id}" aria-label="${esc(label)}" title="${esc(label)}" data-v="${id}" style="--cd:${dk};--cl:${lt};--od:${od};--ol:${ol}"><i></i>${ic('check', { size: 20, w: 3 })}</button>`).join('')}</div></div>
       <div class="setrow"><span class="lb">Navigation</span><p class="desc">Auto : barre latérale sur grand écran (iPad en paysage, PC), bandeau en bas sinon. Latérale ou horizontale : toujours le même mode.</p>${seg('pn', [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']], P.nav, '', 'Navigation')}</div>
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
-      <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>
+      <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div>
+      ${Shop.codeHTML()}</section>
     <section class="grp" id="iset"><div class="ghead"><span>Ouverture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Intro à l'ouverture</span><p class="desc">Jouée à chaque lancement de l'app. Flip : montage de cartes qui accélère jusqu'au logo. Pulse : cœur de particules, ECG, choc. Concours : chrono 45:00, 36 cartes, A à E. Aléatoire : une autre à chaque fois. Toucher l'écran ou Échap la passe.</p>${seg('pi', INTRO_OPTS, P.intro, '', "Intro à l'ouverture")}</div>
       <div class="setrow idep"><span class="lb">Durée</span><p class="desc">Complète : environ 8 secondes. Courte : environ 3 secondes, juste l'impact du logo.</p>${seg('pil', [['full', 'Complète'], ['short', 'Courte']], P.introLen, '', 'Durée de l’intro')}</div>
@@ -714,13 +726,14 @@ function viewSettings() {
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
-    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 4</p></div>`;
+    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 5</p></div>`;
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
   syncIntro(); $('#iprev').onclick = () => previewIntro();
+  Shop.bindSettings(v, () => { if (currentRoute() === 'settings') { const y = window.scrollY; viewSettings(); window.scrollTo(0, y); } });
   const sw = v.querySelector('.swatches');
-  sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
+  sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b || !Shop.isClassic()) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
   sw.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...sw.querySelectorAll('.swa')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nx = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nx.focus(); nx.click(); });
   $('#ed').onchange = async e => { if (!e.target.value) return; S.settings.examDate = e.target.value; await DB.kvSet('settings', S.settings); updateFoot(); toast('Date enregistrée'); };
   bindFile('fbase', previewBase); bindFile('fcor', applyCorrections); bindFile('fbk', previewBackup);
@@ -780,7 +793,7 @@ const stamp = () => new Date().toISOString().slice(0, 10);
 async function exportBackup(includeBase = true) {
   try {
     const doc = buildBackup({ attempts: await DB.getAll('attempts'), state: await DB.getAll('state'), notes: await DB.getAll('notes'), settings: S.settings, lastExam: S.lastExam,
-      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false });
+      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false, ...Shop.backupData(includeBase !== false) });
     download(`qcm-sauvegarde-${stamp()}${includeBase === false ? '-progression' : ''}.json`, JSON.stringify(doc), 'application/json');
     S.lastBackup = Date.now(); await DB.kvSet('lastBackup', S.lastBackup);
     toast(`Sauvegarde exportée : ${doc.attempts.length} réponse${plural(doc.attempts.length, '', 's')}, ${doc.sessions.length} session${plural(doc.sessions.length, '', 's')}`);
@@ -807,7 +820,7 @@ async function previewBackup(file) {
     bindSeg($('#bkm'), x => { mode = x; armed = false; draw(); });
     $('#dobk').onclick = async () => {
       if (mode === 'replace' && !armed) { armed = true; return draw(); }
-      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate };
+      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, ...Shop.localData() };
       const plan = planImport(doc, local, mode);
       // Tout est écrit en UNE transaction : si ça échoue, la progression actuelle reste intacte.
       try { await DB.transact(plan.ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
@@ -847,6 +860,7 @@ function commands() {
   INTRO_OPTS.forEach(([v, l]) => c.push({ label: `Intro à l'ouverture : ${l}`, icon: 'settings', words: 'animation ouverture opening', run: () => { setPref('intro', v); if (currentRoute() === 'settings') viewSettings(); } }));
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
+  c.push(...Shop.commands());
   return c;
 }
 const SHORTCUTS = () => [
@@ -959,10 +973,12 @@ window.addEventListener('hashchange', route);
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight,
+    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
-    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
+    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
