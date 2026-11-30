@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="QCM">
+<meta name="apple-mobile-web-app-title" content="QCM Pro !">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script>
@@ -20,13 +20,15 @@
     d.dataset.accent = ['glace', 'bleu', 'violet', 'rose', 'vert', 'ambre', 'graphite'].indexOf(p.accent) >= 0 ? p.accent : 'glace';
     d.dataset.nav = ['auto', 'side', 'bottom'].indexOf(p.nav) >= 0 ? p.nav : 'auto';
     if (p.motion === 'full' || p.motion === 'reduced') d.dataset.motion = p.motion;
+    if (p.intro !== 'off') d.dataset.intro = ''; /* écran noir jusqu'au démarrage de l'intro */
     if (window.innerWidth >= 1000) d.dataset.wide = '';
   } catch (e) { document.documentElement.dataset.accent = 'glace'; document.documentElement.dataset.nav = 'auto'; }
 })();
 </script>
 <link rel="preload" href="fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<title>QCM Trainer</title>
+<title>QCM Pro !</title>
 </head>
 <body>
 <div id="app">
