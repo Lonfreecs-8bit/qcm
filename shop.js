@@ -216,10 +216,13 @@ function openEditor(id) {
 }
 function closeEditor() { K.editing = null; endPreview(); renderShop(); }
 async function readImage(file, pixel) {
-  let bmp;
-  try { bmp = await createImageBitmap(file); }
-  catch (e) { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); }); }
-  const w0 = bmp.width, h0 = bmp.height; if (!w0 || !h0) throw new Error('image vide');
+  // On décode d'abord avec un élément <img> : il applique l'orientation EXIF des photos d'iPad (portrait / paysage) sur tous les navigateurs,
+  // ce qui n'est pas garanti avec createImageBitmap sur Safari. createImageBitmap ne sert que de secours.
+  let bmp, w0, h0; const objUrl = URL.createObjectURL(file);
+  try { const im = new Image(); im.src = objUrl; await im.decode(); bmp = im; w0 = im.naturalWidth; h0 = im.naturalHeight; }
+  catch (e) { bmp = await createImageBitmap(file); w0 = bmp.width; h0 = bmp.height; }
+  finally { URL.revokeObjectURL(objUrl); }
+  if (!w0 || !h0) throw new Error('image vide');
   const fit = (max) => { const k = Math.min(1, max / Math.max(w0, h0)); return [Math.max(1, Math.round(w0 * k)), Math.max(1, Math.round(h0 * k))]; };
   const out = document.createElement('canvas');
   if (pixel) {

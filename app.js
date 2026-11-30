@@ -314,8 +314,10 @@ async function startExamSession(list, saved) {
   const ids = saved ? saved.ids.filter(id => S.byId.has(id)) : [];
   if (saved && !ids.length) { await DB.kvDel('examSession'); S.pending = null; toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
   S.session = saved ? {
-    mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, startTs: saved.startTs, race: saved.race || null, id: saved.sid || newId(), createdTs: saved.createdTs || saved.startTs,
-    // Examen solo repris après une fermeture : le temps passé hors de l'app n'est pas décompté. Une course, elle, suit l'horloge du serveur.
+    mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, race: saved.race || null, id: saved.sid || newId(), createdTs: saved.createdTs || saved.startTs,
+    // Examen solo repris après une fermeture : le temps passé hors de l'app n'est pas décompté (ni dans le chrono, ni dans la durée affichée).
+    // Une course, elle, suit l'horloge du serveur.
+    startTs: saved.startTs + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     endAt: saved.endAt + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], conf: null, done: false, score: null })),
   } : {
@@ -646,7 +648,7 @@ async function finishExam() {
   // Une question laissée sans aucune case cochée compte dans la note, mais n'entre pas dans la progression ni le carnet d'erreurs.
   for (let k = 0; k < s.list.length; k++) await record(s.list[k], s.ans[k], 'exam', null, s.ans[k].picked.length > 0);
   const score = s.ans.reduce((x, a) => x + a.score, 0), lv = s.ans.reduce((x, a) => Math.max(x, a.lvUp || 0), 0);
-  S.lastExam = { score, max: s.list.length, ts: Date.now(), mins: Math.round((Date.now() - s.startTs) / 60000) };
+  S.lastExam = { score, max: s.list.length, ts: Date.now(), mins: Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs) / 60000) };
   await DB.kvSet('lastExam', S.lastExam);
   s.mins = S.lastExam.mins; await persistSession(true);
   await DB.kvDel('examSession'); S.pending = null;

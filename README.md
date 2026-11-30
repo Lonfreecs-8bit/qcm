@@ -110,7 +110,7 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 
 1. Remplacer les fichiers modifiés sur GitHub (Add file → Upload files).
 2. Ouvrir l'app, puis la fermer et la rouvrir : la nouvelle version est téléchargée en arrière-plan au premier lancement et affichée au suivant.
-3. Seulement si des fichiers ont été ajoutés ou retirés : changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v8`).
+3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v9`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
 
 La progression n'est pas touchée par une mise à jour.
 
