@@ -1,0 +1,316 @@
+// Boutique de thèmes : solde de pièces, achats, aperçu de 15 s, thème actif, éditeur de thèmes perso, code personnel.
+// Les achats et les thèmes perso suivent la sauvegarde ; le thème actif et le code restent propres à chaque appareil.
+import * as T from './themes.js';
+import * as BG from './bgfx.js';
+
+let C = null; // contexte fourni par app.js
+const K = {
+  loaded: false, purchases: [], custom: [], unlockAll: false,
+  preview: null, pvEnd: 0, pvTimer: 0,   // aperçu en cours : { id } ou { custom } (éditeur)
+  editing: null, filter: 'all', busy: false, applied: '',
+};
+const VAR_KEYS = [...Object.keys(T.cssVars(T.THEMES[1].dark, 'dark')), '--acc-dk'];
+const PREVIEW_S = 15;
+export const init = ctx => { C = ctx; };
+
+/* ---------- données ---------- */
+export async function load() {
+  K.purchases = T.mergePurchases(await C.DB.kvGet('purchases') || []);
+  K.custom = T.mergeCustom(await C.DB.kvGet('customThemes') || []);
+  K.unlockAll = !!(await C.DB.kvGet('unlockAll'));
+  K.loaded = true;
+}
+export const backupData = (withImages = true) => ({ purchases: K.purchases, customThemes: withImages ? K.custom : K.custom.map(c => ({ ...c, image: null })) });
+export const localData = () => ({ purchases: K.purchases, customThemes: K.custom });
+const owns = id => T.owns(id, K.purchases, K.unlockAll);
+export function wallet() {
+  const r = C.rewards(), e = T.coinsEarned({ xp: C.S.xp, badges: r.badges, best: C.bestStreak(), sessions: C.S.sessions, m: r.m });
+  return { earned: e.total, parts: e.parts, spent: T.spent(K.purchases), balance: T.balance(e.total, K.purchases), badges: r.badges };
+}
+
+/* ---------- application du thème ---------- */
+const resolve = id => T.resolveSkin(id, { purchases: K.purchases, unlockAll: K.unlockAll, custom: K.custom });
+function resolvePreview() {
+  const p = K.preview; if (!p) return undefined;
+  if (p.custom) { const c = T.cleanCustom(p.custom); if (!c) return null; const d = T.derive(c.bg, c.acc); return { id: c.id, dark: d.dark, light: d.light, scene: c.scene, intensity: c.intensity / 100, image: c.image, blur: c.blur, fx: null }; }
+  const t = T.THEMES.find(x => x.id === p.id); if (!t) return null;
+  return t.dark ? { id: t.id, dark: t.dark, light: t.light, scene: t.scene || null, intensity: 1, image: null, blur: 0, fx: t.fx || null } : null;
+}
+const varsOf = (sk, mode) => ({ ...T.cssVars(sk[mode], mode), '--acc-dk': sk.dark.acc });
+// Appelée par applyPrefs. Renvoie la couleur de fond à donner à la barre d'état, ou null (thème Classique).
+export function apply(prefs, light, reduced) {
+  if (!K.loaded) return undefined; // au démarrage : on garde ce que index.html a déjà appliqué, sans clignotement
+  const d = document.documentElement, pv = resolvePreview(), sk = pv !== undefined ? pv : resolve(prefs.skin);
+  const mode = light ? 'light' : 'dark';
+  if (!sk) {
+    VAR_KEYS.forEach(k => d.style.removeProperty(k)); delete d.dataset.skin; delete d.dataset.anim; delete d.dataset.fx;
+    BG.set(null); if (!K.preview) store(null); return null;
+  }
+  const v = varsOf(sk, mode); for (const k of VAR_KEYS) d.style.setProperty(k, v[k]);
+  d.dataset.skin = sk.id; if (sk.fx) d.dataset.fx = sk.fx; else delete d.dataset.fx;
+  const anim = !!(sk.scene || sk.image); d.toggleAttribute('data-anim', anim);
+  BG.set(anim ? { scene: sk.scene, image: sk.image, blur: sk.blur, intensity: sk.intensity, mode: light ? 'day' : 'night', pal: sk[mode], reduced: !!reduced } : null);
+  if (!K.preview) store(sk, anim);
+  return sk[mode].bg;
+}
+// Copie locale pour index.html (application avant le premier affichage).
+function store(sk, anim) {
+  try {
+    if (!sk) localStorage.removeItem('qcm-skin');
+    else localStorage.setItem('qcm-skin', JSON.stringify({ id: sk.id, anim, fx: sk.fx || '', vars: { dark: varsOf(sk, 'dark'), light: varsOf(sk, 'light') } }));
+  } catch (e) { /* stockage local indisponible : sans conséquence */ }
+}
+// Après chargement ou import : un thème qui n'est plus possédé (ou supprimé) revient à Classique.
+export function validate() { const s = C.S.prefs.skin; if (s && s !== 'classic' && !resolve(s)) C.setPref('skin', 'classic'); }
+export const isClassic = () => { const s = C.S.prefs.skin; return !s || s === 'classic' || !resolve(s); };
+
+/* ---------- aperçu ---------- */
+function banner(html) {
+  let b = document.getElementById('pvbar');
+  if (!html) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'pvbar'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  b.innerHTML = html; return b;
+}
+export function startPreview(id) {
+  const t = T.byId(id); if (!t || !t.dark) return;
+  endPreview(false); K.preview = { id }; K.pvEnd = Date.now() + PREVIEW_S * 1000; C.applyPrefs();
+  const draw = () => {
+    const left = Math.max(0, Math.ceil((K.pvEnd - Date.now()) / 1000));
+    if (!left) return endPreview();
+    const b = banner(`<span class="pv-t">${C.ic('eye', { size: 20 })}<span>Aperçu : <b>${C.esc(t.name)}</b></span><span class="num pv-s">${left} s</span></span>
+      <span class="pv-a">${owns(id) ? `<button type="button" class="btn pri" data-pv="use">Utiliser</button>` : `<button type="button" class="btn pri" data-pv="buy">${C.ic('coin', { size: 18 })}<span class="num">${t.price}</span></button>`}<button type="button" class="btn" data-pv="end">Annuler</button></span>`);
+    b.onclick = e => { const a = e.target.closest('[data-pv]'); if (!a) return; if (a.dataset.pv === 'end') endPreview(); else if (a.dataset.pv === 'use') { endPreview(false); useSkin(id); } else purchase(id, true); };
+  };
+  draw(); K.pvTimer = setInterval(draw, 500);
+}
+export function endPreview(reapply = true) {
+  clearInterval(K.pvTimer); K.pvTimer = 0;
+  const was = !!K.preview; K.preview = null; banner(null);
+  if (was && reapply) { C.applyPrefs(); if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop(); }
+}
+// Aperçu interrompu : début d'une question ou d'un examen, app en arrière-plan, sortie de l'éditeur.
+export function onRoute(view) {
+  if (view === 'q') endPreview();
+  if (K.editing && view !== 'stats') { K.editing = null; endPreview(); }
+  BG.setDim(view === 'q');
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && K.preview && !K.editing) endPreview(); });
+
+/* ---------- achat et thème actif ---------- */
+export async function useSkin(id) {
+  if (id !== 'classic' && !resolve(id)) return C.toast('Ce thème n\'est pas encore débloqué.');
+  await C.setPref('skin', id); C.toast(id === 'classic' ? 'Thème Classique' : `Thème « ${nameOf(id)} » appliqué`);
+  if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop();
+}
+const nameOf = id => (id.startsWith('c-') ? (K.custom.find(c => c.id === id) || {}).name : (T.byId(id) || {}).name) || 'Thème';
+async function purchase(id, fromPreview = false) {
+  if (K.busy) return; K.busy = true;
+  try {
+    const w = wallet(), r = T.canBuy(id, { purchases: K.purchases, earned: w.earned, badges: w.badges });
+    if (!r.ok) { C.toast(r.reason === 'coins' ? `Il te manque ${r.missing} pièce${r.missing > 1 ? 's' : ''}.` : r.reason === 'badge' ? 'Il faut d\'abord obtenir le badge demandé.' : r.reason === 'owned' ? 'Déjà débloqué.' : 'Achat impossible.'); return; }
+    const next = T.buy(id, K.purchases);
+    try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); C.toast('Achat impossible : rien n\'a été débité.'); return; }
+    K.purchases = next;
+    const t = T.byId(id); C.celebrate(`Débloqué : ${t.name}`, id === 'editor' ? 'Crée ton premier thème dans la boutique.' : 'Appliqué tout de suite. À changer dans Réglages → Apparence.', 'badge');
+    if (fromPreview) endPreview(false);
+    if (id !== 'editor') await C.setPref('skin', id); else C.applyPrefs();
+    if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop();
+  } finally { K.busy = false; }
+}
+
+/* ---------- code personnel ---------- */
+const WAIT_KEY = 'qcm-code-wait';
+async function tryCode(input) {
+  let w = { n: 0, until: 0 }; try { w = JSON.parse(localStorage.getItem(WAIT_KEY) || '{"n":0,"until":0}'); } catch (e) { /* ignoré */ }
+  if (Date.now() < w.until) return C.toast(`Réessaie dans ${Math.ceil((w.until - Date.now()) / 1000)} s.`);
+  let ok = false;
+  try { ok = await T.checkCode(input); } catch (e) { return C.toast('Code indisponible sur cette connexion (il faut l\'adresse https de l\'app).'); }
+  if (!ok) {
+    w.n++; if (w.n >= 5) { w = { n: 0, until: Date.now() + 30000 }; }
+    try { localStorage.setItem(WAIT_KEY, JSON.stringify(w)); } catch (e) { /* ignoré */ }
+    return C.toast('Code invalide.');
+  }
+  try { localStorage.removeItem(WAIT_KEY); } catch (e) { /* ignoré */ }
+  K.unlockAll = true; await C.DB.kvSet('unlockAll', true);
+  C.celebrate('Code accepté', 'Tous les thèmes sont débloqués sur cet appareil.', 'level'); C.applyPrefs();
+  return true;
+}
+async function disableCode() {
+  K.unlockAll = false; await C.DB.kvDel('unlockAll'); validate(); C.applyPrefs(); C.toast('Code désactivé : la boutique revient à la normale.');
+}
+
+/* ---------- miniatures ---------- */
+const mode = () => (C.isLight() ? 'light' : 'dark');
+function thumbHTML(t, m) {
+  if (t.id === 'classic') return `<div class="th-mock" style="--b:${m === 'light' ? '#F6F7F9' : '#0D0F12'};--s:${m === 'light' ? '#FFFFFF' : '#14171C'};--a:${m === 'light' ? '#08678C' : '#6FD3FF'};--t:${m === 'light' ? '#14171C' : '#E7E9ED'}"><i></i><b></b><u></u></div>`;
+  if (t.id === 'editor') return `<div class="th-mock th-ed">${C.ic('palette', { size: 40 })}</div>`;
+  const p = t[m];
+  return `<div class="th-mock" style="--b:${p.bg};--s:${p.s1};--a:${p.acc};--t:${p.tx}">${t.scene ? `<canvas data-scene="${t.scene}" data-id="${t.id}"></canvas>` : ''}<i></i><b></b><u></u></div>`;
+}
+function drawThumbs(root) {
+  const m = mode();
+  root.querySelectorAll('canvas[data-scene]').forEach(cv => { const t = T.byId(cv.dataset.id); BG.thumb(cv, cv.dataset.scene, m === 'light' ? 'day' : 'night', t ? t[m] : null); });
+}
+
+/* ---------- écran Boutique (Stats → Boutique) ---------- */
+const FILTERS = [['all', 'Tous'], ['static', 'Non animés'], ['anim', 'Animés'], ['legend', 'Légendaires']];
+const TIER_CLS = { common: 'c', rare: 'r', epic: 'e', legend: 'l', classic: 'k' };
+export function view(box) { box.innerHTML = '<div id="shop"></div>'; renderShop(); }
+function renderShop() {
+  const box = document.getElementById('shop'); if (!box) return;
+  if (K.editing) return renderEditor(box);
+  const { esc, ic } = C, w = wallet(), m = mode(), cur = C.S.prefs.skin || 'classic', pv = K.preview && K.preview.id;
+  const list = T.THEMES.filter(t => K.filter === 'all' || (K.filter === 'static' && !t.scene) || (K.filter === 'anim' && t.scene) || (K.filter === 'legend' && t.tier === 'legend'));
+  const badgeName = id => (w.badges.find(b => b.id === id) || {}).name || id;
+  const card = t => {
+    const own = owns(t.id), active = (cur === t.id && !K.preview) || (t.id === 'classic' && isClassic() && !K.preview), r = own ? null : T.canBuy(t.id, { purchases: K.purchases, earned: w.earned, badges: w.badges });
+    const need = t.badge && !own && r && r.reason === 'badge';
+    let act = '';
+    if (t.id === 'editor') act = own ? `<button type="button" class="btn pri" data-new>${ic('plus', { size: 18 })}Créer un thème</button>` : `<button type="button" class="btn pri" data-buy="editor" ${r.ok ? '' : 'disabled'}>${ic('coin', { size: 18 })}<span class="num">${t.price}</span></button>`;
+    else if (active) act = '<span class="tag on">Actif</span>';
+    else if (own) act = `<button type="button" class="btn pri" data-use="${t.id}">Utiliser</button>`;
+    else act = `<button type="button" class="btn pri" data-buy="${t.id}" ${r.ok ? '' : 'disabled'}>${ic('coin', { size: 18 })}<span class="num">${t.price}</span></button>`;
+    const pvb = t.dark && !active ? `<button type="button" class="btn ico" data-pv="${t.id}" aria-label="Aperçu de ${esc(t.name)}" title="Aperçu 15 s">${ic('eye', { size: 20 })}</button>` : '';
+    const hint = need ? `${ic('lock', { size: 15 })} Badge « ${esc(badgeName(t.badge))} » requis` : !own && r && r.reason === 'coins' ? `Encore ${r.missing} pièce${r.missing > 1 ? 's' : ''}` : '';
+    return `<article class="thc ${active ? 'act' : ''} ${pv === t.id ? 'pv' : ''}" data-t="${t.id}">${thumbHTML(t, m)}
+      <div class="thb"><div class="row between"><b>${esc(t.name)}</b><span class="tier ${TIER_CLS[t.tier] || ''}">${t.id === 'editor' ? 'Outil' : T.TIERS[t.tier]}${t.scene ? ' · animé' : ''}</span></div>
+      <p>${esc(t.desc)}</p>${hint ? `<small class="hint">${hint}</small>` : ''}
+      <div class="tha">${act}${pvb}</div></div></article>`;
+  };
+  const showEditor = K.filter === 'all' || K.filter === 'static';
+  box.innerHTML = `<section class="grp"><div class="pad2 wallet">
+      <span class="coinbig">${ic('coin', { size: 34, w: 2 })}</span><div class="grow"><b class="num">${w.balance.toLocaleString('fr-FR')} pièce${w.balance > 1 ? 's' : ''}</b>
+      <small class="num">${w.earned.toLocaleString('fr-FR')} gagnées · ${w.spent.toLocaleString('fr-FR')} dépensées${K.unlockAll ? ' · <b class="acc">tout débloqué sur cet appareil</b>' : ''}</small></div></div>
+      <details class="note2 coins-why"><summary>D'où viennent mes pièces ?</summary>
+        <div class="tbl st"><div class="tr"><span>Réponses (1 pièce pour 10 XP)</span><span class="r num">${w.parts.answers}</span></div><div class="tr"><span>Badges</span><span class="r num">${w.parts.badges}</span></div>
+        <div class="tr"><span>Séries de jours (3, 7, 30)</span><span class="r num">${w.parts.streak}</span></div><div class="tr"><span>Examens blancs et courses</span><span class="r num">${w.parts.exams}</span></div>
+        <div class="tr"><span>Maîtrise des chapitres (Bronze, Argent, Or)</span><span class="r num">${w.parts.mastery}</span></div></div>
+        <p class="mut">Les pièces se recalculent à partir de ta progression. Un thème acheté reste à toi, même si tu supprimes des sessions plus tard (le solde ne descend jamais sous 0).</p></details></section>
+    <div class="sech"><h2>Thèmes</h2>${C.seg('shf', FILTERS, K.filter, '', 'Filtre')}</div>
+    <div class="shopgrid">${list.map(card).join('')}${showEditor ? card({ ...T.EDITOR, tier: 'tool' }) : ''}</div>
+    ${owns('editor') ? `<div class="sech"><h2>Mes thèmes</h2><button type="button" class="btn" data-new>${ic('plus', { size: 18 })}Créer</button></div>
+      <div class="shopgrid">${K.custom.map(c => { const d = T.derive(c.bg, c.acc), p = d[m], act = cur === c.id && !K.preview;
+        return `<article class="thc ${act ? 'act' : ''}"><div class="th-mock" style="--b:${p.bg};--s:${p.s1};--a:${p.acc};--t:${p.tx}${c.image ? `;background-image:url('${c.image}');background-size:cover` : ''}">${c.scene && !c.image ? `<canvas data-scene="${c.scene}"></canvas>` : ''}<i></i><b></b><u></u></div>
+          <div class="thb"><div class="row between"><b>${esc(c.name)}</b><span class="tier k">Perso</span></div>
+          <div class="tha">${act ? '<span class="tag on">Actif</span>' : `<button type="button" class="btn pri" data-use="${c.id}">Utiliser</button>`}<button type="button" class="btn" data-edit="${c.id}">Modifier</button></div></div></article>`; }).join('') || '<p class="mut">Aucun thème perso pour l\'instant.</p>'}</div>` : ''}`;
+  C.bindSeg(document.getElementById('shf'), f => { K.filter = f; renderShop(); });
+  box.onclick = e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.buy) purchase(b.dataset.buy);
+    else if (b.dataset.use) { endPreview(false); useSkin(b.dataset.use); }
+    else if (b.dataset.pv) startPreview(b.dataset.pv);
+    else if (b.hasAttribute('data-new')) openEditor(null);
+    else if (b.dataset.edit) openEditor(b.dataset.edit);
+  };
+  drawThumbs(box);
+}
+
+/* ---------- éditeur de thèmes perso ---------- */
+const newId = () => 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+function openEditor(id) {
+  if (!owns('editor')) return;
+  endPreview(false);
+  const base = id ? K.custom.find(c => c.id === id) : null;
+  K.editing = { ...(base || { id: newId(), name: 'Mon thème', bg: '#1A1030', acc: '#FF8FC8', scene: null, intensity: 70, image: null, blur: 0 }), isNew: !base, pixel: false };
+  K.preview = { custom: K.editing }; C.applyPrefs(); renderShop();
+}
+function closeEditor() { K.editing = null; endPreview(); renderShop(); }
+async function readImage(file, pixel) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); }
+  catch (e) { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); }); }
+  const w0 = bmp.width, h0 = bmp.height; if (!w0 || !h0) throw new Error('image vide');
+  const fit = (max) => { const k = Math.min(1, max / Math.max(w0, h0)); return [Math.max(1, Math.round(w0 * k)), Math.max(1, Math.round(h0 * k))]; };
+  const out = document.createElement('canvas');
+  if (pixel) {
+    const [sw, sh] = fit(180), small = document.createElement('canvas'); small.width = sw; small.height = sh; small.getContext('2d').drawImage(bmp, 0, 0, sw, sh);
+    const [w, h] = fit(1440); out.width = w; out.height = h; const g = out.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(small, 0, 0, w, h);
+  } else { const [w, h] = fit(1600); out.width = w; out.height = h; out.getContext('2d').drawImage(bmp, 0, 0, w, h); }
+  let q = 0.85, url = out.toDataURL('image/jpeg', q);
+  while (url.length > 1.4e6 && q > 0.4) { q -= 0.1; url = out.toDataURL('image/jpeg', q); }
+  if (url.length > 2.1e6) throw new Error('image trop lourde');
+  return url;
+}
+function renderEditor(box) {
+  const { esc, ic } = C, e = K.editing, d = T.derive(e.bg, e.acc);
+  const scenes = T.SCENES.filter(s => owns(s.from));
+  box.innerHTML = `<section class="grp"><div class="ghead"><span>${e.isNew ? 'Nouveau thème' : 'Modifier le thème'}</span><span>aperçu en direct</span></div>
+    <div class="setrow"><label class="lb" for="ce-n">Nom</label><input id="ce-n" type="text" maxlength="40" value="${esc(e.name)}"></div>
+    <div class="setrow"><span class="lb">Couleurs</span><p class="desc">Le fond et l'accent. La version claire et la version sombre sont calculées pour rester lisibles.</p>
+      <div class="cpick"><label><input id="ce-bg" type="color" value="${esc(e.bg)}"><span>Fond</span></label><label><input id="ce-acc" type="color" value="${esc(e.acc)}"><span>Accent</span></label></div>
+      ${d.fixed ? `<p class="alert">L'accent a été ajusté pour que le texte reste lisible.</p>` : ''}</div>
+    <div class="setrow"><label class="lb" for="ce-sc">Animation</label><p class="desc">${scenes.length ? 'Les animations des thèmes que tu possèdes.' : 'Débloque un thème animé pour pouvoir utiliser son animation ici.'}</p>
+      <select id="ce-sc" ${e.image ? 'disabled' : ''}><option value="">Aucune</option>${scenes.map(s => `<option value="${s.scene}" ${e.scene === s.scene ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+    <div class="setrow"><span class="lb">Fond perso (ton image)</span><p class="desc">Une photo de ton iPad ou de ton Mac. Elle reste sur cet appareil et dans tes sauvegardes complètes, jamais en ligne. Réduite automatiquement pour rester légère.</p>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="ce-img">${ic('upload', { size: 18 })}${e.image ? 'Changer d\'image' : 'Choisir une image'}</button>${e.image ? '<button type="button" class="btn" id="ce-noimg">Retirer</button>' : ''}
+      <label class="chk"><input type="checkbox" id="ce-px" ${e.pixel ? 'checked' : ''}> Pixeliser</label></div><input id="ce-file" type="file" accept="image/*" hidden>
+      ${e.image ? `<label class="lb2" for="ce-bl">Flou : <span class="num">${e.blur}</span></label><input id="ce-bl" type="range" min="0" max="20" value="${e.blur}">` : ''}</div>
+    <div class="setrow"><label class="lb" for="ce-in">Intensité du fond : <span class="num">${e.intensity} %</span></label><p class="desc">Plus bas, le fond est plus discret derrière les questions.</p><input id="ce-in" type="range" min="10" max="100" step="5" value="${e.intensity}"></div>
+    <div class="setrow edacts"><button type="button" class="btn pri big" id="ce-save">Enregistrer et utiliser</button><button type="button" class="btn big" id="ce-cancel">Annuler</button>${e.isNew ? '' : '<button type="button" class="btn ko big" id="ce-del">Supprimer</button>'}</div></section>`;
+  const $ = s => box.querySelector(s), live = () => { K.preview = { custom: e }; C.applyPrefs(); };
+  $('#ce-n').oninput = ev => { e.name = ev.target.value; };
+  $('#ce-bg').oninput = ev => { e.bg = ev.target.value.toUpperCase(); live(); };
+  $('#ce-acc').oninput = ev => { e.acc = ev.target.value.toUpperCase(); live(); };
+  $('#ce-bg').onchange = $('#ce-acc').onchange = () => renderEditor(box);
+  $('#ce-sc').onchange = ev => { e.scene = ev.target.value || null; live(); };
+  $('#ce-in').oninput = ev => { e.intensity = +ev.target.value; ev.target.previousElementSibling.previousElementSibling.querySelector('span').textContent = e.intensity + ' %'; live(); };
+  const bl = $('#ce-bl'); if (bl) bl.oninput = ev => { e.blur = +ev.target.value; bl.previousElementSibling.querySelector('span').textContent = e.blur; live(); };
+  $('#ce-px').onchange = ev => { e.pixel = ev.target.checked; };
+  $('#ce-img').onclick = () => $('#ce-file').click();
+  $('#ce-file').onchange = async ev => {
+    const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    try { e.image = await readImage(f, e.pixel); e.scene = null; live(); renderEditor(box); C.toast('Image ajoutée'); }
+    catch (err) { console.error(err); C.toast('Image illisible ou trop lourde.'); }
+  };
+  const noimg = $('#ce-noimg'); if (noimg) noimg.onclick = () => { e.image = null; live(); renderEditor(box); };
+  $('#ce-cancel').onclick = closeEditor;
+  let armed = false;
+  const del = $('#ce-del'); if (del) del.onclick = async () => {
+    if (!armed) { armed = true; del.textContent = 'Appuie encore pour supprimer'; return; }
+    const next = K.custom.filter(c => c.id !== e.id);
+    try { await C.DB.kvSet('customThemes', next); } catch (err) { console.error(err); return C.toast('Suppression impossible.'); }
+    K.custom = next; if (C.S.prefs.skin === e.id) await C.setPref('skin', 'classic'); closeEditor(); C.toast('Thème supprimé');
+  };
+  $('#ce-save').onclick = async () => {
+    const c = T.cleanCustom({ ...e, name: e.name.trim() || 'Mon thème', updatedTs: Date.now() }); if (!c) return C.toast('Thème invalide.');
+    const next = T.mergeCustom(K.custom.filter(x => x.id !== c.id), [c]);
+    try { await C.DB.kvSet('customThemes', next); } catch (err) { console.error(err); return C.toast('Enregistrement impossible (stockage plein ?).'); }
+    K.custom = next; K.editing = null; K.preview = null; await C.setPref('skin', c.id); C.toast(`Thème « ${c.name} » enregistré`); renderShop();
+  };
+}
+
+/* ---------- Réglages → Apparence ---------- */
+export function settingsHTML() {
+  const { esc, ic } = C, cur = isClassic() ? 'classic' : C.S.prefs.skin, m = mode();
+  const mine = [...T.THEMES.filter(t => owns(t.id)), ...(owns('editor') ? K.custom.map(c => ({ id: c.id, name: c.name, custom: c })) : [])];
+  const sw = t => { const p = t.custom ? T.derive(t.custom.bg, t.custom.acc)[m] : t[m]; return p ? `--b:${p.bg};--a:${p.acc}` : `--b:${m === 'light' ? '#F6F7F9' : '#0D0F12'};--a:${m === 'light' ? '#08678C' : '#6FD3FF'}`; };
+  return `<div class="setrow"><span class="lb">Thème</span><p class="desc">Tes thèmes débloqués. D'autres t'attendent dans la boutique, à acheter avec les pièces gagnées en révisant.</p>
+      <div class="skins" role="radiogroup" aria-label="Thème">${mine.map(t => `<button type="button" class="skn brk" role="radio" aria-checked="${cur === t.id}" data-skin="${esc(t.id)}" style="${sw(t)}"><i></i><span>${esc(t.name)}</span></button>`).join('')}</div>
+      <button type="button" class="btn block big" id="goshop" style="margin-top:12px">${ic('coin')}Boutique de thèmes<span class="grow"></span><span class="num mut">${wallet().balance} pièces</span></button></div>`;
+}
+export function codeHTML() {
+  const { ic } = C;
+  return `<div class="setrow"><label class="lb" for="ucode">Code</label>${K.unlockAll
+    ? `<p class="desc">Tous les thèmes de la boutique sont débloqués sur cet appareil. Tes pièces et tes achats ne changent pas.</p><button type="button" class="btn block big" id="ucode-off">Désactiver le code</button>`
+    : `<p class="desc">Un code donne accès à des thèmes sur cet appareil.</p><div class="row" style="gap:10px"><input id="ucode" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false" class="grow" placeholder="Code"><button type="button" class="btn" id="ucode-go">${ic('check', { size: 18 })}Valider</button></div>`}</div>`;
+}
+export function bindSettings(root, rerender) {
+  const box = root.querySelector('.skins');
+  if (box) {
+    box.addEventListener('click', e => { const b = e.target.closest('.skn'); if (!b) return; box.querySelectorAll('.skn').forEach(x => x.setAttribute('aria-checked', String(x === b))); useSkin(b.dataset.skin).then(rerender); });
+    box.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...box.querySelectorAll('.skn')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length].focus(); });
+  }
+  const gs = root.querySelector('#goshop'); if (gs) gs.onclick = () => C.go('stats/shop');
+  const inp = root.querySelector('#ucode'), go = root.querySelector('#ucode-go');
+  if (inp && go) { const run = async () => { const v = inp.value; inp.value = ''; if (v.trim() && await tryCode(v) === true) rerender(); }; go.onclick = run; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); run(); } }; }
+  const offb = root.querySelector('#ucode-off'); if (offb) offb.onclick = async () => { await disableCode(); rerender(); };
+}
+
+/* ---------- palette de commandes ---------- */
+export function commands() {
+  const c = [{ label: 'Ouvrir la boutique de thèmes', icon: 'coin', words: 'theme pieces acheter debloquer magasin', run: () => C.go('stats/shop') }];
+  c.push({ label: 'Entrer un code', icon: 'lock', words: 'code debloquer', run: () => { C.go('settings'); setTimeout(() => { const i = document.getElementById('ucode'); if (i) i.focus(); }, 60); } });
+  for (const t of T.THEMES) if (owns(t.id)) c.push({ label: `Thème : ${t.name}`, icon: 'palette', words: 'apparence couleur fond', run: () => useSkin(t.id) });
+  if (owns('editor')) for (const k of K.custom) c.push({ label: `Thème : ${k.name}`, icon: 'palette', words: 'apparence perso', run: () => useSkin(k.id) });
+  return c;
+}

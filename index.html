@@ -22,6 +22,15 @@
     if (p.motion === 'full' || p.motion === 'reduced') d.dataset.motion = p.motion;
     if (p.intro !== 'off') d.dataset.intro = ''; /* écran noir jusqu'au démarrage de l'intro */
     if (window.innerWidth >= 1000) d.dataset.wide = '';
+    /* thème de la boutique (copie locale des couleurs) */
+    var sk = JSON.parse(localStorage.getItem('qcm-skin') || 'null');
+    if (sk && sk.vars && typeof sk.id === 'string') {
+      var light = p.theme === 'light' || (p.theme !== 'dark' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+      var v = sk.vars[light ? 'light' : 'dark'] || {};
+      for (var k in v) if (/^--[a-z0-9-]+$/.test(k) && /^#[0-9a-f]{6}$/i.test(v[k])) d.style.setProperty(k, v[k]);
+      d.dataset.skin = sk.id; if (sk.anim) d.dataset.anim = ''; if (sk.fx) d.dataset.fx = sk.fx;
+      var mc = document.querySelector('meta[name=theme-color]'); if (mc && v['--bg']) mc.content = v['--bg'];
+    }
   } catch (e) { document.documentElement.dataset.accent = 'glace'; document.documentElement.dataset.nav = 'auto'; }
 })();
 </script>

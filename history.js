@@ -15,11 +15,12 @@ const pct = x => (x == null ? '—' : Math.round(x * 100) + ' %');
 
 export async function viewStats(arg) {
   const my = ++token, v = C.$('#view'); H.armed = '';
-  const tab = arg === 'history' || arg === 'rewards' ? arg : 'overview';
-  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
+  const tab = ['history', 'rewards', 'shop'].includes(arg) ? arg : 'overview';
+  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['shop', 'Boutique'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
   C.bindSeg(C.$('#st-tab'), t => C.go(t === 'overview' ? 'stats' : 'stats/' + t));
   if (tab === 'history') return renderHistory(C.$('#st-body'));
   if (tab === 'rewards') return renderRewards(C.$('#st-body'));
+  if (tab === 'shop') return C.shopView(C.$('#st-body'));
   const attempts = await C.DB.getAll('attempts');
   if (my !== token || document.body.dataset.route !== 'stats') return;
   renderOverview(C.$('#st-body'), attempts);
