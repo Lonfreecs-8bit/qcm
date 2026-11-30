@@ -387,16 +387,16 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 .fit-head { display: flex; align-items: center; gap: 16px 24px; flex-wrap: wrap; flex: none; }
 .fit-head h1 { margin-right: auto; }
 .fit > .sub { flex: none; margin-top: 6px; }
-.fill { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin-top: 16px; scrollbar-width: thin; }
+.fill { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; margin: 16px -6px 0; padding: 0 6px; scrollbar-width: thin; } /* marge de 6 px : l'anneau de focus clavier (5 px) ne déborde plus et ne crée pas de défilement horizontal */
 .fill .grp, .hcol > .grp { margin-top: 0; }
 .scroll-in { overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-.homegrid { display: grid; gap: 14px; min-height: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start;
-  grid-template-areas: "hero hero" "stats group" "resume resume" "blocks blocks"; grid-template-rows: auto auto auto minmax(170px, 1fr); }
+.homegrid { display: grid; gap: 14px; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start;
+  grid-template-areas: "hero hero" "stats group" "resume resume" "blocks blocks"; grid-template-rows: max-content max-content max-content minmax(170px, 1fr); }
 .homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero hero" "stats stats" "resume resume" "blocks blocks"; }
 .hero { grid-area: hero; } .hstats { grid-area: stats; } .hresume { grid-area: resume; } .hgroup { grid-area: group; } .hblocks { grid-area: blocks; display: flex; flex-direction: column; min-height: 0; }
 .hblocks > .scroll-in { flex: 1 1 0; height: 0; min-height: 0; }
 @container view (min-width: 980px) {
-  .homegrid { height: 100%; gap: 20px 24px; grid-template-areas: "hero group" "stats blocks" "resume blocks"; grid-template-rows: auto auto minmax(0, 1fr); }
+  .homegrid { height: 100%; gap: 20px 24px; grid-template-areas: "hero group" "stats blocks" "resume blocks"; grid-template-rows: max-content max-content minmax(0, 1fr); }
   .homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero blocks" "stats blocks" "resume blocks"; }
   .hresume { align-self: start; }
 }
@@ -419,7 +419,7 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 .hresume .rsrow { min-height: 52px; }
 .trbar { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; margin-top: 12px; border-top: 1px solid var(--line); }
 .trbar .grow { min-width: 0; font-size: 18px; color: var(--mut); } .trbar .grow b { color: var(--tx); }
-.tr.hb { color: inherit; text-decoration: none; }
+.tr.hb { color: inherit; text-decoration: none; grid-template-columns: minmax(0, 1.5fr) auto minmax(60px, 1fr) 64px; white-space: nowrap; }
 .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; flex: none; }
 .pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; font: 600 16px var(--font); text-decoration: none; border: 1px solid var(--line2); color: var(--mut); background: var(--s2); }
 .pill.wa { color: var(--wa); background: var(--wa-bg); border-color: var(--wa-line); } .pill.ko { color: var(--ko); background: var(--ko-bg); border-color: var(--ko-line); }
@@ -475,7 +475,7 @@ body[data-route="q"] #view { padding-bottom: 0; }
 .qwrap > .prog, .qwrap > .crumb, .qwrap > .knav, .qwrap > .racebar, .qwrap > .dock { flex: none; }
 .crumb { min-height: 60px; padding-top: 18px; }
 .qgrid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.qmain { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.qmain { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; }
 .qgrid .panel { position: relative; bottom: auto; flex: none; margin: 10px -24px 0; max-height: 62%; overflow: auto; padding-top: 4px; }
 .dock { position: relative; margin-top: 10px; padding-top: 14px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
 .qhost[data-fit="1"] { --fs-q: 28px; --fs-opt: 22px; } .qhost[data-fit="1"] .q { margin: 14px 0 6px; } .qhost[data-fit="1"] .hint { margin-bottom: 12px; font-size: 18px; } .qhost[data-fit="1"] .tags { margin-top: 10px; }
