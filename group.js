@@ -173,7 +173,7 @@ function renderTop() {
     <button type="button" class="btn brk" id="g-invite">Inviter</button></div>`;
   C.$('#g-invite').onclick = async () => {
     const url = `${location.origin}${location.pathname}#/group/${id.code}`;
-    if (navigator.share) { try { await navigator.share({ title: 'QCM Trainer', text: `Rejoins mon groupe « ${id.name} » (code ${id.code})`, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    if (navigator.share) { try { await navigator.share({ title: 'QCM Pro !', text: `Rejoins mon groupe « ${id.name} » (code ${id.code})`, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     C.toast((await copy(url)) ? 'Lien copié' : `Code du groupe : ${id.code}`);
   };
 }

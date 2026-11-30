@@ -16,6 +16,7 @@ import { initOverlay } from './palette.js';
 import { dayKey, activeDays, streak, lastDays, doneToday } from './stats.js';
 import * as Cloud from './cloud.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
+import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -32,8 +33,9 @@ const ACCENTS = [ // id, libellé, sombre, clair, texte sur sombre, texte sur cl
   ['vert', 'Vert', '#5FD9A0', '#12724A', '#04141C', '#FFFFFF'], ['ambre', 'Ambre', '#FFC15A', '#8A5600', '#04141C', '#FFFFFF'],
   ['graphite', 'Graphite', '#E7E9ED', '#14171C', '#04141C', '#FFFFFF'],
 ];
-const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'] };
-const DEF_PREFS = { theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on' };
+const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'],
+  intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'] };
+const DEF_PREFS = { theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on' };
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; return o; };
 
 const S = {
@@ -174,7 +176,7 @@ async function load() {
 /* ---------- navigation ---------- */
 const NAV = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['stats', 'Stats', 'stats', '5', 's'], ['group', 'Groupe', 'group', '6', 'g'], ['settings', 'Réglages', 'settings', '7', 'r']];
 function renderNav() {
-  $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span>QCM</span></div>
+  $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span class="bname">${BRAND}</span></div>
     ${NAV.map(([id, label, icon, k]) => `<a class="nv spot brk" href="#/${id}" data-t="${id}"><span class="chip">${ic(icon)}</span><span class="lbl">${label}</span><kbd>${MOD} ${k}</kbd></a>`).join('')}
     <div class="side-sp"></div><div class="side-foot" id="sidefoot"></div>`;
   $('#tabs').innerHTML = NAV.map(([id, label, icon]) => `<a class="tab brk" href="#/${id}" data-t="${id}">${ic(icon, { size: 26 })}<span>${label}</span></a>`).join('');
@@ -227,7 +229,7 @@ function resumeCard() {
 }
 function viewHome() {
   const v = $('#view'), n = scorables().length;
-  if (!S.items.length) { v.innerHTML = `<div class="page"><h1>QCM Trainer</h1>${importCard()}</div>`; bindFile('fbase', previewBase); return; }
+  if (!S.items.length) { v.innerHTML = `<div class="page"><h1>${BRAND}</h1>${importCard()}</div>`; bindFile('fbase', previewBase); return; }
   const first = M.once('home');
   const d = examDays(), plan = todayPlan(S.items, S.stats, d), bs = blockStats(), m = mastery();
   const need = Object.entries(bs).map(([b, o]) => ({ b, ...o, avg: o.seen ? o.sum / o.seen : null })).sort((a, b) => (a.avg ?? -1) - (b.avg ?? -1) || b.total - a.total);
@@ -699,6 +701,12 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>
+    <section class="grp" id="iset"><div class="ghead"><span>Ouverture</span><span>propre à cet appareil</span></div>
+      <div class="setrow"><span class="lb">Intro à l'ouverture</span><p class="desc">Jouée à chaque lancement de l'app. Flip : montage de cartes qui accélère jusqu'au logo. Pulse : cœur de particules, ECG, choc. Concours : chrono 45:00, 36 cartes, A à E. Aléatoire : une autre à chaque fois. Toucher l'écran ou Échap la passe.</p>${seg('pi', INTRO_OPTS, P.intro, '', "Intro à l'ouverture")}</div>
+      <div class="setrow idep"><span class="lb">Durée</span><p class="desc">Complète : environ 8 secondes. Courte : environ 3 secondes, juste l'impact du logo.</p>${seg('pil', [['full', 'Complète'], ['short', 'Courte']], P.introLen, '', 'Durée de l’intro')}</div>
+      <div class="setrow idep"><span class="lb">Écran « Toucher pour majorer »</span><p class="desc">Un écran d'attente avant l'intro : ton toucher lance l'intro avec le son dès la première seconde.</p>${seg('pig', [['on', 'Activé'], ['off', 'Désactivé']], P.introGate, '', 'Écran Toucher pour majorer')}</div>
+      <div class="setrow idep"><span class="lb">Son de l'intro (hybride)</span><p class="desc">Sans l'écran d'attente, l'intro démarre muette : un premier toucher allume le son, qui arrive pile sur l'impact du logo ; un second toucher passe l'intro. Avec l'écran d'attente, le son joue dès le début. Coupé si Sons est désactivé ou si l'iPad est en mode silencieux.</p>${seg('pis', [['on', 'Activé'], ['off', 'Désactivé']], P.introSound, '', 'Son de l’intro')}</div>
+      <div class="setrow"><button type="button" class="btn block big" id="iprev">${ic('bolt')}Aperçu de l'intro</button></div></section>
     <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} sur schéma exclus, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
       <div style="display:grid;gap:12px">${fileBtn('fbase', 'Importer ou mettre à jour la base', '.json,application/json', 'upload')}${fileBtn('fcor', 'Importer des corrections (JSON ou JSONL)', '.json,.jsonl,.txt', 'upload')}</div><div id="prev"></div></div></section>
@@ -708,6 +716,9 @@ function viewSettings() {
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
     <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 4</p></div>`;
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
+  const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
+  bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
+  syncIntro(); $('#iprev').onclick = () => previewIntro();
   const sw = v.querySelector('.swatches');
   sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
   sw.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...sw.querySelectorAll('.swa')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nx = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nx.focus(); nx.click(); });
@@ -832,6 +843,8 @@ function commands() {
   [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']].forEach(([v, l]) => c.push({ label: `Animations : ${l}`, icon: 'settings', words: 'mouvement', run: () => { setPref('motion', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activé'], ['off', 'désactivé']].forEach(([v, l]) => c.push({ label: `Glisser entre les écrans : ${l}`, icon: 'settings', words: 'swipe balayer tactile navigation doigt', run: () => { setPref('swipe', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activés'], ['off', 'désactivés']].forEach(([v, l]) => c.push({ label: `Sons ${l}`, icon: 'settings', words: 'son audio bruit', run: () => { setPref('sound', v); if (currentRoute() === 'settings') viewSettings(); } }));
+  c.push({ label: "Revoir l'intro d'ouverture", icon: 'bolt', words: 'animation ouverture opening flip pulse concours', run: () => previewIntro() });
+  INTRO_OPTS.forEach(([v, l]) => c.push({ label: `Intro à l'ouverture : ${l}`, icon: 'settings', words: 'animation ouverture opening', run: () => { setPref('intro', v); if (currentRoute() === 'settings') viewSettings(); } }));
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   return c;
@@ -902,6 +915,33 @@ document.addEventListener('keydown', e => {
   }
 });
 
+/* ---------- intro d'ouverture ---------- */
+// Contenu personnel de l'intro : tes chapitres, des énoncés de ta base, ton J-X, ta série, ton niveau.
+function introData() {
+  const pool = S.items.filter(i => i.q && i.p && String(i.q).length < 240), out = [];
+  for (let k = 0; k < 18 && pool.length; k++) {
+    const it = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    out.push({ q: it.q, p: it.p, key: Array.isArray(it.key) ? it.key : [], tag: examName(it), ch: (it.tut && it.tut.name) || '' });
+  }
+  const ch = [...new Set(S.items.map(i => i.tut && i.tut.name).filter(Boolean))];
+  for (let i = ch.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ch[i], ch[j]] = [ch[j], ch[i]]; }
+  return { questions: out, chapters: ch.slice(0, 40), days: S.items.length ? examDays() : null, streak: streak(S.days), level: S.attempts ? level().n : 0 };
+}
+let introOn = false;
+function startIntro(opts, preview = false) {
+  let last = null; try { last = localStorage.getItem('qcm-intro-last'); } catch (e) { /* ignoré */ }
+  const plan = introPlan(preview && S.prefs.intro === 'off' ? { ...S.prefs, intro: 'flip' } : S.prefs, { reduced: M.reduced(), last });
+  if (!plan || introOn) { document.documentElement.removeAttribute('data-intro'); return null; }
+  try { localStorage.setItem('qcm-intro-last', plan.kind); } catch (e) { /* ignoré */ }
+  introOn = true;
+  return runIntro(plan, opts).finally(() => { introOn = false; });
+}
+function previewIntro() {
+  const back = document.activeElement;
+  const p = startIntro({ data: introData() }, true);
+  if (p) p.then(() => { if (back && back.focus && document.contains(back)) back.focus({ preventScroll: true }); });
+}
+
 /* ---------- démarrage ---------- */
 // Examen solo : on note l'heure où l'app passe en arrière-plan. Si elle est fermée et rouverte, le temps d'absence n'est pas décompté.
 function markPause(on) {
@@ -912,6 +952,9 @@ window.addEventListener('hashchange', route);
 (async () => {
   try { S.prefs = cleanPrefs(JSON.parse(localStorage.getItem('qcm-prefs') || '{}')); } catch (e) { /* valeurs par défaut */ }
   applyPrefs(); renderNav(); M.spotlight(document);
+  // Intro d'ouverture : elle démarre tout de suite, pendant que la base se charge ; l'accueil s'affiche au moment où le logo s'y pose.
+  let appReady; const readyP = new Promise(r => { appReady = r; });
+  const intro = startIntro({ data: readyP.then(introData), beforeHandoff: () => readyP.then(() => { updateFoot(); route(); }) });
   initGroup({ S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal: () => examTotal(S.examBlocks), examMin: EXAM_MIN,
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
@@ -926,6 +969,7 @@ window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) Cloud.scheduleSync(800); });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
-  updateFoot(); route();
+  appReady();
+  if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
