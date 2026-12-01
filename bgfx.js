@@ -415,7 +415,9 @@ function build() {
   h.hidden = false;
   if (c.image) {
     h.innerHTML = ''; const d = document.createElement('div'); d.className = 'bgimg';
-    d.style.backgroundImage = `url("${c.image}")`; d.style.filter = c.blur ? `blur(${c.blur}px)` : ''; h.appendChild(d);
+    // GIF : image fixe à la place en « animations réduites »
+    d.style.backgroundImage = `url("${c.reduced && c.poster ? c.poster : c.image}")`;
+    d.style.filter = c.blur ? `blur(${c.blur}px)` : ''; h.appendChild(d);
     E.cv = E.g = E.def = E.st = null; return;
   }
   const def = SCENE_DEFS[c.scene]; if (!def) { h.innerHTML = ''; h.hidden = true; return; }

@@ -1,6 +1,7 @@
 // Groupe : ligue de la semaine (paliers d'XP, podium de la semaine passée) et duels asynchrones (mêmes 10 QCM, 48 h pour jouer).
 // Nécessite le serveur à jour (supabase/schema.sql v5) ; sinon un message explique comment le mettre à jour.
 import * as Cloud from './cloud.js';
+import * as Profile from './profile.js';
 
 let C = null;
 export const init = ctx => { C = ctx; };
@@ -20,6 +21,36 @@ async function fetchAll(force = false) {
   const wins = du.duels.filter(d => d.over && d.mine.done && (d.theirs.score == null || d.mine.score > d.theirs.score)).length;
   if (wins > (C.S.duelWins || 0)) { C.S.duelWins = wins; await C.DB.kvSet('duelWins', wins); C.onBadges && C.onBadges(); }
   return true;
+}
+/* ---------- membres : cartes de profil ---------- */
+const v6msg = '<p class="mut" style="margin:0">Pour les profils et le chemin parcouru, relance <b>supabase/schema.sql</b> dans Supabase (SQL Editor > Run).</p>';
+export async function renderPeople() {
+  const el = C.$('#g-people'); if (!el) return; const { esc, ic } = C;
+  el.innerHTML = `<div class="ghead"><span>${ic('group', { size: 18 })} Membres</span><a href="#/profile">Mon profil</a></div><div class="pad2"><p class="mut">…</p></div>`;
+  let cards = {}, ok = true;
+  try { ok = await Cloud.serverV6(); if (ok) { await Profile.pushNow(); cards = await Profile.members(); } } catch (e) { el.querySelector('.pad2').innerHTML = `<p class="mut">${e.offline ? 'Hors-ligne.' : 'Profils indisponibles pour le moment.'}</p>`; return; }
+  if (!el.isConnected) return; if (!ok) { el.querySelector('.pad2').innerHTML = v6msg; return; }
+  const ms = (L.league && L.league.members) || [];
+  let names = ms; if (!names.length) { try { names = (await Cloud.call('qcm_league', { p_tz: tz() })).members; } catch (e) { names = []; } }
+  const me = Cloud.me();
+  el.querySelector('.pad2').innerHTML = `<div class="people">${names.map(m => { const c = cards[m.id] || Profile.clean({}); return `<button type="button" class="person" data-id="${m.id}"><span class="pban" style="${Profile.bannerStyle(c)}"></span>${Profile.avatarHTML(c, 52, c.name || m.pseudo)}<b>${esc(c.name || m.pseudo)}</b>${c.name && c.name !== m.pseudo ? `<small class="mut">${esc(m.pseudo)}</small>` : ''}${Profile.statusHTML(c)}</button>`; }).join('') || '<p class="mut">Personne pour l\'instant.</p>'}</div>`;
+  el.querySelectorAll('.person').forEach(b => b.onclick = () => { const m = names.find(x => x.id === b.dataset.id), c = cards[m.id] || Profile.clean({}); const k = tierOf(m.xp_week || 0); Profile.openCard(c, c.name || m.pseudo, `<small class="mut">${esc(m.pseudo)} · ligue ${TIERS[k].name} · ${m.xp_week || 0} XP cette semaine</small>${(m.showcase || []).length ? `<span class="row wrap" style="gap:6px;margin-top:6px">${m.showcase.map(id => `<span class="scb">${ic('trophy', { size: 14 })}<small>${esc(C.badgeName(id))}</small></span>`).join('')}</span>` : ''}`); });
+  void me;
+}
+/* ---------- chemin parcouru du groupe ---------- */
+const JR = { p: 'week' };
+export async function renderJourney() {
+  const el = C.$('#g-journey'); if (!el) return; const { esc, ic } = C;
+  el.innerHTML = `<div class="ghead"><span>${ic('map', { size: 18 })} Chemin parcouru</span><span>${C.seg('jrp', [['day', 'Jour'], ['week', 'Semaine'], ['month', 'Mois'], ['all', 'Tout']], JR.p, '', 'Période')}</span></div><div class="pad2" id="jrbody"><p class="mut">…</p></div>`;
+  C.bindSeg(C.$('#jrp'), p => { JR.p = p; renderJourney(); });
+  let j; try { if (!(await Cloud.serverV6())) { C.$('#jrbody').innerHTML = v6msg; return; } j = await Cloud.call('qcm_group_journey', { p_tz: tz(), p_period: JR.p }, 20000); } catch (e) { const b = C.$('#jrbody'); if (b) b.innerHTML = `<p class="mut">${e.offline ? 'Hors-ligne.' : 'Indisponible pour le moment.'}</p>`; return; }
+  const body = C.$('#jrbody'); if (!body) return;
+  const g = j.group, tl = j.timeline || [], max = Math.max(1, ...tl.map(x => x.n)), W = 640, H = 120, bw = W / Math.max(1, tl.length);
+  const lbl = k => { const d = new Date(k); return JR.p === 'day' ? d.getHours() + ' h' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); };
+  body.innerHTML = `<div class="jrstats">${[['QCM', g.n], ['Sans-faute', g.perfect], ['XP', g.xp], ['Cartes V/F', g.tf], ['Jours actifs', g.days], ['Chapitres', g.chapters]].map(([l, n]) => `<div><b class="num">${(n || 0).toLocaleString('fr-FR')}</b><small>${l}</small></div>`).join('')}</div>
+    ${tl.length ? `<svg viewBox="0 0 ${W} ${H + 18}" class="jrchart" role="img" aria-label="Activité du groupe">${tl.map((x, i) => { const h = Math.round(x.n / max * H); return `<rect x="${(i * bw + bw * 0.15).toFixed(1)}" y="${H - h}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(h, x.n ? 2 : 0)}" rx="3"><title>${esc(lbl(x.k))} : ${x.n} QCM</title></rect>`; }).join('')}
+      <text x="0" y="${H + 14}">${esc(lbl(tl[0].k))}</text><text x="${W}" y="${H + 14}" text-anchor="end">${esc(lbl(tl[tl.length - 1].k))}</text></svg>` : ''}
+    <div class="tbl st" style="margin-top:10px">${(j.members || []).map((m, i) => `<div class="tr lgrow"><span><b>${i + 1}. ${esc(m.pseudo)}</b> <small class="mut num">${m.perfect} sans-faute · ${m.days} j</small></span><span class="r num">${m.n} QCM · ${m.xp} XP</span></div>`).join('')}</div>`;
 }
 export async function render() {
   const lgEl = C.$('#g-league'), duEl = C.$('#g-duels'); if (!lgEl || !duEl) return;

@@ -24,6 +24,7 @@
     d.dataset.fsize = ['s', 'm', 'l', 'xl', 'xxl'].indexOf(p.fsize) >= 0 ? p.fsize : 'm';
     d.dataset.lh = ['tight', 'normal', 'loose'].indexOf(p.lh) >= 0 ? p.lh : 'normal';
     if (p.readScope === 'all') d.dataset.readall = '';
+    if (p.navHide === 'on') d.dataset.navhide = '';
     if (p.intro !== 'off') d.dataset.intro = ''; /* écran noir jusqu'au démarrage de l'intro */
     if (window.innerWidth >= 1000) d.dataset.wide = '';
     /* thème de la boutique (copie locale des couleurs) */

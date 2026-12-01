@@ -120,6 +120,14 @@ export async function serverV5() {
   try { await call('qcm_league', { p_tz: 0 }); v5 = true; } catch (e) { if (e.offline) return false; v5 = !/qcm_league|PGRST202|Could not find|does not exist/i.test(String(e.code || e.message)); }
   return v5;
 }
+// Serveur v6 (profils, chemin parcouru) ?
+let v6 = null;
+export async function serverV6() {
+  if (v6 !== null) return v6;
+  if (!ident) return false;
+  try { await call('qcm_profile_revs'); v6 = true; } catch (e) { if (e.offline) return false; v6 = !/qcm_profile_revs|PGRST202|Could not find|does not exist/i.test(String(e.code || e.message)); }
+  return v6;
+}
 const toTF = t => { const m = lookup(t.itemId) || {}; return { i: `${t.itemId}|${t.l}`.slice(0, 80), b: m.blk || null, c: m.ch || 0, s: t.ok ? 1 : 0, f: t.ok ? 0 : 1, m: 'tf', t: t.ts }; };
 export async function sync() {
   if (!enabled() || !ident || ST.syncing) return false;

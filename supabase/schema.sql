@@ -89,6 +89,15 @@ create table if not exists qcm_duels (
 );
 create index if not exists qcm_duels_group on qcm_duels (group_id, created_ms desc);
 
+-- v6 : cartes de profil (photo, bannière, statut), visibles par les membres du groupe
+create table if not exists qcm_profiles (
+  member_id uuid primary key references qcm_members(id) on delete cascade,
+  rev bigint not null default 0,
+  card jsonb not null,
+  updated_ms bigint not null
+);
+alter table qcm_profiles enable row level security;
+revoke all on qcm_profiles from anon, authenticated;
 alter table qcm_sync enable row level security;
 alter table qcm_duels enable row level security;
 revoke all on qcm_sync, qcm_duels from anon, authenticated;
@@ -598,3 +607,86 @@ grant execute on function
   qcm_set_showcase(text, jsonb), qcm_league(text, int),
   qcm_duel_create(text, uuid, jsonb, int), qcm_duel_list(text), qcm_duel_finish(text, uuid, real, bigint), qcm_duel_decline(text, uuid)
   to anon, authenticated;
+
+-- ---------- API v6 : cartes de profil ----------
+create or replace function _qcm_img_ok(v jsonb, maxlen int) returns boolean language sql immutable as $$
+  select v is null or jsonb_typeof(v) = 'null' or (jsonb_typeof(v) = 'string' and (v #>> '{}') ~ '^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$' and char_length(v #>> '{}') <= maxlen)
+$$;
+create or replace function qcm_profile_set(p_token text, p_card jsonb) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; r bigint;
+begin
+  me := _qcm_me(p_token);
+  if p_card is null or jsonb_typeof(p_card) <> 'object' or char_length(p_card::text) > 2400000 then raise exception 'bad_card'; end if;
+  if not (_qcm_img_ok(p_card -> 'pfp', 460000) and _qcm_img_ok(p_card -> 'banner', 1150000) and _qcm_img_ok(p_card #> '{status,img}', 560000)) then raise exception 'bad_image'; end if;
+  if char_length(coalesce(p_card ->> 'name', '')) > 24 or char_length(coalesce(p_card #>> '{status,text}', '')) > 80 or char_length(coalesce(p_card #>> '{status,emoji}', '')) > 8 then raise exception 'too_long'; end if;
+  if coalesce(p_card ->> 'color', '#000000') !~ '^#[0-9a-fA-F]{6}$' then raise exception 'bad_color'; end if;
+  insert into qcm_profiles (member_id, rev, card, updated_ms) values (me.id, 1, p_card, _qcm_now())
+  on conflict (member_id) do update set rev = qcm_profiles.rev + 1, card = excluded.card, updated_ms = excluded.updated_ms
+  returning rev into r;
+  return jsonb_build_object('ok', true, 'rev', r);
+end $$;
+create or replace function qcm_profile_revs(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; res jsonb;
+begin
+  me := _qcm_me(p_token);
+  select coalesce(jsonb_object_agg(m.id::text, coalesce(pr.rev, 0)), '{}'::jsonb) into res from qcm_members m left join qcm_profiles pr on pr.member_id = m.id where m.group_id = me.group_id;
+  return res;
+end $$;
+create or replace function qcm_profile_get(p_token text, p_ids jsonb) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; res jsonb;
+begin
+  me := _qcm_me(p_token);
+  if p_ids is null or jsonb_typeof(p_ids) <> 'array' or jsonb_array_length(p_ids) > 40 then raise exception 'bad_ids'; end if;
+  select coalesce(jsonb_object_agg(m.id::text, jsonb_build_object('rev', coalesce(pr.rev, 0), 'card', coalesce(pr.card, '{}'::jsonb))), '{}'::jsonb) into res
+  from qcm_members m left join qcm_profiles pr on pr.member_id = m.id
+  where m.group_id = me.group_id and m.id::text in (select jsonb_array_elements_text(p_ids));
+  return res;
+end $$;
+
+-- ---------- API v6 : chemin parcouru du groupe (jour, 7 jours, 30 jours, tout) ----------
+create or replace function qcm_group_journey(p_token text, p_tz int default 0, p_period text default 'week') returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  me qcm_members; now_ms bigint := _qcm_now(); tz_ms bigint := (greatest(-840, least(840, coalesce(p_tz, 0))))::bigint * 60000;
+  v_days bigint; v_today bigint; v_start bigint; v_step bigint; v_first bigint; v_group jsonb; v_members jsonb; v_tl jsonb;
+begin
+  me := _qcm_me(p_token);
+  if p_period not in ('day', 'week', 'month', 'all') then raise exception 'bad_period'; end if;
+  v_days := floor((now_ms + tz_ms)::numeric / 86400000)::bigint;
+  v_today := v_days * 86400000 - tz_ms; -- minuit, heure de l'appareil
+  if p_period = 'day' then v_start := v_today; v_step := 3600000;
+  elsif p_period = 'week' then v_start := v_today - 6 * 86400000::bigint; v_step := 86400000;
+  elsif p_period = 'month' then v_start := v_today - 29 * 86400000::bigint; v_step := 86400000;
+  else
+    select min(e.ts) into v_first from qcm_events e join qcm_members m on m.id = e.member_id where m.group_id = me.group_id;
+    v_step := 7 * 86400000::bigint;
+    v_start := coalesce(v_first, now_ms);
+    v_start := greatest(v_start, now_ms - 104 * v_step);
+    v_days := floor((v_start + tz_ms)::numeric / 86400000)::bigint;
+    v_start := (v_days - ((v_days + 3) % 7)) * 86400000 - tz_ms; -- lundi
+  end if;
+  with mem as (select * from qcm_members where group_id = me.group_id),
+  ev as (select e.*, mem.share from qcm_events e join mem on mem.id = e.member_id where e.ts >= v_start and e.ts <= now_ms + 60000),
+  per as (select member_id,
+       count(*) filter (where mode <> 'tf') as n, count(*) filter (where mode <> 'tf' and score >= 1) as perfect, count(*) filter (where mode = 'tf') as tf,
+       sum(case when mode = 'tf' then (case when score >= 1 then 2 else 0 end) else round((score * 10)::numeric) + case when score >= 1 then 5 else 0 end end)::bigint as xp,
+       count(distinct _qcm_daykey(ts, tz_ms)) as days
+     from ev group by member_id)
+  select jsonb_build_object('n', coalesce(sum(per.n), 0), 'perfect', coalesce(sum(per.perfect), 0), 'tf', coalesce(sum(per.tf), 0), 'xp', coalesce(sum(per.xp), 0),
+           'days', (select count(distinct _qcm_daykey(ts, tz_ms)) from ev), 'active', count(per.member_id),
+           'chapters', (select count(distinct ch) from ev where ch > 0 and mode <> 'tf' and share = 'all')),
+         coalesce(jsonb_agg(jsonb_build_object('id', mem.id, 'pseudo', mem.pseudo, 'n', coalesce(per.n, 0), 'perfect', coalesce(per.perfect, 0), 'xp', coalesce(per.xp, 0), 'days', coalesce(per.days, 0))
+           order by coalesce(per.xp, 0) desc, mem.pseudo), '[]'::jsonb)
+  into v_group, v_members
+  from mem left join per on per.member_id = mem.id;
+  select coalesce(jsonb_agg(jsonb_build_object('k', b.k, 'n', coalesce(c.n, 0)) order by b.k), '[]'::jsonb) into v_tl
+  from (select generate_series(v_start, now_ms, v_step) as k) b
+  left join (select v_start + floor((ts - v_start)::numeric / v_step)::bigint * v_step as k, count(*) as n from qcm_events e join qcm_members m on m.id = e.member_id
+             where m.group_id = me.group_id and e.mode <> 'tf' and e.ts >= v_start group by 1) c on c.k = b.k;
+  return jsonb_build_object('period', p_period, 'start', v_start, 'now', now_ms, 'group', v_group, 'members', v_members, 'timeline', v_tl);
+end $$;
+
+grant execute on function qcm_profile_set(text, jsonb), qcm_profile_revs(text), qcm_profile_get(text, jsonb), qcm_group_journey(text, int, text) to anon, authenticated;

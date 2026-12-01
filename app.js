@@ -30,6 +30,7 @@ import * as Focus from './focus.js';
 import { extraStats, BADGES } from './gamify.js';
 import * as Sync from './sync.js';
 import * as Duel from './duel.js';
+import * as Profile from './profile.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -50,8 +51,9 @@ const FONTS = [['inter', 'Inter', "La police de l'app"], ['atkinson', 'Atkinson 
 const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'],
   intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'],
   font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
+  navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
   doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'] };
-const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off' };
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
@@ -75,6 +77,7 @@ function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
   if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme;
   d.dataset.accent = p.accent; d.dataset.nav = p.nav;
+  d.toggleAttribute('data-navhide', p.navHide === 'on'); syncNavShow();
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
@@ -291,6 +294,7 @@ async function load() {
   S.questsDone = (await DB.kvGet('questsDone')) || []; S.showcase = (await DB.kvGet('showcase')) || [];
   S.duelWins = (await DB.kvGet('duelWins')) || 0; S.leagueBest = (await DB.kvGet('leagueBest')) || 0;
   try { await Doudou.load(); } catch (e) { console.error(e); }
+  try { await Profile.load(); } catch (e) { console.error(e); }
   await refreshExtra();
   // Boutique : achats, thèmes perso, code. Un thème qui n'est plus possédé revient à Classique.
   try { await Shop.load(); } catch (e) { console.error(e); }
@@ -299,11 +303,19 @@ async function load() {
 
 /* ---------- navigation ---------- */
 const NAV = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['stats', 'Stats', 'stats', '5', 's'], ['group', 'Groupe', 'group', '6', 'g'], ['settings', 'Réglages', 'settings', '7', 'r']];
+// Menu masquable : bouton dans la barre latérale, glissement sur le bandeau du bas, ⌘ \ ; un bouton (ou un glissement depuis le bord) le rappelle.
+function setNavHidden(on) { setPref('navHide', on ? 'on' : 'off'); say(on ? 'Menu masqué' : 'Menu affiché'); }
+function syncNavShow() {
+  let b = document.getElementById('navshow');
+  if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'navshow'; b.className = 'navshow'; b.setAttribute('aria-label', 'Afficher le menu'); b.innerHTML = ic('chev', { size: 20 }); b.onclick = () => setNavHidden(false); document.body.appendChild(b); }
+  b.hidden = S.prefs.navHide !== 'on';
+}
 function renderNav() {
-  $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span class="bname">${BRAND}</span></div>
+  $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span class="bname">${BRAND}</span><button type="button" class="navtog" id="navhide" aria-label="Masquer le menu" title="Masquer le menu (${MOD} \\)">${ic('back', { size: 18 })}</button></div>
     ${NAV.map(([id, label, icon, k]) => `<a class="nv spot brk" href="#/${id}" data-t="${id}"><span class="chip">${ic(icon)}</span><span class="lbl">${label}</span><kbd>${MOD} ${k}</kbd></a>`).join('')}
     <div class="side-sp"></div><div class="side-foot" id="sidefoot"></div>`;
-  $('#tabs').innerHTML = NAV.map(([id, label, icon]) => `<a class="tab brk" href="#/${id}" data-t="${id}">${ic(icon, { size: 26 })}<span>${label}</span></a>`).join('');
+  $('#side').querySelector('#navhide').onclick = () => setNavHidden(true);
+  $('#tabs').innerHTML = '<span class="tabgrab" aria-hidden="true"></span>' + NAV.map(([id, label, icon]) => `<a class="tab brk" href="#/${id}" data-t="${id}">${ic(icon, { size: 26 })}<span>${label}</span></a>`).join('');
   updateFoot();
 }
 function updateFoot() {
@@ -318,10 +330,10 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view === 'profile' ? 'group' : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
   setTimeout(() => Doudou.place(view, S.session), 0); Focus.render();
@@ -420,6 +432,7 @@ function resumeCard() {
 function viewHome() {
   const v = $('#view'), n = scorables().length;
   if (!S.items.length) { v.innerHTML = `<div class="page"><h1>${BRAND}</h1>${importCard()}</div>`; bindFile('fbase', previewBase); return; }
+  if (S.prefs.homeStyle === 'launcher') return viewLauncher();
   const first = M.once('home');
   const d = examDays(), plan = todayPlan(S.items, S.stats, d), bs = blockStats(), m = mastery();
   const need = Object.entries(bs).map(([b, o]) => ({ b, ...o, avg: o.seen ? o.sum / o.seen : null })).sort((a, b) => (a.avg ?? -1) - (b.avg ?? -1) || b.total - a.total);
@@ -474,6 +487,29 @@ function viewHome() {
     requestAnimationFrame(() => requestAnimationFrame(() => v.querySelectorAll('.pb').forEach(p => p.firstElementChild.style.setProperty('--p', p.dataset.p))));
     if (d >= 0) M.countTo($('#jn'), d, { fmtFn: x => 'J-' + Math.round(x) });
   }
+}
+
+/* ---------- ACCUEIL « LANCEUR » : grandes tuiles aux icônes animées ---------- */
+async function viewLauncher() {
+  const v = $('#view'), d = examDays(), plan = todayPlan(S.items, S.stats, d), dailyN = plan.due.length + plan.newQuota, L = level(), st = streak(S.days);
+  const errs = [...S.stats.values()].filter(x => x.last < 1).length, prof = Profile.local();
+  const dateLong = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const T = [
+    ['daily', 'Séance du jour', 'exam', dailyN ? `${dailyN} QCM` : 'Fini !', 205, 'pulse'], ['train', 'Entraîner', 'train', '', 260, 'wobble'], ['tf', 'Vrai / Faux', 'cards', '20 cartes', 320, 'flip'],
+    ['exam', 'Examen blanc', 'target', S.lastExam ? `${fmt(S.lastExam.score)} / ${S.lastExam.max}` : '45 min', 0, 'spin'], ['errors', 'Carnet', 'errors', errs ? `${errs} erreur${plural(errs, '', 's')}` : '', 15, 'bounce'],
+    ['plan', 'Planning', 'calendar', '', 180, 'float'], ['quests', 'Quêtes', 'gift', '', 40, 'bounce'], ['doudou', Doudou.data().name || 'Doudou', 'heart', '', 340, 'beat'],
+    ['group', 'Groupe', 'group', '', 150, 'float'], ['shop', 'Boutique', 'coin', `${Shop.wallet().balance} pièces`, 45, 'spin'], ['stats', 'Stats', 'stats', `Niv. ${L.n}`, 220, 'bars'],
+    ['focus', 'Focus', 'clock', Focus.running() ? 'en cours' : '', 280, 'tick'], ['search', 'Recherche', 'search', '', 195, 'wobble'], ['settings', 'Réglages', 'settings', '', 230, 'spin'],
+  ];
+  v.innerHTML = `<div class="page wide launcher"><div class="lhead"><span class="lavatar">${Profile.avatarHTML(prof, 56)}</span><div class="grow"><h1>${esc(prof.name || "Aujourd'hui")}</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))} · ${d >= 0 ? `J-${d}` : 'examen terminé'} · ${st} j de suite</p></div>${levelChip(true)}</div>
+    <div class="ltiles" id="ltiles">${T.map(([id, l, i, sub, hue, an], k) => `<button type="button" class="ltile brk" data-go="${id}" style="--h:${hue};--k:${k}"><span class="lic an-${an}">${ic(i, { size: 40, w: 1.8 })}</span><b>${esc(l)}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ''}</button>`).join('')}</div>
+    <p class="mut" style="margin-top:14px;font-size:15px">Envie de l'accueil classique ? Réglages → Apparence → Accueil.</p></div>`;
+  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startSession('daily', buildDaily(plan), 'home', 'Séance du jour'), quests: () => go('stats/rewards'), doudou: () => go('stats/doudou'), shop: () => go('stats/shop'), focus: openFocus };
+  v.querySelectorAll('.ltile').forEach(b => b.onclick = () => { const id = b.dataset.go; if (id === 'daily' && !dailyN) return toast('Séance du jour terminée !'); (go2[id] || (() => go(id)))(); });
+  // léger effet de profondeur qui suit le doigt ou la souris
+  const grid = $('#ltiles');
+  if (!M.reduced()) grid.onpointermove = e => { const r = grid.getBoundingClientRect(); grid.style.setProperty('--rx', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); grid.style.setProperty('--ry', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); };
+  Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: '' });
 }
 
 /* ---------- SESSIONS ---------- */
@@ -1002,6 +1038,8 @@ function viewSettings() {
       <div class="setrow${Shop.isClassic() ? '' : ' dis'}" id="accrow"><span class="lb">Couleur d'accent</span><p class="desc">${Shop.isClassic() ? 'Appliquée aux boutons, aux sélections et à la progression.' : 'Réservée au thème Classique : les autres thèmes ont leur propre accent.'}</p>
         <div class="swatches" role="radiogroup" aria-label="Couleur d'accent">${ACCENTS.map(([id, label, dk, lt, od, ol]) => `<button type="button" class="swa brk" role="radio" aria-checked="${P.accent === id}" aria-label="${esc(label)}" title="${esc(label)}" data-v="${id}" style="--cd:${dk};--cl:${lt};--od:${od};--ol:${ol}"><i></i>${ic('check', { size: 20, w: 3 })}</button>`).join('')}</div></div>
       <div class="setrow"><span class="lb">Navigation</span><p class="desc">Auto : barre latérale sur grand écran (iPad en paysage, PC), bandeau en bas sinon. Latérale ou horizontale : toujours le même mode.</p>${seg('pn', [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']], P.nav, '', 'Navigation')}</div>
+      <div class="setrow"><span class="lb">Menu</span><p class="desc">Masque la barre latérale ou le bandeau du bas pour plus de place. Pour le rappeler : le petit bouton dans le coin, un glissement depuis le bord, ou ${MOD} \\.</p>${seg('pnh', [['off', 'Visible'], ['on', 'Masqué']], P.navHide, '', 'Menu')}</div>
+      <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div>
@@ -1032,13 +1070,14 @@ function viewSettings() {
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
-    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 6</p></div>`;
+    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 7</p></div>`;
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
   syncIntro(); $('#iprev').onclick = () => previewIntro();
   const fbox = v.querySelector('.fonts');
   fbox.addEventListener('click', e => { const b = e.target.closest('.fnt'); if (!b) return; fbox.querySelectorAll('.fnt').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('font', b.dataset.v); });
+  bindSeg($('#pnh'), x => setPref('navHide', x)); bindSeg($('#phs'), x => setPref('homeStyle', x));
   bindSeg($('#pdd'), x => { setPref('doudou', x); Doudou.place(currentRoute(), S.session); });
   const pab = $('#pab'); if (pab) bindSeg(pab, async x => {
     if (x === 'on' && 'Notification' in window && Notification.permission !== 'granted') { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
@@ -1124,7 +1163,7 @@ async function exportBackup(includeBase = true) {
 }
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
-  return { tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], doudou: (await DB.kvGet('doudou')) || null,
+  return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], doudou: (await DB.kvGet('doudou')) || null,
     plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 } };
 }
 async function exportCSV() {
@@ -1190,6 +1229,9 @@ function commands() {
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
   if (has) { c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
+  c.push({ label: S.prefs.navHide === 'on' ? 'Afficher le menu' : 'Masquer le menu', icon: 'settings', keys: [MOD, '\\'], words: 'barre laterale bandeau cacher plein ecran', run: () => setNavHidden(S.prefs.navHide !== 'on') });
+  c.push({ label: S.prefs.homeStyle === 'launcher' ? 'Accueil classique' : 'Accueil en lanceur (tuiles animées)', icon: 'home', words: 'accueil tuiles lanceur menu', run: () => { setPref('homeStyle', S.prefs.homeStyle === 'launcher' ? 'classic' : 'launcher'); if (currentRoute() === 'home') viewHome(); } });
+  c.push({ label: 'Mon profil (photo, bannière, statut)', icon: 'group', words: 'avatar pfp banniere statut profil gif dessin', run: () => go('profile') });
   c.push({ label: 'Mode focus (minuteur)', icon: 'clock', words: 'pomodoro concentration minuteur pause', run: openFocus });
   c.push({ label: "Ouvrir l'espace de Doudou", icon: 'heart', words: 'compagnon mascotte accessoires garde robe', run: () => go('stats/doudou') });
   c.push({ label: 'Voir mes quêtes', icon: 'gift', words: 'missions defis quete', run: () => go('stats/rewards') });
@@ -1226,6 +1268,19 @@ document.addEventListener('touchend', e => {
   swipeDir = dx < 0 ? 1 : -1; go(NAV[j][0]);
 }, { passive: true });
 document.addEventListener('touchcancel', () => { SWIPE.ok = false; }, { passive: true });
+// Bandeau du bas : glisser vers le bas pour le masquer, vers le haut depuis le bord pour le rappeler. Barre latérale : glisser depuis le bord gauche.
+const NAVG = { y: 0, x: 0, from: '' };
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0]; NAVG.x = t.clientX; NAVG.y = t.clientY;
+  NAVG.from = e.target.closest && e.target.closest('#tabs') ? 'tabs' : (t.clientY > innerHeight - 28 ? 'bottom' : t.clientX < 22 ? 'left' : '');
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!NAVG.from || ov.isOpen()) return; const t = e.changedTouches[0], dy = t.clientY - NAVG.y, dx = t.clientX - NAVG.x, sideMode = getComputedStyle($('#side')).display !== 'none' || (S.prefs.navHide === 'on' && (S.prefs.nav === 'side' || (S.prefs.nav === 'auto' && document.documentElement.hasAttribute('data-wide'))));
+  if (NAVG.from === 'tabs' && dy > 50 && Math.abs(dy) > Math.abs(dx) * 1.5 && S.prefs.navHide !== 'on') setNavHidden(true);
+  else if (NAVG.from === 'bottom' && dy < -40 && S.prefs.navHide === 'on' && !sideMode) setNavHidden(false);
+  else if (NAVG.from === 'left' && dx > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && S.prefs.navHide === 'on' && sideMode) setNavHidden(false);
+  NAVG.from = '';
+}, { passive: true });
 
 let gPending = 0;
 const onBtn = t => !!(t && t.closest && t.closest('button, a, summary'));
@@ -1251,6 +1306,7 @@ document.addEventListener('keydown', e => {
   if (!typing && !mod && Learn.tfKey(e)) return;
   if (mod && !e.altKey && key.toLowerCase() === 'k') { e.preventDefault(); ov.openPalette(); return; }
   if (mod && !e.altKey && /^[1-7]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
+  if (mod && !e.altKey && key === '\\') { e.preventDefault(); setNavHidden(S.prefs.navHide !== 'on'); return; }
   if (typing || mod || e.altKey || e.repeat) return;
   const r = currentRoute();
   if (key === '?') { e.preventDefault(); ov.openHelp(); return; }
@@ -1310,12 +1366,13 @@ window.addEventListener('hashchange', route);
   const intro = startIntro({ data: readyP.then(introData), beforeHandoff: () => readyP.then(() => { updateFoot(); route(); }) });
   initGroup({ S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal: () => examTotal(S.examBlocks), examMin: EXAM_MIN,
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
-    startRace, levelFor, myXp: () => S.xp, onShell: () => Duel.render(), myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
+    startRace, levelFor, myXp: () => S.xp, onShell: () => { Duel.render().then(() => Duel.renderPeople()); Duel.renderJourney(); }, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
   Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}. Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
-  Duel.init({ S, DB, $, esc, ic, toast, fmt, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
+  Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
+  Duel.init({ S, DB, $, esc, ic, toast, fmt, seg, bindSeg, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
     pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
   Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });

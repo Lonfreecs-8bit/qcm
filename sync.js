@@ -57,7 +57,7 @@ export function merge(A, B) {
     v: 1, ts: Math.max(A.ts || 0, B.ts || 0), tomb, attempts, sessions: [...sm.values()], notes: [...nm.values()],
     tf: union(A.tf, B.tf, tkey).filter(t => alive(t.ts)), purchases: mergePurchases(A.purchases || [], B.purchases || []), customThemes: mergeCustom(A.customThemes || [], B.customThemes || []),
     questsDone: union(A.questsDone, B.questsDone, q => q.id), focusLog: union(A.focusLog, B.focusLog, f => f.start + '|' + f.end).sort((x, y) => x.end - y.end),
-    doudou: latest(A.doudou, B.doudou), plan: latest(A.plan, B.plan), showcase: latest(A.showcase, B.showcase), settings: latest(A.settings, B.settings),
+    doudou: latest(A.doudou, B.doudou), plan: latest(A.plan, B.plan), profile: latest(A.profile, B.profile), showcase: latest(A.showcase, B.showcase), settings: latest(A.settings, B.settings),
     lastExam: (A.lastExam && B.lastExam) ? (A.lastExam.ts >= B.lastExam.ts ? A.lastExam : B.lastExam) : (A.lastExam || B.lastExam || null),
   };
 }
@@ -65,7 +65,7 @@ export function merge(A, B) {
 export const digest = s => [s.attempts.length, s.sessions.length, s.notes.length, s.tf.length, s.purchases.length, s.customThemes.length, s.questsDone.length, s.focusLog.length,
   s.tomb.sessions.length, s.tomb.attempts.length, s.tomb.resetTs, s.attempts.length ? s.attempts[s.attempts.length - 1].ts : 0,
   s.sessions.reduce((t, x) => t + (x.updatedTs || 0) + (x.answered || 0), 0), s.notes.reduce((t, x) => t + (x.ts || 0), 0), s.customThemes.reduce((t, x) => t + (x.updatedTs || 0), 0),
-  s.doudou && s.doudou.ts, s.plan && s.plan.ts, s.showcase && s.showcase.ts, s.settings && s.settings.ts, s.lastExam && s.lastExam.ts].join(',');
+  s.doudou && s.doudou.ts, s.plan && s.plan.ts, s.profile && s.profile.ts, s.showcase && s.showcase.ts, s.settings && s.settings.ts, s.lastExam && s.lastExam.ts].join(',');
 
 /* ---------- branchement sur l'app ---------- */
 let C = null;
@@ -92,7 +92,7 @@ export async function snapshot() {
     v: 1, ts: Date.now(), tomb: (await kv('syncTomb')) || { sessions: [], attempts: [], resetTs: 0 },
     attempts: await DB.getAll('attempts'), sessions: await DB.sessAll(), notes: await DB.getAll('notes'), tf: await DB.getAll('tf'),
     purchases: (await kv('purchases')) || [], customThemes: (await kv('customThemes')) || [], questsDone: (await kv('questsDone')) || [], focusLog: (await kv('focusLog')) || [],
-    doudou: (await kv('doudou')) || null, plan: (await kv('plan')) || null, showcase: showcase ? { ids: showcase, ts: (await kv('showcaseTs')) || 0 } : null,
+    doudou: (await kv('doudou')) || null, plan: (await kv('plan')) || null, profile: (await kv('profile')) || null, showcase: showcase ? { ids: showcase, ts: (await kv('showcaseTs')) || 0 } : null,
     settings: { examDate: settings.examDate, retention: settings.retention, ts: settings.ts || 0 }, lastExam: (await kv('lastExam')) || null,
   };
 }
@@ -113,6 +113,7 @@ async function apply(local, merged) {
   for (const [k, v] of [['purchases', merged.purchases], ['customThemes', merged.customThemes], ['questsDone', merged.questsDone], ['focusLog', merged.focusLog]]) if (!same(local[k], v)) { kvp(k, v); changed = true; }
   if (merged.doudou && !same(local.doudou, merged.doudou)) { kvp('doudou', merged.doudou); changed = true; }
   if (merged.plan && !same(local.plan, merged.plan)) { kvp('plan', merged.plan); changed = true; }
+  if (merged.profile && !same(local.profile, merged.profile)) { kvp('profile', merged.profile); changed = true; }
   if (merged.showcase && !same(local.showcase, merged.showcase)) { kvp('showcase', merged.showcase.ids); kvp('showcaseTs', merged.showcase.ts); changed = true; }
   if (merged.settings && merged.settings.ts > (local.settings.ts || 0)) { const cur = (await C.DB.kvGet('settings')) || {}; kvp('settings', { ...cur, examDate: merged.settings.examDate || cur.examDate, retention: merged.settings.retention || cur.retention, ts: merged.settings.ts }); changed = true; }
   if (merged.lastExam && !same(local.lastExam, merged.lastExam)) { kvp('lastExam', merged.lastExam); changed = true; }

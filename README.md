@@ -30,6 +30,11 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Mode focus** : minuteur travail / pause (25 / 5 par défaut, réglable), sans son d'ambiance, journal des sessions.
 - **Pastille sur l'icône** : le nombre de QCM à revoir sur l'icône de l'app installée (Réglages ; iPadOS demande l'autorisation des notifications, aucune n'est envoyée).
 - **Synchro iPad ↔ Mac chiffrée de bout en bout** (Réglages) : un code de 20 caractères, saisi sur chaque appareil (ou envoyé par lien), sert de clé ; le serveur ne voit qu'un identifiant anonyme et des données illisibles. Fusion automatique sans doublon (à l'ouverture, après tes réponses, toutes les 5 minutes), suppressions propagées. La base de QCM ne part jamais en ligne.
+- **Menu masquable** : bouton dans la barre latérale, glissement vers le bas sur le bandeau du bas, ou `⌘`/`Ctrl` + `\` ; un petit bouton (ou un glissement depuis le bord) le rappelle.
+- **Accueil « Lanceur »** (Réglages → Apparence → Accueil) : une grille de grandes tuiles colorées aux icônes animées (Séance, Entraîner, Vrai/Faux, Examen, Carnet, Planning, Quêtes, Doudou, Groupe, Boutique, Stats, Focus, Recherche, Réglages).
+- **Thème perso** : une **photo ou un GIF animé** en fond (4 Mo au plus, image fixe en « animations réduites ») et des **palettes assorties** proposées d'après les couleurs de l'image.
+- **Profil** (Groupe → Mon profil) : photo (image, GIF, dessin ou ton Doudou), bannière (image, GIF ou dégradé), couleur, statut (texte + emoji, GIF ou dessin), éditeur de dessin intégré ; visible par ton groupe sous forme de cartes.
+- **Chemin parcouru du groupe** : volets Jour, Semaine (7 jours), Mois (30 jours) et Tout, avec QCM, sans-faute, XP, cartes Vrai/Faux, jours actifs, chapitres couverts, courbe d'activité et classement de la période.
 - **Ligue et duels** (Groupe) : ligue personnelle de la semaine (Bronze → Diamant selon ton XP), podium de la semaine passée ; duels asynchrones sur les mêmes 10 QCM (48 h pour jouer, scores révélés quand les deux ont fini).
 - **Intro d'ouverture** (motion design, jouée à chaque lancement) : au choix dans Réglages → Ouverture. **Flip** (montage de tes QCM qui accélère, lettres A à E, impact du logo), **Pulse** (cœur 3D de particules qui bat, ECG, arrêt, choc, le mot « QCM » se forme en particules), **Concours** (chrono 45:00 géant, 36 cartes mélangées, éventail, tourbillon, A à E qui tombent), **Aléatoire** ou **Aucune**. Durée complète (~8 s) ou courte (~3 s). Écran **« Toucher pour majorer »** désactivable (le toucher lance l'intro avec le son dès le début). **Son hybride** désactivable : sans l'écran d'attente, l'intro démarre muette, un 1er toucher allume le son (il arrive pile sur l'impact), un 2e toucher passe l'intro. « Passer », `Échap` ou un toucher sautent à l'impact du logo, puis à l'accueil. Contenu personnel (tes chapitres, tes énoncés, ton J-X, ta série), couleur d'accent suivie, logo qui se pose dans la barre latérale. Tout est dessiné et synthétisé en direct (canvas, WebGL, WebAudio) : aucun fichier vidéo ou son, fonctionne hors-ligne. « Animations réduites » : simple fondu du logo. Bouton « Aperçu » dans Réglages et commande dans la palette.
 - **Glisser entre les écrans** (tactile) : un glissement du doigt vers la gauche ou la droite passe à l'écran suivant ou précédent du menu. Sans effet pendant une question, depuis un champ ou un sélecteur, ou depuis le bord de l'écran (geste « retour » de Safari). Désactivable dans Réglages.
@@ -116,7 +121,8 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 | `learn.js`, `traps.js`, `search.js` | Vrai/Faux, pièges récurrents, recherche plein texte, QCM jumeaux, Mes QCM |
 | `plan.js`, `predict.js`, `print.js` | Planning, prévision de note, impression |
 | `quests.js`, `doudou.js`, `focus.js` | Quêtes, compagnon Doudou, mode focus |
-| `sync.js`, `duel.js` | Synchro chiffrée, ligue et duels |
+| `sync.js`, `duel.js` | Synchro chiffrée, ligue, duels, membres et chemin parcouru |
+| `profile.js` | Profil : photo, bannière, statut, éditeur de dessin, cartes du groupe |
 | `fx.js` | Effets de récompense (éclats, son, « +XP ») |
 | `palette.js` | Palette de commandes et aide des raccourcis |
 | `icons.js`, `motion.js`, `stats.js` | Icônes, animations, série de jours |
@@ -136,7 +142,7 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 
 1. Remplacer les fichiers modifiés sur GitHub (Add file → Upload files).
 2. Ouvrir l'app, puis la fermer et la rouvrir : la nouvelle version est téléchargée en arrière-plan au premier lancement et affichée au suivant.
-3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v11`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
+3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v12`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
 
 La progression n'est pas touchée par une mise à jour.
 
@@ -162,6 +168,8 @@ Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de cha
 3. Dans **Project Settings > API**, copier l'adresse du projet (*Project URL*) et la clé publique (*anon* ou *publishable*).
 4. Les coller dans `config.js` (`url` et `key`), puis pousser le dépôt. Ne jamais y mettre la clé `service_role` ni `secret`.
 5. Sur chaque appareil, ouvrir l'app, aller dans **Groupe**, puis créer un groupe (un seul membre) ou le rejoindre avec le code à 6 caractères (ou le lien d'invitation).
+
+**Mise à jour pour la version 6 (profils et chemin parcouru du groupe)** : relancer une fois `supabase/schema.sql`. Sans elle, les sections Membres et Chemin parcouru affichent « relance schema.sql ».
 
 **Mise à jour pour la version 5 (synchro chiffrée, ligue, duels, vitrine, Vrai/Faux dans l'XP du groupe)** : relancer une fois `supabase/schema.sql` dans le SQL Editor (le script peut être relancé sans risque). Sans cette mise à jour, l'app fonctionne, mais la synchro, la ligue et les duels affichent « Mets à jour le serveur », et les cartes Vrai/Faux ne sont pas envoyées.
 

@@ -219,7 +219,8 @@ export function cleanCustom(c) {
   return {
     id: c.id, name: String(c.name || 'Mon thème').slice(0, 40), bg: isHex(c.bg) ? c.bg.toUpperCase() : '#14171C', acc: isHex(c.acc) ? c.acc.toUpperCase() : '#6FD3FF',
     scene: sceneOk(c.scene) ? c.scene || null : null, intensity: Math.max(10, Math.min(100, Math.round(+c.intensity || 70))),
-    image: typeof c.image === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(c.image) && c.image.length < 2.2e6 ? c.image : null,
+    image: typeof c.image === 'string' && (/^data:image\/(jpeg|png|webp);base64,/.test(c.image) && c.image.length < 2.2e6 || /^data:image\/(gif|webp);base64,/.test(c.image) && c.image.length < 6e6) ? c.image : null,
+    poster: typeof c.poster === 'string' && /^data:image\/jpeg;base64,/.test(c.poster) && c.poster.length < 7e5 ? c.poster : null,
     blur: Math.max(0, Math.min(20, Math.round(+c.blur || 0))), updatedTs: +c.updatedTs || 0,
   };
 }
@@ -237,7 +238,7 @@ export function resolveSkin(id, { purchases = [], unlockAll = false, custom = []
     if (!owns('editor', purchases, unlockAll)) return null;
     const c = custom.find(x => x.id === id); if (!c) return null;
     const d = derive(c.bg, c.acc), sceneOwned = c.scene && THEMES.some(t => t.scene === c.scene && owns(t.id, purchases, unlockAll));
-    return { id, dark: d.dark, light: d.light, scene: sceneOwned ? c.scene : null, intensity: c.intensity / 100, image: c.image, blur: c.blur, fx: null, pixel: false };
+    return { id, dark: d.dark, light: d.light, scene: sceneOwned ? c.scene : null, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null, pixel: false };
   }
   const t = THEMES.find(x => x.id === id);
   if (!t || !t.dark || !owns(id, purchases, unlockAll)) return null;
@@ -259,3 +260,25 @@ export async function sha256Hex(s) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 export const checkCode = async s => (await sha256Hex(normCode(s))) === CODE_HASH;
+
+/* ---------- palettes proposées d'après une image ---------- */
+// pixels : [[r, g, b], …] (image réduite). k-moyennes simples, puis combinaisons fond + accent lisibles (derive() garantit le contraste).
+const hsl = ([r, g, b]) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn; const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0; return { s, l }; };
+export function suggestPalettes(pixels, n = 5) {
+  const px = pixels.filter(p => p && p.length >= 3); if (!px.length) return [];
+  const k = Math.min(6, px.length); let cent = Array.from({ length: k }, (_, i) => px[Math.floor((i + 0.5) * px.length / k)].slice(0, 3));
+  let lab = new Array(px.length).fill(0);
+  for (let it = 0; it < 10; it++) {
+    for (let i = 0; i < px.length; i++) { let best = 0, bd = Infinity; for (let j = 0; j < k; j++) { const c = cent[j], d = (px[i][0] - c[0]) ** 2 + (px[i][1] - c[1]) ** 2 + (px[i][2] - c[2]) ** 2; if (d < bd) { bd = d; best = j; } } lab[i] = best; }
+    const sum = cent.map(() => [0, 0, 0, 0]); px.forEach((p, i) => { const s2 = sum[lab[i]]; s2[0] += p[0]; s2[1] += p[1]; s2[2] += p[2]; s2[3]++; });
+    cent = sum.map((s2, j) => (s2[3] ? [s2[0] / s2[3], s2[1] / s2[3], s2[2] / s2[3]] : cent[j]));
+  }
+  const cnt = cent.map((_, j) => lab.filter(x => x === j).length);
+  const cl = cent.map((c, j) => ({ hex: rgbHex(c), n: cnt[j], ...hsl(c) })).filter(c => c.n).sort((a, b) => b.n - a.n);
+  const vivid = cl.slice().sort((a, b) => (b.s * (1 - Math.abs(b.l - 0.55))) - (a.s * (1 - Math.abs(a.l - 0.55))));
+  const bgs = [cl[0], cl.slice().sort((a, b) => a.l - b.l)[0], cl[1] || cl[0], cl.slice().sort((a, b) => b.l - a.l)[0]];
+  const out = [], seen = new Set();
+  for (const bg of bgs) for (const ac of vivid) { if (!bg || ac.hex === bg.hex || contrast(ac.hex, bg.hex) < 1.4) continue; const key = bg.hex + ac.hex; if (seen.has(key)) continue; seen.add(key); out.push({ bg: bg.hex, acc: ac.hex }); break; }
+  for (const ac of vivid) { if (out.length >= n) break; const key = '#14171C' + ac.hex; if (!seen.has(key)) { seen.add(key); out.push({ bg: mix(ac.hex, '#0A0A0F', 0.85), acc: ac.hex }); } }
+  return out.slice(0, n);
+}

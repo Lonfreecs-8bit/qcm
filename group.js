@@ -137,6 +137,8 @@ function renderShell() {
   v.innerHTML = `<div class="page wide"><h1>${esc(id.name)}</h1><div id="g-top"></div><div id="g-alert"></div><section class="grp" id="g-chal" hidden></section>
     <div class="cols"><div><section class="grp" id="g-race"></section><section class="grp" id="g-board"></section></div>
     <div><section class="grp" id="g-map"></section><section class="grp" id="g-detail"></section></div></div>
+    <section class="grp" id="g-people"></section>
+    <section class="grp" id="g-journey"></section>
     <div class="cols"><section class="grp" id="g-league"></section><section class="grp" id="g-duels"></section></div>
     <section class="grp" id="g-set"></section></div>`;
   if (C.onShell) setTimeout(() => C.onShell(), 0);

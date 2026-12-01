@@ -34,7 +34,7 @@ export function wallet() {
 const resolve = id => T.resolveSkin(id, { purchases: K.purchases, unlockAll: K.unlockAll, custom: K.custom });
 function resolvePreview() {
   const p = K.preview; if (!p) return undefined;
-  if (p.custom) { const c = T.cleanCustom(p.custom); if (!c) return null; const d = T.derive(c.bg, c.acc); return { id: c.id, dark: d.dark, light: d.light, scene: c.scene, intensity: c.intensity / 100, image: c.image, blur: c.blur, fx: null }; }
+  if (p.custom) { const c = T.cleanCustom(p.custom); if (!c) return null; const d = T.derive(c.bg, c.acc); return { id: c.id, dark: d.dark, light: d.light, scene: c.scene, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null }; }
   const t = T.THEMES.find(x => x.id === p.id); if (!t) return null;
   return t.dark ? { id: t.id, dark: t.dark, light: t.light, scene: t.scene || null, intensity: 1, image: null, blur: 0, fx: t.fx || null } : null;
 }
@@ -51,7 +51,7 @@ export function apply(prefs, light, reduced) {
   const v = varsOf(sk, mode); for (const k of VAR_KEYS) d.style.setProperty(k, v[k]);
   d.dataset.skin = sk.id; if (sk.fx) d.dataset.fx = sk.fx; else delete d.dataset.fx;
   const anim = !!(sk.scene || sk.image); d.toggleAttribute('data-anim', anim);
-  BG.set(anim ? { scene: sk.scene, image: sk.image, blur: sk.blur, intensity: sk.intensity, mode: light ? 'day' : 'night', pal: sk[mode], reduced: !!reduced } : null);
+  BG.set(anim ? { scene: sk.scene, image: sk.image, poster: sk.poster, blur: sk.blur, intensity: sk.intensity, mode: light ? 'day' : 'night', pal: sk[mode], reduced: !!reduced } : null);
   if (!K.preview) store(sk, anim);
   return sk[mode].bg;
 }
@@ -221,7 +221,25 @@ function openEditor(id) {
   K.preview = { custom: K.editing }; C.applyPrefs(); renderShop();
 }
 function closeEditor() { K.editing = null; endPreview(); renderShop(); }
+const asDataURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+// Couleurs d'une image réduite à 48 × 48 (pour proposer des palettes).
+function samplePixels(src, w0, h0) {
+  const c = document.createElement('canvas'), k = 48 / Math.max(w0, h0); c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height).data, out = []; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) out.push([d[i], d[i + 1], d[i + 2]]); return out;
+}
 async function readImage(file, pixel) {
+  // GIF (ou WebP) animé : gardé tel quel s'il fait moins de 4 Mo, avec une image fixe pour « animations réduites »
+  if (/^image\/(gif|webp)$/.test(file.type) && file.size <= 4e6 && !pixel) {
+    const url = await asDataURL(file), im = new Image(); im.src = url; await im.decode();
+    const c = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    let q = 0.8, poster = c.toDataURL('image/jpeg', q); while (poster.length > 6e5 && q > 0.3) { q -= 0.15; poster = c.toDataURL('image/jpeg', q); }
+    if (file.type === 'image/gif' || url.length < 6e6) return { image: url, poster, pixels: samplePixels(im, im.naturalWidth, im.naturalHeight), animated: true };
+  }
+  return readStill(file, pixel);
+}
+async function readStill(file, pixel) {
   // On décode d'abord avec un élément <img> : il applique l'orientation EXIF des photos d'iPad (portrait / paysage) sur tous les navigateurs,
   // ce qui n'est pas garanti avec createImageBitmap sur Safari. createImageBitmap ne sert que de secours.
   let bmp, w0, h0; const objUrl = URL.createObjectURL(file);
@@ -238,7 +256,7 @@ async function readImage(file, pixel) {
   let q = 0.85, url = out.toDataURL('image/jpeg', q);
   while (url.length > 1.4e6 && q > 0.4) { q -= 0.1; url = out.toDataURL('image/jpeg', q); }
   if (url.length > 2.1e6) throw new Error('image trop lourde');
-  return url;
+  return { image: url, poster: null, pixels: samplePixels(out, out.width, out.height), animated: false };
 }
 function renderEditor(box) {
   const { esc, ic } = C, e = K.editing, d = T.derive(e.bg, e.acc);
@@ -247,12 +265,13 @@ function renderEditor(box) {
     <div class="setrow"><label class="lb" for="ce-n">Nom</label><input id="ce-n" type="text" maxlength="40" value="${esc(e.name)}"></div>
     <div class="setrow"><span class="lb">Couleurs</span><p class="desc">Le fond et l'accent. La version claire et la version sombre sont calculées pour rester lisibles.</p>
       <div class="cpick"><label><input id="ce-bg" type="color" value="${esc(e.bg)}"><span>Fond</span></label><label><input id="ce-acc" type="color" value="${esc(e.acc)}"><span>Accent</span></label></div>
-      ${d.fixed ? `<p class="alert">L'accent a été ajusté pour que le texte reste lisible.</p>` : ''}</div>
+      ${d.fixed ? `<p class="alert">L'accent a été ajusté pour que le texte reste lisible.</p>` : ''}
+      ${e.suggest && e.suggest.length ? `<p class="lb2" style="margin-top:14px">Palettes assorties à ton image</p><div class="sugs">${e.suggest.map((p, i) => `<button type="button" class="sug ${p.bg === e.bg && p.acc === e.acc ? 'on' : ''}" data-sug="${i}" style="--b:${p.bg};--a:${p.acc}" aria-label="Palette ${i + 1}"><i></i><u></u></button>`).join('')}</div>` : ''}</div>
     <div class="setrow"><label class="lb" for="ce-sc">Animation</label><p class="desc">${scenes.length ? 'Les animations des thèmes que tu possèdes.' : 'Débloque un thème animé pour pouvoir utiliser son animation ici.'}</p>
       <select id="ce-sc" ${e.image ? 'disabled' : ''}><option value="">Aucune</option>${scenes.map(s => `<option value="${s.scene}" ${e.scene === s.scene ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-    <div class="setrow"><span class="lb">Fond perso (ton image)</span><p class="desc">Une photo de ton iPad ou de ton Mac. Elle reste sur cet appareil et dans tes sauvegardes complètes, jamais en ligne. Réduite automatiquement pour rester légère.</p>
+    <div class="setrow"><span class="lb">Fond perso (ton image)</span><p class="desc">Une photo ou un GIF animé (4 Mo au plus) de ton iPad ou de ton Mac. Il reste sur tes appareils (sauvegardes complètes, synchro chiffrée). Les photos sont réduites automatiquement ; un GIF garde son animation, et une image fixe le remplace en « animations réduites ».</p>
       <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="ce-img">${ic('upload', { size: 18 })}${e.image ? 'Changer d\'image' : 'Choisir une image'}</button>${e.image ? '<button type="button" class="btn" id="ce-noimg">Retirer</button>' : ''}
-      <label class="chk"><input type="checkbox" id="ce-px" ${e.pixel ? 'checked' : ''}> Pixeliser</label></div><input id="ce-file" type="file" accept="image/*" hidden>
+      <label class="chk"><input type="checkbox" id="ce-px" ${e.pixel ? 'checked' : ''}> Pixeliser</label></div><input id="ce-file" type="file" accept="image/*,image/gif" hidden>
       ${e.image ? `<label class="lb2" for="ce-bl">Flou : <span class="num">${e.blur}</span></label><input id="ce-bl" type="range" min="0" max="20" value="${e.blur}">` : ''}</div>
     <div class="setrow"><label class="lb" for="ce-in">Intensité du fond : <span class="num">${e.intensity} %</span></label><p class="desc">Plus bas, le fond est plus discret derrière les questions.</p><input id="ce-in" type="range" min="10" max="100" step="5" value="${e.intensity}"></div>
     <div class="setrow edacts"><button type="button" class="btn pri big" id="ce-save">Enregistrer et utiliser</button><button type="button" class="btn big" id="ce-cancel">Annuler</button>${e.isNew ? '' : '<button type="button" class="btn ko big" id="ce-del">Supprimer</button>'}</div></section>`;
@@ -268,10 +287,11 @@ function renderEditor(box) {
   $('#ce-img').onclick = () => $('#ce-file').click();
   $('#ce-file').onchange = async ev => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
-    try { e.image = await readImage(f, e.pixel); e.scene = null; live(); renderEditor(box); C.toast('Image ajoutée'); }
+    try { const r = await readImage(f, e.pixel); e.image = r.image; e.poster = r.poster; e.scene = null; e.suggest = T.suggestPalettes(r.pixels); live(); renderEditor(box); C.toast(r.animated ? 'GIF animé ajouté : choisis une palette assortie' : 'Image ajoutée : choisis une palette assortie'); }
     catch (err) { console.error(err); C.toast('Image illisible ou trop lourde.'); }
   };
-  const noimg = $('#ce-noimg'); if (noimg) noimg.onclick = () => { e.image = null; live(); renderEditor(box); };
+  const noimg = $('#ce-noimg'); if (noimg) noimg.onclick = () => { e.image = null; e.poster = null; e.suggest = null; live(); renderEditor(box); };
+  box.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const p = e.suggest[+b.dataset.sug]; e.bg = p.bg; e.acc = p.acc; live(); renderEditor(box); });
   $('#ce-cancel').onclick = closeEditor;
   let armed = false;
   const del = $('#ce-del'); if (del) del.onclick = async () => {
@@ -281,7 +301,7 @@ function renderEditor(box) {
     K.custom = next; if (C.S.prefs.skin === e.id) await C.setPref('skin', 'classic'); closeEditor(); C.toast('Thème supprimé');
   };
   $('#ce-save').onclick = async () => {
-    const c = T.cleanCustom({ ...e, name: e.name.trim() || 'Mon thème', updatedTs: Date.now() }); if (!c) return C.toast('Thème invalide.');
+    const c = T.cleanCustom({ ...e, name: e.name.trim() || 'Mon thème', updatedTs: Date.now() }); if (!c) return C.toast('Thème invalide (image trop lourde ?).');
     const next = T.mergeCustom(K.custom.filter(x => x.id !== c.id), [c]);
     try { await C.DB.kvSet('customThemes', next); } catch (err) { console.error(err); return C.toast('Enregistrement impossible (stockage plein ?).'); }
     K.custom = next; K.editing = null; K.preview = null; await C.setPref('skin', c.id); C.toast(`Thème « ${c.name} » enregistré`); renderShop();
