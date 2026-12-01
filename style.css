@@ -1041,3 +1041,19 @@ body[data-route="q"] .navshow, body.sim .navshow { display: none; }
 .focuspill[data-size="dot"] { padding: 6px 12px 6px 7px; gap: 7px; } .focuspill[data-size="dot"] b, .focuspill[data-size="dot"] small { display: none; }
 @media (prefers-reduced-motion: reduce) { .dd-float.walking .dd-btn { animation: none; } }
 @media (min-width: 720px) { #side, :root[data-nav="side"] #side { width: 264px; flex-basis: 264px; } }
+
+/* ---------- Signalements ---------- */
+.flagbtn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid transparent; background: none; color: var(--dim); display: inline-grid; place-items: center; cursor: pointer; }
+.flagbtn:hover { color: var(--tx); background: var(--s2); } .flagbtn.on { color: var(--ko); background: color-mix(in srgb, var(--ko) 12%, transparent); }
+.item, .mine { position: relative; }
+.flagmini { position: absolute; right: 8px; bottom: 6px; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--dim); opacity: .55; cursor: pointer; }
+.flagmini:hover, .flagmini.on { opacity: 1; color: var(--ko); background: color-mix(in srgb, var(--ko) 10%, transparent); }
+.flagcard textarea, #bugform textarea { width: 100%; min-height: 72px; resize: vertical; font: 500 17px/1.4 var(--font); padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line2); background: var(--s2); color: var(--tx); }
+.flagcard .lb.sm, #bugform .lb.sm { display: block; font-size: 16px; margin: 14px 0 6px; font-weight: 600; }
+.flagq { font-size: 16px; margin: 0 0 8px; } .rchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rchips .chip2 { cursor: pointer; font-size: 16px; } .rchips .chip2.on, .rrow .chip2.on, #replist .chip2.on { border-color: var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 10%, var(--s2)); }
+.skpad canvas { width: 100%; max-width: 480px; height: auto; aspect-ratio: 2 / 1; background: #fff; border: 1px solid var(--line2); border-radius: 12px; display: block; margin-top: 8px; cursor: crosshair; }
+.skbar { margin-top: 6px; } .skbar .chip2 { cursor: pointer; font-size: 15px; }
+.techpre { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); font: 500 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+.rrow small { line-height: 1.5; } #replist select { width: auto; min-height: 40px; font-size: 15px; }
+.koc { color: var(--ko); }

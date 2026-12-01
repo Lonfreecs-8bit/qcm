@@ -205,11 +205,13 @@ export async function renderTraps(box) {
 /* ================= CARNET : MES QCM ================= */
 const MF = { f: 'all' };
 export function renderMine(box) {
-  const { S, esc, ic } = C, notes = [...S.notes.values()].filter(n => S.byId.has(n.id) && (n.fav || n.tutor || n.text || (n.tags && n.tags.length)));
+  const { S, esc, ic } = C, flagged = id => !!(C.isFlagged && C.isFlagged(id));
+  let notes = [...S.notes.values()].filter(n => S.byId.has(n.id) && (n.fav || n.tutor || n.text || (n.tags && n.tags.length)));
+  const have = new Set(notes.map(n => n.id)); notes = notes.concat(S.items.filter(it => flagged(it.id) && !have.has(it.id)).map(it => ({ id: it.id, ts: 0 }))); // un QCM signalé apparaît même sans note
   const tags = [...new Set(notes.flatMap(n => n.tags || []))].sort();
-  const pass = n => MF.f === 'all' || (MF.f === 'fav' && n.fav) || (MF.f === 'tutor' && n.tutor) || (MF.f === 'text' && n.text) || (MF.f.startsWith('#') && (n.tags || []).includes(MF.f.slice(1)));
+  const pass = n => MF.f === 'all' || (MF.f === 'fav' && n.fav) || (MF.f === 'tutor' && n.tutor) || (MF.f === 'text' && n.text) || (MF.f === 'flag' && flagged(n.id)) || (MF.f.startsWith('#') && (n.tags || []).includes(MF.f.slice(1)));
   const list = notes.filter(pass).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  box.innerHTML = `<div class="row wrap" style="gap:8px;margin-bottom:12px">${[['all', 'Tout'], ['fav', 'Favoris'], ['tutor', 'À demander au tuteur'], ['text', 'Avec une note']].map(([k, l]) => `<button type="button" class="chip2 ${MF.f === k ? 'on' : ''}" data-f="${k}">${esc(l)}</button>`).join('')}
+  box.innerHTML = `<div class="row wrap" style="gap:8px;margin-bottom:12px">${[['all', 'Tout'], ['fav', 'Favoris'], ['tutor', 'À demander au tuteur'], ['text', 'Avec une note'], ['flag', 'Signalés']].map(([k, l]) => `<button type="button" class="chip2 ${MF.f === k ? 'on' : ''}" data-f="${k}">${esc(l)}</button>`).join('')}
       ${tags.map(t => `<button type="button" class="chip2 ${MF.f === '#' + t ? 'on' : ''}" data-f="#${esc(t)}">${ic('tag', { size: 14 })}${esc(t)}</button>`).join('')}</div>
     ${list.length ? `<div class="row" style="gap:12px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn pri" id="mrev">Réviser ces ${list.length} QCM</button><button type="button" class="btn" id="mcsv">${ic('download', { size: 18 })}CSV</button><button type="button" class="btn" id="mprint">${ic('print', { size: 18 })}Imprimer / PDF</button></div>` : ''}
     ${list.length ? list.map(n => { const it = S.byId.get(n.id); return `<button type="button" class="item spot mine" data-id="${esc(n.id)}"><div class="row between"><span>${esc(short(it.q, 90))}</span><span class="row" style="gap:6px">${n.fav ? ic('star', { size: 18 }) : ''}${n.tutor ? ic('brain', { size: 18 }) : ''}</span></div>
@@ -217,7 +219,7 @@ export function renderMine(box) {
       : '<section class="grp"><div class="pad2"><p class="mut">Rien ici pour l\'instant. Après une correction, mets un QCM en favori, ajoute une étiquette, une note, ou marque-le « À demander au tuteur ».</p></div></section>'}`;
   box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { MF.f = b.dataset.f; renderMine(box); });
   box.querySelectorAll('.mine').forEach(b => b.onclick = () => C.reviewItem(S.byId.get(b.dataset.id), 'errors'));
-  const r = box.querySelector('#mrev'); if (r) r.onclick = () => C.startSession('errors', list.map(n => S.byId.get(n.id)).filter(C.scorable), 'errors', 'Mes QCM' + (MF.f === 'all' ? '' : MF.f === 'fav' ? ' : favoris' : MF.f === 'tutor' ? ' : à demander au tuteur' : MF.f === 'text' ? ' : avec une note' : ' : ' + MF.f));
+  const r = box.querySelector('#mrev'); if (r) r.onclick = () => C.startSession('errors', list.map(n => S.byId.get(n.id)).filter(C.scorable), 'errors', 'Mes QCM' + (MF.f === 'all' ? '' : MF.f === 'fav' ? ' : favoris' : MF.f === 'tutor' ? ' : à demander au tuteur' : MF.f === 'text' ? ' : avec une note' : MF.f === 'flag' ? ' : signalés' : ' : ' + MF.f));
   const csv = box.querySelector('#mcsv'); if (csv) csv.onclick = () => {
     const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
     const rows = [['id', 'examen', 'question', 'chapitre', 'favori', 'tuteur', 'etiquettes', 'page', 'note'].join(';'), ...list.map(n => { const it = S.byId.get(n.id); return [it.id, it.exam, it.n, chName(it), n.fav ? 'oui' : '', n.tutor ? 'oui' : '', (n.tags || []).join(' '), n.page || '', n.text || ''].map(q).join(';'); })];
