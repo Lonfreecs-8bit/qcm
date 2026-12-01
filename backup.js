@@ -5,12 +5,12 @@ import { validateBase } from './validate.js';
 import { mergePurchases, mergeCustom } from './themes.js';
 import { mergeNote } from './study.js';
 
-export const BACKUP_VERSION = 3; // 3 : achats de la boutique et thèmes perso
+export const BACKUP_VERSION = 4; // 3 : achats de la boutique et thèmes perso ; 4 : Vrai/Faux, quêtes, focus, Doudou, planning, vitrine
 
-export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, purchases = [], customThemes = [], includeBase = true, now = Date.now() }) {
+export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, purchases = [], customThemes = [], tf = [], questsDone = [], focusLog = [], doudou = null, plan = null, showcase = null, includeBase = true, now = Date.now() }) {
   const doc = {
     kind: 'qcm-backup', schemaVersion: BACKUP_VERSION, app: 'qcm-trainer', ts: now, settings, lastExam: lastExam || null,
-    attempts, state, notes, sessions, purchases, customThemes,
+    attempts, state, notes, sessions, purchases, customThemes, tf, questsDone, focusLog, doudou, plan, showcase,
     corrections: items.filter(i => i.ksrc === 'claude').map(i => ({ id: i.id, key: i.key })),
   };
   if (pending && pending.endAt && !pending.race) doc.examSession = { ...pending, pausedAt: undefined, leftMs: Math.max(0, pending.endAt - (pending.pausedAt || now)) };
@@ -19,9 +19,9 @@ export function buildBackup({ attempts, state, notes, settings, lastExam, sessio
 }
 
 export function validateBackup(doc) {
-  if (!doc || doc.kind !== 'qcm-backup' || ![1, 2, 3].includes(doc.schemaVersion)) return { ok: false, errors: ['Ce n\'est pas une sauvegarde de cette app.'] };
+  if (!doc || doc.kind !== 'qcm-backup' || ![1, 2, 3, 4].includes(doc.schemaVersion)) return { ok: false, errors: ['Ce n\'est pas une sauvegarde de cette app.'] };
   if (!Array.isArray(doc.attempts)) return { ok: false, errors: ['Sauvegarde sans historique.'] };
-  for (const k of ['state', 'notes', 'corrections', 'sessions', 'items', 'purchases', 'customThemes']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
+  for (const k of ['state', 'notes', 'corrections', 'sessions', 'items', 'purchases', 'customThemes', 'tf', 'questsDone', 'focusLog']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
   if (doc.attempts.some(a => !a || typeof a.itemId !== 'string' || typeof a.ts !== 'number' || typeof a.score !== 'number')) return { ok: false, errors: ['Sauvegarde invalide : une réponse est incomplète.'] };
   if ((doc.state || []).some(s => !s || typeof s.id !== 'string') || (doc.notes || []).some(n => !n || typeof n.id !== 'string')) return { ok: false, errors: ['Sauvegarde invalide : entrée sans identifiant.'] };
   if ((doc.sessions || []).some(s => !s || typeof s.id !== 'string' || !Array.isArray(s.ids) || !Array.isArray(s.ans))) return { ok: false, errors: ['Sauvegarde invalide : une session est incomplète.'] };
@@ -103,5 +103,18 @@ export function planImport(doc, local, mode, now = Date.now()) {
     sum.customThemes = m.length - before.length;
     if (JSON.stringify(m) !== JSON.stringify(before)) ops.push({ store: 'kv', put: m, key: 'customThemes' });
   }
+  // 7. Version 4 : cartes Vrai/Faux, quêtes, focus (réunis), Doudou, planning, vitrine (la version la plus récente gagne).
+  const tk = t => `${t.itemId}|${t.l}|${t.ts}`, lt = new Set((local.tf || []).map(tk));
+  const newTf = (doc.tf || []).filter(t => t && typeof t.itemId === 'string' && typeof t.ts === 'number' && !lt.has(tk(t)));
+  if (!merge && doc.tf) { ops.push({ store: 'tf', clear: true }); [...(local.tf || []), ...newTf].forEach(t => ops.push({ store: 'tf', put: t })); }
+  else newTf.forEach(t => ops.push({ store: 'tf', put: t }));
+  sum.tf = newTf.length;
+  const uni = (a, b, k) => { const m = new Map(); for (const x of [...(a || []), ...(b || [])]) if (x && !m.has(k(x))) m.set(k(x), x); return [...m.values()]; };
+  if ((doc.questsDone || []).length) { const m = uni(local.questsDone, doc.questsDone, q => q.id); if (m.length !== (local.questsDone || []).length) ops.push({ store: 'kv', put: m, key: 'questsDone' }); }
+  if ((doc.focusLog || []).length) { const m = uni(local.focusLog, doc.focusLog, f => f.start + '|' + f.end); if (m.length !== (local.focusLog || []).length) ops.push({ store: 'kv', put: m.sort((x, y) => x.end - y.end), key: 'focusLog' }); }
+  const newer = (a, b) => b && (!a || (b.ts || 0) > (a.ts || 0));
+  if (newer(local.doudou, doc.doudou)) ops.push({ store: 'kv', put: doc.doudou, key: 'doudou' });
+  if (newer(local.plan, doc.plan)) ops.push({ store: 'kv', put: doc.plan, key: 'plan' });
+  if (doc.showcase && Array.isArray(doc.showcase.ids) && newer(local.showcase, doc.showcase)) { ops.push({ store: 'kv', put: doc.showcase.ids.slice(0, 3), key: 'showcase' }); ops.push({ store: 'kv', put: doc.showcase.ts, key: 'showcaseTs' }); }
   return { ops, sum };
 }

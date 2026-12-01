@@ -1,0 +1,151 @@
+// Synchro iPad ↔ Mac chiffrée de bout en bout.
+// Un code de synchro (20 caractères) est saisi sur chaque appareil. Il ne quitte jamais l'appareil : on en tire, par PBKDF2,
+// une clé AES-GCM, un identifiant de boîte anonyme et un jeton d'écriture. Le serveur ne voit que l'identifiant et des données illisibles.
+// Chaque synchro : on récupère la dernière version, on la fusionne avec la nôtre (sans doublon, sans rien perdre), et on renvoie le résultat.
+// Les suppressions sont mémorisées (« pierres tombales ») pour qu'une session supprimée sur un appareil ne revienne pas depuis l'autre.
+import { mergePurchases, mergeCustom } from './themes.js';
+import { mergeNote } from './study.js';
+
+const ALPHA = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // 30 caractères, sans I L O U 0 1
+export const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+export const validCode = s => { const c = normCode(s); return c.length === 20 && [...c].every(ch => ALPHA.includes(ch)); };
+export const showCode = s => normCode(s).replace(/(.{4})(?=.)/g, '$1-');
+export function newCode() { const b = new Uint8Array(20); crypto.getRandomValues(b); return [...b].map(x => ALPHA[x % 30]).join(''); }
+
+/* ---------- clés ---------- */
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+export async function deriveKeys(code) {
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode('qcm-pro:' + normCode(code)), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode('qcm-pro-sync-v1'), iterations: 150000 }, raw, 768));
+  const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return { key, box: hex(bits.slice(32, 64)), auth: hex(bits.slice(64, 96)) };
+}
+/* ---------- chiffrement (et compression quand le navigateur sait le faire) ---------- */
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function gz(u8, dir) {
+  const S = dir ? CompressionStream : DecompressionStream, st = new Blob([u8]).stream().pipeThrough(new S('gzip'));
+  return new Uint8Array(await new Response(st).arrayBuffer());
+}
+export async function seal(obj, key) {
+  let data = new TextEncoder().encode(JSON.stringify(obj)), z = 0;
+  if (typeof CompressionStream !== 'undefined') { data = await gz(data, true); z = 1; }
+  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data));
+  const out = new Uint8Array(2 + 12 + ct.length); out[0] = 1; out[1] = z; out.set(iv, 2); out.set(ct, 14);
+  return b64(out);
+}
+export async function open(blob, key) {
+  const u8 = unb64(blob); if (u8[0] !== 1) throw new Error('version');
+  let data = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.slice(2, 14) }, key, u8.slice(14)));
+  if (u8[1] === 1) data = await gz(data, false);
+  return JSON.parse(new TextDecoder().decode(data));
+}
+
+/* ---------- fusion (pure, testée) ---------- */
+const akey = a => `${a.itemId}|${a.ts}`, tkey = t => `${t.itemId}|${t.l}|${t.ts}`;
+const better = (a, b) => ((b.status === 'done') - (a.status === 'done')) || ((b.answered || 0) - (a.answered || 0)) || ((b.updatedTs || 0) - (a.updatedTs || 0));
+const latest = (a, b) => (!a ? b : !b ? a : (b.ts || 0) > (a.ts || 0) ? b : a);
+const union = (a = [], b = [], k) => { const m = new Map(); for (const x of [...a, ...b]) if (x && !m.has(k(x))) m.set(k(x), x); return [...m.values()]; };
+export function merge(A, B) {
+  A = A || {}; B = B || {};
+  const tomb = { sessions: [...new Set([...(A.tomb?.sessions || []), ...(B.tomb?.sessions || [])])], attempts: [...new Set([...(A.tomb?.attempts || []), ...(B.tomb?.attempts || [])])], resetTs: Math.max(A.tomb?.resetTs || 0, B.tomb?.resetTs || 0) };
+  const ds = new Set(tomb.sessions), da = new Set(tomb.attempts), alive = ts => !(tomb.resetTs && ts < tomb.resetTs);
+  const attempts = union(A.attempts, B.attempts, akey).filter(a => !da.has(akey(a)) && alive(a.ts)).sort((x, y) => x.ts - y.ts);
+  const sm = new Map(); for (const s of [...(A.sessions || []), ...(B.sessions || [])]) { if (!s || ds.has(s.id) || !alive(s.createdTs || s.updatedTs || 0)) continue; const o = sm.get(s.id); if (!o || better(o, s) > 0) sm.set(s.id, s); }
+  const nm = new Map(); for (const n of [...(A.notes || []), ...(B.notes || [])]) if (n && n.id) nm.set(n.id, mergeNote(nm.get(n.id), n));
+  return {
+    v: 1, ts: Math.max(A.ts || 0, B.ts || 0), tomb, attempts, sessions: [...sm.values()], notes: [...nm.values()],
+    tf: union(A.tf, B.tf, tkey).filter(t => alive(t.ts)), purchases: mergePurchases(A.purchases || [], B.purchases || []), customThemes: mergeCustom(A.customThemes || [], B.customThemes || []),
+    questsDone: union(A.questsDone, B.questsDone, q => q.id), focusLog: union(A.focusLog, B.focusLog, f => f.start + '|' + f.end).sort((x, y) => x.end - y.end),
+    doudou: latest(A.doudou, B.doudou), plan: latest(A.plan, B.plan), showcase: latest(A.showcase, B.showcase), settings: latest(A.settings, B.settings),
+    lastExam: (A.lastExam && B.lastExam) ? (A.lastExam.ts >= B.lastExam.ts ? A.lastExam : B.lastExam) : (A.lastExam || B.lastExam || null),
+  };
+}
+// Empreinte légère pour savoir si deux instantanés diffèrent (évite un envoi inutile).
+export const digest = s => [s.attempts.length, s.sessions.length, s.notes.length, s.tf.length, s.purchases.length, s.customThemes.length, s.questsDone.length, s.focusLog.length,
+  s.tomb.sessions.length, s.tomb.attempts.length, s.tomb.resetTs, s.attempts.length ? s.attempts[s.attempts.length - 1].ts : 0,
+  s.sessions.reduce((t, x) => t + (x.updatedTs || 0) + (x.answered || 0), 0), s.notes.reduce((t, x) => t + (x.ts || 0), 0), s.customThemes.reduce((t, x) => t + (x.updatedTs || 0), 0),
+  s.doudou && s.doudou.ts, s.plan && s.plan.ts, s.showcase && s.showcase.ts, s.settings && s.settings.ts, s.lastExam && s.lastExam.ts].join(',');
+
+/* ---------- branchement sur l'app ---------- */
+let C = null;
+export const init = ctx => { C = ctx; };
+const Z = { st: null, keys: null, running: null, timer: 0 };
+export async function state() { if (!Z.st) Z.st = (await C.DB.kvGet('syncState')) || { on: false }; return Z.st; }
+async function saveState(p) { Z.st = { ...(await state()), ...p }; await C.DB.kvSet('syncState', Z.st); C.onState && C.onState(Z.st); }
+async function keys() { const st = await state(); if (!st.on || !st.code) return null; if (!Z.keys || Z.keys.code !== st.code) Z.keys = { code: st.code, ...(await deriveKeys(st.code)) }; return Z.keys; }
+export async function enable(code) { if (!validCode(code)) throw new Error('code'); Z.keys = null; await saveState({ on: true, code: normCode(code), rev: 0, last: 0, error: null }); return syncNow(true); }
+export async function disable() { Z.keys = null; await saveState({ on: false, code: null, rev: 0, error: null }); }
+export async function eraseRemote() { const k = await keys(); if (!k) return; await C.rpc('qcm_sync_delete', { p_box: k.box, p_auth: k.auth }); await saveState({ rev: 0 }); }
+// Suppressions à propager.
+export async function tomb(patch) {
+  const t = (await C.DB.kvGet('syncTomb')) || { sessions: [], attempts: [], resetTs: 0 };
+  if (patch.sessions) t.sessions = [...new Set([...t.sessions, ...patch.sessions])];
+  if (patch.attempts) t.attempts = [...new Set([...t.attempts, ...patch.attempts])];
+  if (patch.resetTs) t.resetTs = Math.max(t.resetTs || 0, patch.resetTs);
+  await C.DB.kvSet('syncTomb', t);
+}
+export async function snapshot() {
+  const DB = C.DB, kv = k => DB.kvGet(k);
+  const settings = (await kv('settings')) || {}, showcase = await kv('showcase');
+  return {
+    v: 1, ts: Date.now(), tomb: (await kv('syncTomb')) || { sessions: [], attempts: [], resetTs: 0 },
+    attempts: await DB.getAll('attempts'), sessions: await DB.sessAll(), notes: await DB.getAll('notes'), tf: await DB.getAll('tf'),
+    purchases: (await kv('purchases')) || [], customThemes: (await kv('customThemes')) || [], questsDone: (await kv('questsDone')) || [], focusLog: (await kv('focusLog')) || [],
+    doudou: (await kv('doudou')) || null, plan: (await kv('plan')) || null, showcase: showcase ? { ids: showcase, ts: (await kv('showcaseTs')) || 0 } : null,
+    settings: { examDate: settings.examDate, retention: settings.retention, ts: settings.ts || 0 }, lastExam: (await kv('lastExam')) || null,
+  };
+}
+// Écrit dans la base locale ce que la fusion apporte (en une transaction), puis recharge l'app si besoin.
+async function apply(local, merged) {
+  const ops = [], kvp = (key, val) => ops.push({ store: 'kv', put: val, key });
+  const la = new Set(local.attempts.map(akey)), ma = new Set(merged.attempts.map(akey));
+  let changed = false, attemptsChanged = false;
+  if (merged.attempts.length !== local.attempts.length || merged.attempts.some(a => !la.has(akey(a))) || local.attempts.some(a => !ma.has(akey(a)))) {
+    ops.push({ store: 'attempts', clear: true }); merged.attempts.forEach(a => ops.push({ store: 'attempts', put: a })); attemptsChanged = changed = true;
+  }
+  const lt = new Set(local.tf.map(tkey)); if (merged.tf.length !== local.tf.length || merged.tf.some(t => !lt.has(tkey(t)))) { ops.push({ store: 'tf', clear: true }); merged.tf.forEach(t => ops.push({ store: 'tf', put: t })); changed = true; }
+  const ls = new Map(local.sessions.map(s => [s.id, s])), ms = new Set(merged.sessions.map(s => s.id));
+  for (const s of merged.sessions) { const o = ls.get(s.id); if (!o || JSON.stringify(o) !== JSON.stringify(s)) { kvp('sess:' + s.id, { ...s, kind: 'session' }); changed = true; } }
+  for (const s of local.sessions) if (!ms.has(s.id)) { ops.push({ store: 'kv', del: 'sess:' + s.id }); changed = true; }
+  const ln = new Map(local.notes.map(n => [n.id, n])); for (const n of merged.notes) if (JSON.stringify(ln.get(n.id)) !== JSON.stringify(n)) { ops.push({ store: 'notes', put: n }); changed = true; }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const [k, v] of [['purchases', merged.purchases], ['customThemes', merged.customThemes], ['questsDone', merged.questsDone], ['focusLog', merged.focusLog]]) if (!same(local[k], v)) { kvp(k, v); changed = true; }
+  if (merged.doudou && !same(local.doudou, merged.doudou)) { kvp('doudou', merged.doudou); changed = true; }
+  if (merged.plan && !same(local.plan, merged.plan)) { kvp('plan', merged.plan); changed = true; }
+  if (merged.showcase && !same(local.showcase, merged.showcase)) { kvp('showcase', merged.showcase.ids); kvp('showcaseTs', merged.showcase.ts); changed = true; }
+  if (merged.settings && merged.settings.ts > (local.settings.ts || 0)) { const cur = (await C.DB.kvGet('settings')) || {}; kvp('settings', { ...cur, examDate: merged.settings.examDate || cur.examDate, retention: merged.settings.retention || cur.retention, ts: merged.settings.ts }); changed = true; }
+  if (merged.lastExam && !same(local.lastExam, merged.lastExam)) { kvp('lastExam', merged.lastExam); changed = true; }
+  if (!same(local.tomb, merged.tomb)) kvp('syncTomb', merged.tomb);
+  if (!ops.length) return false;
+  await C.DB.transact(ops);
+  if (changed) await C.afterSync({ attemptsChanged });
+  return changed;
+}
+// Une synchro complète. Renvoie { ok, changed } ; les erreurs sont gardées dans l'état (affichées dans Réglages).
+export function syncNow(first = false) { return Z.running || (Z.running = run(first).finally(() => { Z.running = null; })); }
+async function run(first) {
+  const st = await state(); if (!st.on) return { ok: false };
+  if (!navigator.onLine) { await saveState({ error: 'offline' }); return { ok: false }; }
+  try {
+    const k = await keys();
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const remote = await C.rpc('qcm_sync_get', { p_box: k.box, p_auth: k.auth }, 20000);
+      const local = await snapshot();
+      let theirs = null; if (remote && remote.blob) theirs = await open(remote.blob, k.key);
+      const merged = merge(local, theirs);
+      const changed = await apply(local, merged);
+      if (theirs && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
+      const blob = await seal(merged, k.key);
+      const r = await C.rpc('qcm_sync_put', { p_box: k.box, p_auth: k.auth, p_rev: remote ? remote.rev || 0 : 0, p_blob: blob }, 30000);
+      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
+      // quelqu'un a écrit entre-temps : on recommence avec la nouvelle version
+    }
+    await saveState({ error: 'busy' }); return { ok: false };
+  } catch (e) {
+    const code = /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
+    await saveState({ error: code }); return { ok: false, error: code };
+  }
+}
+export function schedule(ms = 20000) { clearTimeout(Z.timer); Z.timer = setTimeout(() => { state().then(st => { if (st.on) syncNow(); }); }, ms); }
+export const errorText = e => ({ offline: 'Hors-ligne : la synchro reprendra au retour du réseau.', server_old: 'Le serveur doit être mis à jour : relance supabase/schema.sql dans Supabase (SQL Editor).', auth: 'Ce code ne correspond pas à la copie en ligne.', key: 'Impossible de déchiffrer la copie en ligne avec ce code.', busy: "L'autre appareil écrit en même temps : nouvel essai bientôt.", disabled: "Le mode en ligne n'est pas configuré (config.js)." }[e] || (e ? 'Synchro impossible pour le moment.' : ''));

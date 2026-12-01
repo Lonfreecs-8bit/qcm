@@ -11,6 +11,26 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Écrans sans défilement** (iPad et PC) : Accueil, Entraînement, question, examen et bilan tiennent dans l'écran ; le texte d'une question longue se resserre automatiquement, et seules certaines listes défilent dans leur carte. Sur téléphone, défilement normal.
 - **Récompenses** : chaque réponse rapporte de l'XP (10 × la note, + 5 pour un QCM parfait), qui fait monter de niveau (avec un titre). 16 **badges** à débloquer (sans-faute, séries, examens, chapitre en or, courses…) et une **maîtrise par chapitre** Bronze / Argent / Or. Tout est recalculé à partir des réponses : rien de plus à sauvegarder. Onglet Stats → Récompenses.
 - **Boutique de thèmes** (Stats → Boutique) : des **pièces** se gagnent en révisant (1 pièce pour 10 XP, primes de badges, de séries de 3, 7 et 30 jours, d'examens blancs et de maîtrise Bronze / Argent / Or des chapitres) et s'échangent contre des thèmes. **18 thèmes** : Classique (gratuit, avec ses 7 accents), **6 palettes** (Océan, Bloc opératoire, Papier, Nuit violette, Sakura, Café) et **11 thèmes animés** : Respiration, Aurore, Ciel barbe à papa, Prairie et Forêt au crépuscule (en pixel art), ECG (s'accélère pendant tes séries), Constellation (réagit au doigt), Abysses, et 3 **légendaires** qui demandent aussi un badge : **Pixel Doudou** (un petit cœur qui dort, cligne des yeux et saute de joie à chaque QCM parfait), **Anatomie vivante** et **Major** (boutons qui brillent, pluie d'or). Chaque thème a une version sombre et une version claire, et son contraste est vérifié automatiquement. **Aperçu de 15 s** avant d'acheter. **Éditeur de thèmes** (à débloquer) : fond, accent, animation d'un thème possédé, intensité, et **ton image en fond** (réduite automatiquement, option « pixeliser », flou), gardée sur l'appareil. Le fond est atténué et ralenti pendant une question ou un examen, et coupé en « Animations réduites ». Les pièces ne sont jamais stockées (elles se recalculent comme l'XP) : seul ce qui est acheté est enregistré, et le solde ne descend jamais sous 0. Les achats et les thèmes perso suivent la sauvegarde (fusion sans double débit, jamais effacés, même en « Remplacer »). Le thème actif reste propre à chaque appareil (Réglages → Apparence). Un champ **Code** (Réglages → Apparence) débloque tous les thèmes sur l'appareil où il est saisi, sans toucher aux pièces ; seule son empreinte SHA-256 figure dans le code.
+- **Pendant la question** : **barrer** une proposition (appui long, clic droit ou `Maj` + lettre), **surligner** des mots (`H`), **brouillon** au stylet (`W`) : stylo sensible à la pression de l'Apple Pencil, surligneur, gomme, 3 couleurs, annuler ; effacé à la question suivante sauf s'il est « gardé » avec le QCM. Le doigt continue de cocher (option « dessiner au doigt » dans Réglages).
+- **Lecture** (Réglages → Lecture) : 6 polices embarquées (Inter, Atkinson Hyperlegible, OpenDyslexic, Lexend, Literata, police du système), 5 tailles, 3 interlignes, pour les questions ou toute l'app.
+- **Répétition espacée FSRS** : chaque QCM a une stabilité et une difficulté ; il revient quand ta probabilité de t'en souvenir tombe à la **rétention visée** (90 % par défaut, réglable). Ton historique est rejoué au premier lancement. Rétention estimée dans Stats.
+- **Vrai / Faux éclair** (Entraîner) : chaque proposition devient une carte à glisser (à droite vrai, à gauche faux ; `V`/`F` ou flèches). 2 XP par bonne carte, sans toucher la répétition espacée.
+- **Pièges récurrents** (Carnet → Pièges) : les propositions ratées au moins 2 fois (cochées à tort ou oubliées), jusqu'à 3 réussites de suite ; entraînement en Vrai/Faux ou en QCM complets.
+- **Recherche plein texte** (Entraîner, `⌘K`) : dans tous les énoncés et propositions, accents ignorés, mots surlignés, filtres, entraînement sur les résultats.
+- **QCM jumeaux** : après une erreur, 3 QCM sur la même notion, ajoutables à la fin de la séance.
+- **Mes QCM** (Carnet) : favori, « à demander au tuteur », étiquettes et note perso sur chaque QCM ; filtres, export CSV, impression.
+- **Simulation concours** (Examen) : grille de réponses façon feuille de concours, retour en arrière interdit au choix, chrono discret, plein écran, sans Doudou, fond animé ni son ; sorties de l'app comptées et temps par question au bilan.
+- **Planning** (accueil) : chapitres du TutAnat répartis jusqu'au concours, 2 semaines de révision générale à la fin, recalé chaque jour (avance ou retard), jours de repos, chapitres « vus en cours » ou sautés ; la séance du jour pioche d'abord dans le chapitre prévu.
+- **Prévision de note** (Stats) : 2 000 concours simulés à partir de tes résultats récents par bloc ; médiane et fourchette à 80 %.
+- **Impression / PDF** du carnet d'erreurs et de « Mes QCM » (énoncé, bonne réponse, ta réponse, pages).
+- **Détail des sessions** (accueil, historique) : origine, chapitres couverts, progression, note provisoire, temps passé et liste des questions.
+- **Quêtes** : 3 par jour et 3 par semaine, avec des pièces à la clé (et un bonus si tout est fait).
+- **Doudou** : un petit cœur compagnon (dessin original) qui grandit en 6 stades avec ton niveau, porte des accessoires achetés avec tes pièces, change d'humeur, parle et réagit à tes réponses. Son espace : Stats → Doudou. Réglages : partout, accueil et bilans, ou masqué ; jamais en examen.
+- **Badges** : 37 badges dont 9 secrets, avec barre de progression ; une **vitrine** de 3 badges sur l'accueil et dans le groupe.
+- **Mode focus** : minuteur travail / pause (25 / 5 par défaut, réglable), sans son d'ambiance, journal des sessions.
+- **Pastille sur l'icône** : le nombre de QCM à revoir sur l'icône de l'app installée (Réglages ; iPadOS demande l'autorisation des notifications, aucune n'est envoyée).
+- **Synchro iPad ↔ Mac chiffrée de bout en bout** (Réglages) : un code de 20 caractères, saisi sur chaque appareil (ou envoyé par lien), sert de clé ; le serveur ne voit qu'un identifiant anonyme et des données illisibles. Fusion automatique sans doublon (à l'ouverture, après tes réponses, toutes les 5 minutes), suppressions propagées. La base de QCM ne part jamais en ligne.
+- **Ligue et duels** (Groupe) : ligue personnelle de la semaine (Bronze → Diamant selon ton XP), podium de la semaine passée ; duels asynchrones sur les mêmes 10 QCM (48 h pour jouer, scores révélés quand les deux ont fini).
 - **Intro d'ouverture** (motion design, jouée à chaque lancement) : au choix dans Réglages → Ouverture. **Flip** (montage de tes QCM qui accélère, lettres A à E, impact du logo), **Pulse** (cœur 3D de particules qui bat, ECG, arrêt, choc, le mot « QCM » se forme en particules), **Concours** (chrono 45:00 géant, 36 cartes mélangées, éventail, tourbillon, A à E qui tombent), **Aléatoire** ou **Aucune**. Durée complète (~8 s) ou courte (~3 s). Écran **« Toucher pour majorer »** désactivable (le toucher lance l'intro avec le son dès le début). **Son hybride** désactivable : sans l'écran d'attente, l'intro démarre muette, un 1er toucher allume le son (il arrive pile sur l'impact), un 2e toucher passe l'intro. « Passer », `Échap` ou un toucher sautent à l'impact du logo, puis à l'accueil. Contenu personnel (tes chapitres, tes énoncés, ton J-X, ta série), couleur d'accent suivie, logo qui se pose dans la barre latérale. Tout est dessiné et synthétisé en direct (canvas, WebGL, WebAudio) : aucun fichier vidéo ou son, fonctionne hors-ligne. « Animations réduites » : simple fondu du logo. Bouton « Aperçu » dans Réglages et commande dans la palette.
 - **Glisser entre les écrans** (tactile) : un glissement du doigt vers la gauche ou la droite passe à l'écran suivant ou précédent du menu. Sans effet pendant une question, depuis un champ ou un sélecteur, ou depuis le bord de l'écran (geste « retour » de Safari). Désactivable dans Réglages.
 - **Bonne réponse satisfaisante** : éclats, petit son (réglable dans Réglages → Sons), « +15 XP » qui s'envole, bannière de niveau et de badge.
@@ -91,13 +111,19 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 | `themes.js` | Catalogue des thèmes, pièces, achats, fusion, contraste, thèmes perso, code |
 | `bgfx.js` | Fonds animés (canvas, pixel art, scènes douces et détaillées) |
 | `shop.js` | Boutique, aperçu, achat, éditeur de thèmes, thème actif, réglages |
+| `study.js` | Barrer, surligner, brouillon au stylet, notes du QCM |
+| `fsrs.js` | Algorithme de répétition espacée FSRS |
+| `learn.js`, `traps.js`, `search.js` | Vrai/Faux, pièges récurrents, recherche plein texte, QCM jumeaux, Mes QCM |
+| `plan.js`, `predict.js`, `print.js` | Planning, prévision de note, impression |
+| `quests.js`, `doudou.js`, `focus.js` | Quêtes, compagnon Doudou, mode focus |
+| `sync.js`, `duel.js` | Synchro chiffrée, ligue et duels |
 | `fx.js` | Effets de récompense (éclats, son, « +XP ») |
 | `palette.js` | Palette de commandes et aide des raccourcis |
 | `icons.js`, `motion.js`, `stats.js` | Icônes, animations, série de jours |
 | `analytics.js` | Calculs des statistiques, CSV, reconstruction de la répétition espacée |
 | `history.js` | Écran Stats : vue d'ensemble et historique des sessions |
 | `backup.js` | Fichier de sauvegarde, validation, plan d'import (fusion / remplacement) |
-| `fonts/` | Police Inter (3 graisses, sous-ensemble latin) |
+| `fonts/` | Inter, Atkinson Hyperlegible, OpenDyslexic, Lexend et Literata (sous-ensemble latin, licence SIL OFL : voir `fonts/LICENSE-*.txt`) |
 | `db.js` | Stockage IndexedDB |
 | `scoring.js` | Barème |
 | `scheduler.js` | Répétition espacée et plafond d'examen |
@@ -110,7 +136,7 @@ Le fichier est validé à l'import, avec des erreurs lisibles (QCM et champ faut
 
 1. Remplacer les fichiers modifiés sur GitHub (Add file → Upload files).
 2. Ouvrir l'app, puis la fermer et la rouvrir : la nouvelle version est téléchargée en arrière-plan au premier lancement et affichée au suivant.
-3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v9`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
+3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v11`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
 
 La progression n'est pas touchée par une mise à jour.
 
@@ -127,7 +153,7 @@ Sans configuration, l'onglet **Groupe** explique comment l'activer et le reste d
 
 ### Ce qui est envoyé
 
-Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de chapitre, le mode et la date. **Jamais le texte des QCM ni des annales.** Chaque membre choisit de partager « Tout » (notes par chapitre) ou « Activité » seulement (nombre de QCM et série).
+Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de chapitre, le mode et la date (et, à partir de la version 5, pour chaque carte Vrai/Faux : l'identifiant, la lettre et juste/faux ; les 3 badges de ta vitrine). **Jamais le texte des QCM ni des annales.** La synchro iPad ↔ Mac, elle, n'envoie que des données chiffrées sur l'appareil. Chaque membre choisit de partager « Tout » (notes par chapitre) ou « Activité » seulement (nombre de QCM et série).
 
 ### Mise en place (une seule fois, environ 10 minutes)
 
@@ -136,6 +162,8 @@ Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de cha
 3. Dans **Project Settings > API**, copier l'adresse du projet (*Project URL*) et la clé publique (*anon* ou *publishable*).
 4. Les coller dans `config.js` (`url` et `key`), puis pousser le dépôt. Ne jamais y mettre la clé `service_role` ni `secret`.
 5. Sur chaque appareil, ouvrir l'app, aller dans **Groupe**, puis créer un groupe (un seul membre) ou le rejoindre avec le code à 6 caractères (ou le lien d'invitation).
+
+**Mise à jour pour la version 5 (synchro chiffrée, ligue, duels, vitrine, Vrai/Faux dans l'XP du groupe)** : relancer une fois `supabase/schema.sql` dans le SQL Editor (le script peut être relancé sans risque). Sans cette mise à jour, l'app fonctionne, mais la synchro, la ligue et les duels affichent « Mets à jour le serveur », et les cartes Vrai/Faux ne sont pas envoyées.
 
 **Déjà installé avant la version 4 ?** Relancer une fois `supabase/schema.sql` dans le SQL Editor : il ajoute l'XP des membres (classement « Niveau ») et le décompte du défi de la semaine. Sans cette mise à jour, tout fonctionne, mais l'XP des autres membres s'affiche « — » et le défi compte les 7 derniers jours.
 

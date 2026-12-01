@@ -91,9 +91,9 @@ test('code : seule l\'empreinte est stockée, comparaison insensible à la casse
   assert.equal(normCode('  ab c '), 'AB C');
 });
 
-test('sauvegarde v3 : achats et thèmes perso, réunis même en « Remplacer »', () => {
+test('sauvegarde v4 : achats et thèmes perso, réunis même en « Remplacer »', () => {
   const doc = buildBackup({ attempts: [], state: [], notes: [], settings: {}, sessions: [], items: [], purchases: [{ id: 'ciel', price: 500, ts: 2 }], customThemes: [{ id: 'c-abcd', name: 'Rose', bg: '#200010', acc: '#ff88cc', updatedTs: 5 }], includeBase: false });
-  assert.equal(doc.schemaVersion, 3); assert.ok(validateBackup(doc).ok);
+  assert.equal(doc.schemaVersion, 4); assert.ok(validateBackup(doc).ok);
   assert.ok(validateBackup({ kind: 'qcm-backup', schemaVersion: 2, attempts: [] }).ok);
   assert.equal(validateBackup({ ...doc, purchases: {} }).ok, false);
   const local = { attempts: [], notes: new Map(), sessions: [], settings: {}, byId: new Map(), examDate: '2027-01-15', purchases: [{ id: 'ocean', price: 100, ts: 1 }], customThemes: [] };
@@ -106,4 +106,17 @@ test('sauvegarde v3 : achats et thèmes perso, réunis même en « Remplacer »'
   // refaire la même fusion n'écrit rien de plus
   const again = planImport(doc, { ...local, purchases: [{ id: 'ocean', price: 100, ts: 1 }, { id: 'ciel', price: 500, ts: 2 }], customThemes: doc.customThemes }, 'merge');
   assert.equal(again.ops.filter(o => o.key === 'purchases' || o.key === 'customThemes').length, 0);
+});
+
+test('sauvegarde v4 : cartes Vrai/Faux, quêtes, focus et Doudou fusionnés sans doublon', () => {
+  const doc = buildBackup({ attempts: [], state: [], notes: [], settings: {}, sessions: [], items: [], includeBase: false,
+    tf: [{ itemId: 'a', l: 'A', ans: true, ok: true, ts: 5 }], questsDone: [{ id: 'd:0', reward: 30 }], focusLog: [{ start: 1, end: 2, mins: 25 }], doudou: { name: 'Bibi', equip: {}, ts: 9 }, plan: { order: [2, 1], ts: 3 }, showcase: { ids: ['n100'], ts: 4 } });
+  const local = { attempts: [], notes: new Map(), sessions: [], settings: {}, byId: new Map(), examDate: '2027-01-15', tf: [{ itemId: 'a', l: 'A', ans: true, ok: true, ts: 5 }], questsDone: [], focusLog: [], doudou: { name: 'Doudou', ts: 1 }, plan: null, showcase: { ids: [], ts: 0 } };
+  const { ops, sum } = planImport(doc, local, 'merge');
+  assert.equal(sum.tf, 0); // déjà présente
+  assert.deepEqual(ops.find(o => o.key === 'questsDone').put.map(q => q.id), ['d:0']);
+  assert.equal(ops.find(o => o.key === 'doudou').put.name, 'Bibi');
+  assert.deepEqual(ops.find(o => o.key === 'showcase').put, ['n100']);
+  assert.equal(ops.find(o => o.key === 'plan').put.order[0], 2);
+  assert.ok(validateBackup({ ...doc, tf: 'x' }).ok === false);
 });

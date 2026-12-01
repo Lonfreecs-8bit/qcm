@@ -548,7 +548,7 @@ body[data-route="q"] #view { padding-bottom: 0; }
 @media (max-width: 600px), (max-height: 560px) {
   .page.fit { height: auto; display: block; }
   .fill, .resgrid > .hcol { overflow: visible; }
-  .homegrid, .homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "stats" "resume" "group" "blocks"; grid-template-rows: auto; }
+  .homegrid, .homegrid:not(:has(.hgroup:not([hidden]))), .homegrid:not(:has(.hquests:not([hidden]))), .homegrid:not(:has(.hquests:not([hidden]))):not(:has(.hgroup:not([hidden]))) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "stats" "plan" "quests" "resume" "group" "blocks"; grid-template-rows: auto; }
   .hblocks > .scroll-in { flex: none; height: auto; max-height: 60vh; }
   .grow-card > .scroll-in { max-height: 60vh; }
   .qwrap { height: auto; display: block; }
@@ -899,8 +899,19 @@ body.sim .qt span { display: none; } .crumb .grow b, .crumb .grow { white-space:
 
 /* ---------- badges : progression, secrets, vitrine ---------- */
 .bdg .pb { height: 5px; margin-top: 4px; } .bdg.secret:not(.got) { border-style: dashed; }
-.scbtn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); background: none; color: var(--mut); font: 600 13px var(--font); cursor: pointer; }
+.scbtn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 36px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); background: none; color: var(--mut); font: 600 13px var(--font); cursor: pointer; }
 .scbtn.on { color: #E0A92A; border-color: color-mix(in srgb, #F2C23B 55%, var(--line2)); } .scbtn.on .ic { fill: #F2C23B; }
 
 :root[data-wide] .dd-bubble, :root[data-nav="side"] .dd-bubble { left: -56px; max-width: 196px; }
 @media (max-width: 719px) { :root[data-nav="side"] .dd-float { display: none; } }
+
+/* ---------- synchro, ligue, duels ---------- */
+.synccode { font: 700 24px var(--font); letter-spacing: .08em; padding: 12px 14px; border-radius: 12px; background: var(--s2); margin: 6px 0 10px; word-break: break-all; }
+.syncfoot { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; color: var(--mut); text-decoration: none; } .syncfoot.ko { color: var(--ko); }
+.lgme { display: flex; align-items: center; gap: 14px; } .lgme b { display: block; font-size: 20px; } .lgme .lvbar { margin-top: 6px; }
+.lgbig { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--s2)); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line2)); flex: none; }
+.lgb { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line2)); border-radius: 999px; padding: 1px 7px; vertical-align: middle; }
+.lgtro { color: #E0A92A; vertical-align: middle; } .lgrow.me b { color: var(--acc); }
+.lgrow { grid-template-columns: minmax(0, 1fr) auto !important; }
+.dulist { display: grid; gap: 8px; } .durow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--s2); }
+.durow b { display: block; } .durow small { font-size: 14px; color: var(--mut); } .durow .btn { min-height: 40px; font-size: 15px; padding: 0 12px; }

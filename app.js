@@ -27,7 +27,9 @@ import { predict } from './predict.js';
 import * as Quests from './quests.js';
 import * as Doudou from './doudou.js';
 import * as Focus from './focus.js';
-import { extraStats } from './gamify.js';
+import { extraStats, BADGES } from './gamify.js';
+import * as Sync from './sync.js';
+import * as Duel from './duel.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -287,6 +289,7 @@ async function load() {
   let hasLocal = false; try { hasLocal = !!localStorage.getItem('qcm-prefs'); } catch (e) { /* ignoré */ }
   const kp = hasLocal ? null : await DB.kvGet('prefs'); if (kp) { S.prefs = cleanPrefs(kp); try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ } }
   S.questsDone = (await DB.kvGet('questsDone')) || []; S.showcase = (await DB.kvGet('showcase')) || [];
+  S.duelWins = (await DB.kvGet('duelWins')) || 0; S.leagueBest = (await DB.kvGet('leagueBest')) || 0;
   try { await Doudou.load(); } catch (e) { console.error(e); }
   await refreshExtra();
   // Boutique : achats, thèmes perso, code. Un thème qui n'est plus possédé revient à Classique.
@@ -306,13 +309,15 @@ function renderNav() {
 function updateFoot() {
   const f = $('#sidefoot'); if (!f) return;
   const d = examDays(), st = streak(S.days);
-  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span></span></div>${levelChip()}`;
+  const ss = S.syncSt && S.syncSt.on ? `<a class="syncfoot ${S.syncSt.error ? 'ko' : ''}" href="#/settings" title="${esc(S.syncSt.error ? Sync.errorText(S.syncSt.error) : 'Synchro iPad ↔ Mac')}">${ic('sync', { size: 14 })}${S.syncSt.error ? 'Synchro en échec' : 'Synchronisé ' + ago(S.syncSt.last)}</a>` : '';
+  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span></span></div>${levelChip()}${ss}`;
 }
 let swipeDir = 0; // sens du dernier changement d'écran par glissement (1 : vers l'écran suivant), pour l'animation
 const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
+  if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
@@ -349,6 +354,52 @@ function showcaseHTML() {
   const sc = (S.showcase || []).filter(id => got.has(id)).slice(0, 3);
   return sc.length ? `<a class="showcase" href="#/stats/rewards" aria-label="Ma vitrine de badges">${sc.map(id => `<span class="scb" title="${esc(got.get(id).name)}">${ic('trophy', { size: 18 })}<small>${esc(got.get(id).name)}</small></span>`).join('')}</a>` : '';
 }
+/* ---------- synchro iPad ↔ Mac (réglages) ---------- */
+const ago = t => { if (!t) return 'jamais'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `le ${new Date(t).toLocaleDateString('fr-FR')}`; };
+let SYNC_UI = { show: false };
+function syncHTML() {
+  if (!Cloud.enabled()) return `<section class="grp"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span></div><div class="setrow"><p class="desc">Demande le mode en ligne : renseigne l'adresse et la clé publique de ton projet Supabase dans config.js (voir le README).</p></div></section>`;
+  const st = S.syncSt || { on: false };
+  return `<section class="grp" id="syncset"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span><span>chiffrée de bout en bout</span></div>
+    ${st.on ? `<div class="setrow"><span class="lb">État</span><p class="desc num" id="syncst">${st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.`} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn pri" id="syncnow">${ic('sync', { size: 18 })}Synchroniser maintenant</button></div></div>
+      <div class="setrow"><span class="lb">Ton code de synchro</span><p class="desc">À saisir sur l'autre appareil (ou envoie-lui le lien par AirDrop). C'est la seule clé de tes données en ligne : garde-le pour toi.</p>
+        <p class="synccode num" id="synccode">${SYNC_UI.show ? esc(Sync.showCode(st.code)) : '••••-••••-••••-••••-••••'}</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="syncshow">${SYNC_UI.show ? 'Masquer' : 'Afficher'}</button><button type="button" class="btn" id="synclink">${ic('upload', { size: 18 })}Envoyer le lien</button></div></div>
+      <div class="setrow"><span class="lb">Arrêter</span><div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="syncoff">Désactiver sur cet appareil</button><button type="button" class="btn ko" id="syncerase">Effacer la copie en ligne</button></div></div>`
+    : `<div class="setrow"><p class="desc">Tes réponses, sessions, notes, thèmes, quêtes et Doudou passent automatiquement de l'iPad au Mac. Tout est chiffré sur l'appareil avec un code que toi seul connais : le serveur ne voit que des données illisibles. La base de QCM, elle, ne part jamais en ligne.</p>
+        <button type="button" class="btn pri big block" id="syncnew">${ic('sync', { size: 20 })}Activer : créer un code</button></div>
+      <div class="setrow"><label class="lb" for="synccodein">J'ai déjà un code</label><div class="row" style="gap:10px"><input id="synccodein" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" value="${esc(S.syncPrefill ? Sync.showCode(S.syncPrefill) : '')}" class="grow"><button type="button" class="btn pri" id="syncjoin">Relier</button></div></div>`}</section>`;
+}
+function bindSync(v) {
+  const $$ = id => v.querySelector('#' + id), rer = () => { const y = scrollY; viewSettings(); scrollTo(0, y); };
+  const run = async (p, okMsg) => { try { const r = await p; S.syncSt = await Sync.state(); if (r && r.ok === false && S.syncSt.error) toast(Sync.errorText(S.syncSt.error)); else if (okMsg) toast(okMsg); } catch (e) { toast(e.message === 'code' ? 'Code invalide : 20 caractères.' : 'Synchro impossible.'); } rer(); };
+  if ($$('syncnew')) $$('syncnew').onclick = () => { SYNC_UI.show = true; run(Sync.enable(Sync.newCode()), 'Synchro activée : saisis ce code sur ton autre appareil.'); };
+  if ($$('syncjoin')) $$('syncjoin').onclick = () => { const c = $$('synccodein').value; if (!Sync.validCode(c)) return toast('Code invalide : 20 caractères.'); S.syncPrefill = null; run(Sync.enable(c), 'Appareils reliés.'); };
+  if ($$('syncnow')) $$('syncnow').onclick = () => run(Sync.syncNow(), 'Synchronisé');
+  if ($$('syncshow')) $$('syncshow').onclick = () => { SYNC_UI.show = !SYNC_UI.show; rer(); };
+  if ($$('synclink')) $$('synclink').onclick = async () => {
+    const url = `${location.origin}${location.pathname}#/sync/${S.syncSt.code}`;
+    try { if (navigator.share) await navigator.share({ title: 'QCM Pro ! : relier un appareil', url }); else { await navigator.clipboard.writeText(url); toast('Lien copié'); } } catch (e) { /* partage annulé */ }
+  };
+  if ($$('syncoff')) $$('syncoff').onclick = () => run(Sync.disable(), 'Synchro désactivée sur cet appareil (tes données restent ici).');
+  let armed = false;
+  if ($$('syncerase')) $$('syncerase').onclick = () => { if (!armed) { armed = true; $$('syncerase').textContent = 'Appuie encore pour effacer'; return; } run(Sync.eraseRemote().then(() => Sync.disable()), 'Copie en ligne effacée.'); };
+}
+async function afterSync({ attemptsChanged }) {
+  if (attemptsChanged) { const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); }
+  await load(); applyPrefs(); updateFoot();
+  const r = currentRoute(); if (!['q', 'tf'].includes(r)) route();
+}
+/* ---------- duels ---------- */
+function startDuel(d) {
+  const list = d.ids.map(id => S.byId.get(id));
+  if (list.some(x => !x)) return toast('Il te manque des QCM de ce duel : importe la même base que ton adversaire.');
+  const now = Date.now();
+  S.session = { id: newId(), createdTs: now, mode: 'exam', tab: 'group', list, i: 0, startTs: now, endAt: now + (d.duration_min || 10) * 60000, duel: d.id, label: `Duel contre ${d.opponent || '?'}`,
+    ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })) };
+  saveExam(); go('q');
+}
 /* ---------- mode focus : panneau ---------- */
 function openFocus() {
   let el = $('#focusov'); if (el) el.remove();
@@ -383,7 +434,7 @@ function viewHome() {
     sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
     <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
-      ${pills ? `<div class="pills">${pills}</div>` : ''}${showcaseHTML()}<button type="button" class="pill hfocus" id="hfocus">${ic('clock', { size: 18 })}${Focus.running() ? 'Focus en cours' : 'Focus'}</button>
+      <div class="pills">${pills}</div>${showcaseHTML()}<button type="button" class="pill hfocus" id="hfocus">${ic('clock', { size: 18 })}${Focus.running() ? 'Focus en cours' : 'Focus'}</button>
       <a class="lvcard spot" href="#/stats/rewards" aria-label="Niveau ${L.n}, ${esc(L.title)}, ${L.xp} XP"><span class="lvn num">${L.n}</span><span class="lvtx"><b>${esc(L.title)}</b><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span><small class="num">encore ${L.need} XP</small></span></a></div>
     <div class="fill homegrid">
       <section class="grp spot hero"><div class="ghead"><span>Séance du jour</span><span class="num">${done} faite${plural(done, '', 's')} aujourd'hui</span></div>
@@ -405,7 +456,7 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests'));
+  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills'));
   Plan.current().then(pl => Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : '' })).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
@@ -443,7 +494,7 @@ async function startExamSession(list, saved, sim = null) {
     startTs: saved.startTs + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     endAt: saved.endAt + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], strike: ((saved.struck && saved.struck[id]) || []).slice(), conf: null, done: false, score: null })),
-    sim: saved.sim || null, label: saved.sim ? 'Simulation concours' : 'Examen blanc',
+    sim: saved.sim || null, duel: saved.duel || null, label: saved.label || (saved.sim ? 'Simulation concours' : 'Examen blanc'),
   } : {
     mode: 'exam', tab: 'exam', list, i: 0, startTs: Date.now(), endAt: Date.now() + EXAM_MIN * 60000, id: newId(), createdTs: Date.now(), sim, label: sim ? 'Simulation concours' : 'Examen blanc',
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })),
@@ -453,7 +504,7 @@ async function startExamSession(list, saved, sim = null) {
 const saveExam = () => {
   const s = S.session; if (!s || s.mode !== 'exam') return;
   const picked = {}, struck = {}; s.list.forEach((it, k) => { picked[it.id] = s.ans[k].picked; if (s.ans[k].strike && s.ans[k].strike.length) struck[it.id] = s.ans[k].strike; });
-  const rec = { ids: s.list.map(i => i.id), picked, struck, sim: s.sim || null, startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
+  const rec = { ids: s.list.map(i => i.id), picked, struck, sim: s.sim || null, duel: s.duel || null, label: s.label || '', startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
   S.pending = rec; // toujours à jour : « Reprendre » repart des dernières réponses, pas de celles du chargement de la page
   DB.kvSet('examSession', rec).catch(e => console.error(e));
 };
@@ -502,9 +553,12 @@ const resumeExam = () => { if (S.pending) startExamSession(null, S.pending); };
 async function deleteSessions(ids, { withAnswers = false } = {}) {
   try {
     for (const id of ids) { if (id === 'pending-exam') { await DB.kvDel('examSession'); S.pending = null; } else await dropSession(id); }
+    await Sync.tomb({ sessions: ids.filter(id => id !== 'pending-exam') });
     if (S.session && (ids.includes(S.session.id) || (ids.includes('pending-exam') && S.session.mode === 'exam'))) S.session = null;
     if (withAnswers) {
-      const set = new Set(ids), n = await DB.deleteAttemptsWhere(a => a.sid && set.has(a.sid));
+      const set = new Set(ids);
+      await Sync.tomb({ attempts: (await DB.getAll('attempts')).filter(a => a.sid && set.has(a.sid)).map(a => `${a.itemId}|${a.ts}`) });
+      const n = await DB.deleteAttemptsWhere(a => a.sid && set.has(a.sid));
       const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention);
       await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]);
       await load(); updateFoot(); Cloud.afterLocalReset();
@@ -796,7 +850,7 @@ async function advance() {
     if (Q.busy) return; Q.busy = true;
     try { await record(it, a, s.mode, Date.now() - s.startTs); } finally { Q.busy = false; }
     if (S.session !== s) return;
-    persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge();
+    persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge(); Sync.schedule(20000);
     if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); if (Doudou.STAGES.some(st => st.lv === a.lvUp)) setTimeout(() => { Doudou.refresh(); Doudou.react('party'); Doudou.say(Doudou.line('level')); }, 1400); }
     setTimeout(checkBadges, a.lvUp ? 900 : 700);
     return;
@@ -836,6 +890,7 @@ async function finishExam() {
   await DB.kvSet('lastExam', S.lastExam);
   s.mins = S.lastExam.mins; await persistSession(true);
   await DB.kvDel('examSession'); S.pending = null;
+  if (s.duel) Duel.finish(s.duel, score, Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs))).then(ok => toast(ok ? 'Score du duel envoyé' : 'Score du duel gardé : il partira au retour du réseau.'));
   if (s.race) Cloud.raceFinish({ race: s.race, score, answered: s.ans.filter(a => a.picked.length).length, elapsed: Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs)) }); // sans attendre : mis de côté, envoyé dès que possible
   updateFoot(); go('result'); checkQuests(); updateAppBadge();
   if (lv) setTimeout(() => celebrate(`Niveau ${lv} atteint`, levelFor(S.xp).title, 'level'), 900);
@@ -954,6 +1009,7 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Pastille sur l'icône</span><p class="desc">${'setAppBadge' in navigator ? "Le nombre de QCM à revoir s'affiche sur l'icône de l'app installée. Sur iPad, iPadOS demande d'autoriser les notifications pour l'afficher (aucune notification n'est envoyée)." : "Non disponible ici : installe l'app sur l'écran d'accueil (iPadOS 16.4 ou plus récent, ou Safari / Chrome sur Mac)."}</p>
         ${'setAppBadge' in navigator ? seg('pab', [['off', 'Désactivée'], ['on', 'Activée']], P.appBadge, '', "Pastille sur l'icône") : ''}</div>
       ${Shop.codeHTML()}</section>
+    ${syncHTML()}
     <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Police</span><p class="desc">Pour l'énoncé et les propositions (ou toute l'app, voir plus bas). Toutes fonctionnent hors-ligne.</p>
         <div class="fonts" role="radiogroup" aria-label="Police">${FONTS.map(([id, l, d]) => `<button type="button" class="fnt brk" role="radio" aria-checked="${P.font === id}" data-v="${id}" data-font="${id}"><b>${esc(l)}</b><span>${esc(d)}</span></button>`).join('')}</div>
@@ -975,8 +1031,8 @@ function viewSettings() {
     <section class="grp"><div class="setrow"><span class="lb">Sauvegarde de ta progression</span><p class="desc num">${S.attempts} réponse${plural(S.attempts, '', 's')} enregistrée${plural(S.attempts, '', 's')} sur cet appareil${S.lastBackup ? ', dernière sauvegarde le ' + new Date(S.lastBackup).toLocaleDateString('fr-FR') : ''}. La sauvegarde contient tes réponses, ta répétition espacée, tes notes, ton historique de sessions et (si tu veux) la base de QCM. L'iPad et le PC ne partagent rien : exporte d'un côté, puis importe en « Fusionner » de l'autre. Supprimer l'icône ou vider Safari efface tout.</p>
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
-    <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
-    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 5</p></div>`;
+    <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
+    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 6</p></div>`;
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
@@ -989,24 +1045,27 @@ function viewSettings() {
     await setPref('appBadge', x); updateAppBadge(); toast(x === 'on' ? 'Pastille activée' : 'Pastille désactivée');
   });
   bindSeg($('#pfs'), x => setPref('fsize', x)); bindSeg($('#plh'), x => setPref('lh', x)); bindSeg($('#prs'), x => setPref('readScope', x)); bindSeg($('#pdf'), x => setPref('drawFinger', x));
+  bindSync(v);
   Shop.bindSettings(v, () => { if (currentRoute() === 'settings') { const y = window.scrollY; viewSettings(); window.scrollTo(0, y); } });
   const sw = v.querySelector('.swatches');
   sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b || !Shop.isClassic()) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
   sw.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...sw.querySelectorAll('.swa')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nx = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nx.focus(); nx.click(); });
   bindSeg($('#pret'), async x => {
-    S.settings.retention = +x; await DB.kvSet('settings', S.settings);
+    S.settings.retention = +x; S.settings.ts = Date.now(); await DB.kvSet('settings', S.settings);
     const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention);
     await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); S.stats = new Map(states.map(st => [st.id, st])); MASTERY = null;
     toast(`Rétention visée : ${Math.round(+x * 100)} %. Dates de révision recalculées.`);
   });
-  $('#ed').onchange = async e => { if (!e.target.value) return; S.settings.examDate = e.target.value; await DB.kvSet('settings', S.settings); updateFoot(); toast('Date enregistrée'); };
+  $('#ed').onchange = async e => { if (!e.target.value) return; S.settings.examDate = e.target.value; S.settings.ts = Date.now(); await DB.kvSet('settings', S.settings); updateFoot(); toast('Date enregistrée'); };
   bindFile('fbase', previewBase); bindFile('fcor', applyCorrections); bindFile('fbk', previewBackup);
   $('#exp').onclick = () => exportBackup(true); $('#expl').onclick = () => exportBackup(false);
   $('#khelp').onclick = () => ov.openHelp();
   let ask = false;
   $('#rst').onclick = async () => {
     if (!ask) { ask = true; $('#rst').textContent = 'Appuie encore pour confirmer'; return; }
-    for (const st of ['attempts', 'state', 'notes']) await DB.clear(st);
+    if ((await Sync.state()).on) await Sync.tomb({ resetTs: Date.now() }); // la remise à zéro se propage aux autres appareils synchronisés
+    for (const st of ['attempts', 'state', 'notes', 'tf']) await DB.clear(st);
+    for (const k of ['questsDone', 'focusLog', 'questsGen']) await DB.kvDel(k);
     for (const x of S.sessions) await DB.sessDel(x.id); S.sessions = [];
     for (const k of ['lastExam', 'examSession', 'badgesSeen', 'raceWins']) await DB.kvDel(k);
     await load();
@@ -1057,11 +1116,16 @@ const stamp = () => new Date().toISOString().slice(0, 10);
 async function exportBackup(includeBase = true) {
   try {
     const doc = buildBackup({ attempts: await DB.getAll('attempts'), state: await DB.getAll('state'), notes: await DB.getAll('notes'), settings: S.settings, lastExam: S.lastExam,
-      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false, ...Shop.backupData(includeBase !== false) });
+      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false, ...Shop.backupData(includeBase !== false), ...(await extraBackup()) });
     download(`qcm-sauvegarde-${stamp()}${includeBase === false ? '-progression' : ''}.json`, JSON.stringify(doc), 'application/json');
     S.lastBackup = Date.now(); await DB.kvSet('lastBackup', S.lastBackup);
     toast(`Sauvegarde exportée : ${doc.attempts.length} réponse${plural(doc.attempts.length, '', 's')}, ${doc.sessions.length} session${plural(doc.sessions.length, '', 's')}`);
   } catch (e) { console.error(e); toast('Export impossible.'); }
+}
+// Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
+async function extraBackup() {
+  return { tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], doudou: (await DB.kvGet('doudou')) || null,
+    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 } };
 }
 async function exportCSV() {
   download(`qcm-reponses-${stamp()}.csv`, toCSV(await DB.getAll('attempts'), S.byId), 'text/csv;charset=utf-8');
@@ -1084,7 +1148,7 @@ async function previewBackup(file) {
     bindSeg($('#bkm'), x => { mode = x; armed = false; draw(); });
     $('#dobk').onclick = async () => {
       if (mode === 'replace' && !armed) { armed = true; return draw(); }
-      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, retention: S.settings.retention, ...Shop.localData() };
+      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, retention: S.settings.retention, ...Shop.localData(), ...(await extraBackup()) };
       const plan = planImport(doc, local, mode);
       // Tout est écrit en UNE transaction : si ça échoue, la progression actuelle reste intacte.
       try { await DB.transact(plan.ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
@@ -1246,10 +1310,13 @@ window.addEventListener('hashchange', route);
   const intro = startIntro({ data: readyP.then(introData), beforeHandoff: () => readyP.then(() => { updateFoot(); route(); }) });
   initGroup({ S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal: () => examTotal(S.examBlocks), examMin: EXAM_MIN,
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
-    startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
+    startRace, levelFor, myXp: () => S.xp, onShell: () => Duel.render(), myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
-  Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => {} });
+  Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
+  Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}. Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
+  Duel.init({ S, DB, $, esc, ic, toast, fmt, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
+    pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
   Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
   Focus.init({ S, DB, ic, seg, bindSeg, setPref, openPanel: openFocus,
@@ -1263,15 +1330,20 @@ window.addEventListener('hashchange', route);
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal,
-    doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); },
+    doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); await DB.kvSet('showcaseTs', Date.now()); Cloud.scheduleSync(1500); Sync.schedule(5000); },
     predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) { Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); } });
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
   appReady(); Learn.warmIndex(); updateAppBadge();
+  S.syncSt = await Sync.state(); updateFoot();
+  if (S.syncSt.on) Sync.schedule(2500);
+  setInterval(() => { if (S.syncSt && S.syncSt.on && !document.hidden) Sync.schedule(0); }, 5 * 60000);
+  addEventListener('online', () => { Sync.schedule(1000); Duel.flush(); });
+  Duel.flush();
   try { await Focus.load(); } catch (e) { console.error(e); }
   checkQuests();
   if (!intro) { updateFoot(); route(); }
