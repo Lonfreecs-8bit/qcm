@@ -987,3 +987,40 @@ body[data-route="q"] .navshow, body.sim .navshow { display: none; }
 .jrstats div { padding: 10px 12px; border-radius: 14px; background: var(--s2); display: grid; } .jrstats b { font-size: 26px; letter-spacing: -.02em; } .jrstats small { color: var(--mut); font-size: 13px; }
 .jrchart { width: 100%; height: auto; margin-top: 14px; } .jrchart rect { fill: var(--acc); opacity: .85; } .jrchart text { fill: var(--mut); font: 12px var(--font); }
 #g-journey .ghead .seg { max-width: 360px; } #g-journey .ghead .seg button { min-height: 34px; padding: 0 10px; font-size: 15px; }
+
+/* ---------- Menu : groupes, feuille « Plus » ---------- */
+.navgrp { margin: 14px 10px 2px; font: 700 12px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+:root[data-nav="side"] #side .navgrp { display: none; }
+@media (max-height: 760px) { #side { gap: 2px; } .navgrp { margin-top: 8px; } .nv { min-height: 42px; } }
+#side { overflow-y: auto; scrollbar-width: none; } #side::-webkit-scrollbar { display: none; }
+.moresheet { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 8px); z-index: 6; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; padding: 12px; border-radius: 22px;
+  background: color-mix(in srgb, var(--s1) 94%, transparent); border: 1px solid var(--line2); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); animation: moreIn var(--dur-base, .2s) var(--ease-out, ease-out); }
+.moresheet[hidden] { display: none; }
+.moresheet .mi { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: 16px; color: var(--mut); text-decoration: none; font: 600 14px/1.1 var(--font); text-align: center; }
+.moresheet .mi:hover, .moresheet .mi.on { color: var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); }
+@keyframes moreIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+:root[data-nav="side"] .moresheet, :root[data-nav="auto"][data-wide] .moresheet, body[data-route="q"] .moresheet { display: none; }
+:root[data-navhide] .moresheet { display: none; }
+#tabmore { background: none; border: 0; cursor: pointer; }
+
+/* ---------- Réglages en onglets ---------- */
+.setsearch { margin: 2px 0 6px; }
+.setlayout { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 22px; align-items: start; }
+.settabs { position: sticky; top: 18px; display: flex; flex-direction: column; gap: 4px; }
+.stab { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: 14px; border: 1px solid transparent; background: none; color: var(--mut); font: 600 17px/1.1 var(--font); text-align: left; cursor: pointer; }
+.stab:hover { color: var(--tx); background: var(--s2); }
+.stab[aria-selected="true"] { color: var(--tx); background: var(--glass), var(--s1); border-color: var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-line); }
+.stab[aria-selected="true"] .ic { color: var(--acc); }
+.settabs.off .stab[aria-selected="true"] { background: none; border-color: transparent; box-shadow: none; color: var(--mut); } .settabs.off .stab[aria-selected="true"] .ic { color: inherit; }
+.tabpane[hidden], .setrow[hidden], .grp[hidden], .setnone[hidden] { display: none !important; }
+.tabpane > .grp:first-child { margin-top: 0; }
+.setnone { padding: 24px 6px; font-size: 18px; }
+@container view (max-width: 800px) {
+  .setlayout { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .settabs { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding: 2px 0 8px; margin: 0 -4px; }
+  .settabs::-webkit-scrollbar { display: none; }
+  .stab { flex: none; white-space: nowrap; min-height: 44px; padding: 8px 14px; border-radius: 22px; background: var(--s1); border-color: var(--line); }
+  .tabpane > .grp:first-child { margin-top: 8px; }
+}
+.nv { gap: 10px; } .nv .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv kbd { flex: none; margin-left: 0; padding: 2px 6px; font-size: 13px; }

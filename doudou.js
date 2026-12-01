@@ -194,7 +194,7 @@ export function greet(ctx) {
   setTimeout(() => say(pickOne(opts.length ? opts : [line('tap', { name: F.data.name })])), 900);
 }
 
-/* ---------- espace Doudou (Stats → Doudou) ---------- */
+/* ---------- espace Doudou (menu Doudou) ---------- */
 const SPACE = { raf: 0, preview: null };
 export function renderSpace(box) {
   const { S, esc, ic } = C, lv = C.level().n, stage = stageOf(lv), next = STAGES[stage + 1];
