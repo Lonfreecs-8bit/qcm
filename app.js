@@ -19,6 +19,7 @@ import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGr
 import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 import * as Shop from './shop.js';
 import * as BG from './bgfx.js';
+import * as Study from './study.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -35,9 +36,11 @@ const ACCENTS = [ // id, libellé, sombre, clair, texte sur sombre, texte sur cl
   ['vert', 'Vert', '#5FD9A0', '#12724A', '#04141C', '#FFFFFF'], ['ambre', 'Ambre', '#FFC15A', '#8A5600', '#04141C', '#FFFFFF'],
   ['graphite', 'Graphite', '#E7E9ED', '#14171C', '#04141C', '#FFFFFF'],
 ];
+const FONTS = [['inter', 'Inter', "La police de l'app"], ['atkinson', 'Atkinson Hyperlegible', 'Lettres très distinctes'], ['dyslexic', 'OpenDyslexic', 'Pensée pour la dyslexie'], ['lexend', 'Lexend', 'Ronde et aérée'], ['serif', 'Literata', 'Façon livre'], ['system', 'Système', "La police de l'iPad ou du Mac"]];
 const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'],
-  intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'] };
-const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on' };
+  intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'],
+  font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'] };
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
@@ -61,6 +64,7 @@ function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
   if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme;
   d.dataset.accent = p.accent; d.dataset.nav = p.nav;
+  d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
   const light = isLight(), bg = Shop.apply(p, light, M.reduced());
@@ -224,6 +228,7 @@ function route() {
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
+  if (view !== 'q') { Study.padUnmount(); Study.padReset(); if (Study.hlOn()) Study.setHl(false); }
   V[view](arg);
   window.scrollTo(0, 0);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
@@ -319,7 +324,7 @@ async function startExamSession(list, saved) {
     // Une course, elle, suit l'horloge du serveur.
     startTs: saved.startTs + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     endAt: saved.endAt + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
-    ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], conf: null, done: false, score: null })),
+    ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], strike: ((saved.struck && saved.struck[id]) || []).slice(), conf: null, done: false, score: null })),
   } : {
     mode: 'exam', tab: 'exam', list, i: 0, startTs: Date.now(), endAt: Date.now() + EXAM_MIN * 60000, id: newId(), createdTs: Date.now(),
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })),
@@ -328,8 +333,8 @@ async function startExamSession(list, saved) {
 }
 const saveExam = () => {
   const s = S.session; if (!s || s.mode !== 'exam') return;
-  const picked = {}; s.list.forEach((it, k) => picked[it.id] = s.ans[k].picked);
-  const rec = { ids: s.list.map(i => i.id), picked, startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
+  const picked = {}, struck = {}; s.list.forEach((it, k) => { picked[it.id] = s.ans[k].picked; if (s.ans[k].strike && s.ans[k].strike.length) struck[it.id] = s.ans[k].strike; });
+  const rec = { ids: s.list.map(i => i.id), picked, struck, startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
   S.pending = rec; // toujours à jour : « Reprendre » repart des dernières réponses, pas de celles du chargement de la page
   DB.kvSet('examSession', rec).catch(e => console.error(e));
 };
@@ -342,7 +347,7 @@ function persistSession(final = false) {
   if (!touched) { if (S.sessions.some(x => x.id === s.id)) return dropSession(s.id); return Promise.resolve(); }
   const done = s.ans.filter(a => a.done), complete = final || done.length === s.list.length;
   const rec = { kind: 'session', id: s.id, mode: s.mode, tab: s.tab, race: !!s.race, ids: s.list.map(i => i.id), i: s.i, createdTs: s.createdTs || s.startTs, updatedTs: Date.now(),
-    ans: s.ans.map(a => ({ p: a.picked.slice(), c: a.conf || null, d: a.done ? 1 : 0, s: a.score, f: a.fautes })), answered: s.mode === 'exam' ? s.ans.filter(a => a.picked.length).length : done.length,
+    ans: s.ans.map(a => ({ p: a.picked.slice(), c: a.conf || null, d: a.done ? 1 : 0, s: a.score, f: a.fautes, ...(a.strike && a.strike.length ? { x: a.strike.slice() } : {}) })), answered: s.mode === 'exam' ? s.ans.filter(a => a.picked.length).length : done.length,
     status: complete ? 'done' : 'active', score: done.reduce((t, a) => t + (a.score || 0), 0), max: s.list.length };
   if (s.mins != null) rec.mins = s.mins;
   const k = S.sessions.findIndex(x => x.id === s.id); if (k >= 0) S.sessions[k] = rec; else S.sessions.push(rec);
@@ -355,7 +360,7 @@ async function resumeSession(id) {
   const keep = rec.ids.map((qid, k) => [qid, k]).filter(([qid]) => S.byId.has(qid));
   if (!keep.length) { await dropSession(id); toast('Les QCM de cette session ne sont plus dans la base : elle a été supprimée.'); return go('stats/history'); }
   const list = keep.map(([qid]) => S.byId.get(qid));
-  const ans = keep.map(([, k]) => { const a = rec.ans[k] || {}; return { picked: (a.p || []).slice(), conf: a.c || null, done: !!a.d, score: a.s == null ? null : a.s, fautes: a.f }; });
+  const ans = keep.map(([, k]) => { const a = rec.ans[k] || {}; return { picked: (a.p || []).slice(), conf: a.c || null, done: !!a.d, score: a.s == null ? null : a.s, fautes: a.f, strike: (a.x || []).slice() }; });
   let i = keep.findIndex(([, k]) => k === rec.i); if (i < 0) i = 0;
   if (ans[i].done) { const f = ans.findIndex(a => !a.done); if (f >= 0) i = f; }
   S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', list, i, ans, startTs: Date.now() };
@@ -415,16 +420,16 @@ function viewExam() {
 
 /* ---------- QUESTION ---------- */
 const MODE_LABEL = { daily: 'Séance du jour', train: 'Entraînement', errors: "Carnet d'erreurs", review: 'Révision', exam: 'Examen' };
-const optHtml = (l, it, i) => `<div class="opt" role="checkbox" aria-checked="false" tabindex="0" data-l="${l}" style="--i:${i}"><span class="wash" aria-hidden="true"></span><span class="key" aria-hidden="true">${l}</span><div class="otx"><span class="t">${esc(it.p[l])}</span><span class="note"></span></div><span class="st" aria-hidden="true"></span></div>`;
+const optHtml = (l, it, i) => `<div class="opt" role="checkbox" aria-checked="false" tabindex="0" data-l="${l}" style="--i:${i}"><span class="wash" aria-hidden="true"></span><span class="key" aria-hidden="true">${l}</span><div class="otx"><span class="t">${Study.words(it.p[l], l, Study.note(it.id).hl)}</span><span class="note"></span></div><span class="st" aria-hidden="true"></span></div>`;
 
 function qBodyNode(i) {
   const s = S.session, it = s.list[i], a = s.ans[i], exam = s.mode === 'exam', t = it.tut;
   const el = document.createElement('div'); el.className = 'qbody';
   el.innerHTML = `<div class="tags"><span class="tag"><span class="dot" style="background:var(--acc)"></span>${esc(examName(it))}</span><span class="tag">Question ${esc(it.n)}</span>${t && t.name ? `<span class="tag">${esc(t.name)}</span>` : ''}</div>
-    <div class="q" id="qtext">${esc(it.q)}</div><p class="hint">Coche toutes les réponses justes.</p>
+    <div class="q" id="qtext">${Study.words(it.q, 'q', Study.note(it.id).hl)}</div><p class="hint">Coche toutes les réponses justes.</p>
     <div role="group" aria-labelledby="qtext" class="opts">${LETTERS.map((l, k) => optHtml(l, it, k)).join('')}</div>
     ${!exam && !a.done ? `<div class="conf"><span>Ta certitude</span>${seg('conf', [['doubt', 'Doute'], ['mid', 'Moyen'], ['sure', 'Sûr']], a.conf, (a.conf ? '' : 'none'), 'Certitude')}</div>` : ''}`;
-  el.querySelectorAll('.opt').forEach(o => { if (a.picked.includes(o.dataset.l)) { o.classList.add('sel'); o.setAttribute('aria-checked', 'true'); } });
+  el.querySelectorAll('.opt').forEach(o => { if (a.picked.includes(o.dataset.l)) { o.classList.add('sel'); o.setAttribute('aria-checked', 'true'); } if ((a.strike || []).includes(o.dataset.l) && !(a.done && !exam)) o.classList.add('x'); });
   return el;
 }
 
@@ -438,8 +443,10 @@ function viewQuestion() {
     <div class="qgrid" id="qgrid"><div class="qmain" id="qmain"><div class="qhost" id="qhost"></div></div><aside class="panel in" id="panel" hidden aria-label="Correction"></aside></div>
     <div class="dock" id="dock"></div></div>`;
   Q.qhost = $('#qhost'); Q.asked = false; Q.busy = false; Q.revealing = false;
+  const swallowed = Study.bindQuestion(Q.qhost, () => { const ss = S.session; return ss ? { a: ss.ans[ss.i], it: ss.list[ss.i], exam: ss.mode === 'exam', onChange: () => { saveExam(); persistSession(); } } : {}; });
+  Study.bindPad(Q.qhost);
   Q.qhost.onclick = e => {
-    const o = e.target.closest('.opt'); if (o) { toggle(o.dataset.l); o.focus({ preventScroll: true }); return; }
+    const o = e.target.closest('.opt'); if (o) { if (swallowed()) return; toggle(o.dataset.l); o.focus({ preventScroll: true }); return; }
     const c = e.target.closest('#conf button'); if (c) setConf(c.dataset.v);
   };
   Q.qhost.onkeydown = e => { const o = e.target.closest && e.target.closest('.opt'); if (o && (e.key === ' ' || e.key === 'Spacebar')) { e.preventDefault(); toggle(o.dataset.l); } };
@@ -449,7 +456,7 @@ function viewQuestion() {
     if (e.target.closest('#pmore')) { const p = $('#panel'), o = !p.classList.contains('open'); p.classList.toggle('open', o); e.target.closest('#pmore').setAttribute('aria-expanded', String(o)); fitQuestion(); }
   };
   const nav = $('#knav'); if (nav) nav.onclick = e => { const b = e.target.closest('.kn'); if (b) { const k = +b.dataset.k; if (k !== S.session.i) goTo(k, k > S.session.i ? 1 : -1); } };
-  $('#crumb').onclick = e => { if (e.target.closest('#quit')) quit(); };
+  $('#crumb').onclick = e => { if (e.target.closest('#quit')) quit(); else if (e.target.closest('#t-hl')) Study.setHl(!Study.hlOn()); else if (e.target.closest('#t-pad')) Study.togglePad(); };
   showQuestion(0, true);
   if (exam) startTimer();
   if (s.race) mountRaceBar($('#racebar'), s.race);
@@ -457,7 +464,9 @@ function viewQuestion() {
 
 function showQuestion(dir, first) {
   const s = S.session, a = s.ans[s.i];
+  Study.padUnmount();
   if (first) Q.qhost.replaceChildren(qBodyNode(s.i)); else M.swap(Q.qhost, () => qBodyNode(s.i), dir);
+  Study.padMount(Q.qhost, s.list[s.i]);
   endReveal(); updateChrome();
   const exam = s.mode === 'exam';
   if (a.done && !exam) reveal(false); else { hidePanel(); renderDock(); }
@@ -468,8 +477,8 @@ function updateChrome() {
   const s = S.session, exam = s.mode === 'exam', n = s.list.length;
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
-    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span><button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
-    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span><button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
+    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
+    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const cur = $('#knav .cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -490,6 +499,7 @@ function toggle(l) {
   const s = S.session; if (!s) return;
   const a = s.ans[s.i], exam = s.mode === 'exam';
   if (a.done && !exam) return;
+  if ((a.strike || []).includes(l)) { Study.toggleStrike(a, l, Q.qhost); saveExam(); persistSession(); return; } // un toucher sur une proposition barrée la débarre
   const k = a.picked.indexOf(l); if (k >= 0) a.picked.splice(k, 1); else a.picked.push(l);
   a.picked.sort(); saveExam(); persistSession();
   if (s.race) Cloud.raceProgress(s.race, s.ans.filter(x => x.picked.length).length);
@@ -515,7 +525,7 @@ function reveal(anim) {
     const st = k && p ? 'ok' : k ? 'miss' : p ? 'ko' : 'neu';
     const j = it.just && it.just[l] && it.just[l].j;
     const label = { ok: 'Vrai, coché', miss: 'Vrai, oublié', ko: 'Faux, coché à tort', neu: 'Faux' }[st];
-    el.classList.remove('sel', 'ok', 'ko', 'miss', 'neu'); el.classList.add(st); if (doAnim) el.classList.add('rv');
+    el.classList.remove('sel', 'ok', 'ko', 'miss', 'neu', 'x'); el.classList.add(st); if (doAnim) el.classList.add('rv');
     el.setAttribute('aria-disabled', 'true'); el.setAttribute('aria-checked', String(p)); el.removeAttribute('tabindex');
     el.setAttribute('aria-label', `Proposition ${l} : ${label.toLowerCase()}`);
     el.querySelector('.st').innerHTML = st === 'ok' ? ic('check', { size: 26, draw: true }) : st === 'ko' ? ic('x', { size: 26, draw: true }) : '';
@@ -583,11 +593,7 @@ function renderPanel(anim) {
   const sc_el = p.querySelector('#score');
   if (anim && !M.reduced()) { sc_el.textContent = ''; setTimeout(() => { if (sc_el.isConnected) M.roll(sc_el, fmt(sc)); }, 260); }
 }
-async function saveNote(it, page) {
-  const n = { id: it.id, page: page.trim() };
-  if (n.page) { S.notes.set(it.id, n); await DB.put('notes', n); } else { S.notes.delete(it.id); await DB.del('notes', it.id); }
-  toast('Page enregistrée');
-}
+async function saveNote(it, page) { await Study.saveNote(it.id, { page: page.trim() }); toast('Page enregistrée'); }
 async function record(it, a, mode, ms, persist = true) {
   const f = fautes(a.picked, it.key), sc = scoreFromFautes(f), now = Date.now();
   a.fautes = f; a.score = sc; a.done = true; a.xp = 0; a.lvUp = 0;
@@ -732,6 +738,14 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div>
       ${Shop.codeHTML()}</section>
+    <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
+      <div class="setrow"><span class="lb">Police</span><p class="desc">Pour l'énoncé et les propositions (ou toute l'app, voir plus bas). Toutes fonctionnent hors-ligne.</p>
+        <div class="fonts" role="radiogroup" aria-label="Police">${FONTS.map(([id, l, d]) => `<button type="button" class="fnt brk" role="radio" aria-checked="${P.font === id}" data-v="${id}" data-font="${id}"><b>${esc(l)}</b><span>${esc(d)}</span></button>`).join('')}</div>
+        <p class="fprev" id="fprev">Le nerf fibulaire commun contourne le col de la fibula.</p></div>
+      <div class="setrow"><span class="lb">Taille du texte</span>${seg('pfs', [['s', 'Petite'], ['m', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande'], ['xxl', 'Énorme']], P.fsize, '', 'Taille du texte')}</div>
+      <div class="setrow"><span class="lb">Interligne</span>${seg('plh', [['tight', 'Serré'], ['normal', 'Normal'], ['loose', 'Aéré']], P.lh, '', 'Interligne')}</div>
+      <div class="setrow"><span class="lb">Appliquer à</span><p class="desc">La taille et l'interligne s'appliquent toujours aux questions. « Toute l'app » change aussi la police des autres écrans.</p>${seg('prs', [['q', 'Questions'], ['all', "Toute l'app"]], P.readScope, '', 'Appliquer la police à')}</div>
+      <div class="setrow"><span class="lb">Brouillon : dessiner au doigt</span><p class="desc">L'Apple Pencil et la souris dessinent toujours. Désactivé, le doigt continue de cocher et de faire défiler pendant que le brouillon est ouvert.</p>${seg('pdf', [['off', 'Désactivé'], ['on', 'Activé']], P.drawFinger, '', 'Dessiner au doigt')}</div></section>
     <section class="grp" id="iset"><div class="ghead"><span>Ouverture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Intro à l'ouverture</span><p class="desc">Jouée à chaque lancement de l'app. Flip : montage de cartes qui accélère jusqu'au logo. Pulse : cœur de particules, ECG, choc. Concours : chrono 45:00, 36 cartes, A à E. Aléatoire : une autre à chaque fois. Toucher l'écran ou Échap la passe.</p>${seg('pi', INTRO_OPTS, P.intro, '', "Intro à l'ouverture")}</div>
       <div class="setrow idep"><span class="lb">Durée</span><p class="desc">Complète : environ 8 secondes. Courte : environ 3 secondes, juste l'impact du logo.</p>${seg('pil', [['full', 'Complète'], ['short', 'Courte']], P.introLen, '', 'Durée de l’intro')}</div>
@@ -750,6 +764,9 @@ function viewSettings() {
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
   syncIntro(); $('#iprev').onclick = () => previewIntro();
+  const fbox = v.querySelector('.fonts');
+  fbox.addEventListener('click', e => { const b = e.target.closest('.fnt'); if (!b) return; fbox.querySelectorAll('.fnt').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('font', b.dataset.v); });
+  bindSeg($('#pfs'), x => setPref('fsize', x)); bindSeg($('#plh'), x => setPref('lh', x)); bindSeg($('#prs'), x => setPref('readScope', x)); bindSeg($('#pdf'), x => setPref('drawFinger', x));
   Shop.bindSettings(v, () => { if (currentRoute() === 'settings') { const y = window.scrollY; viewSettings(); window.scrollTo(0, y); } });
   const sw = v.querySelector('.swatches');
   sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b || !Shop.isClassic()) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
@@ -885,7 +902,7 @@ function commands() {
 const SHORTCUTS = () => [
   { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Écran précédent ou suivant (tactile)', keys: ['Glisser ← →'] }, { label: 'Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages', keys: [MOD, '1 à 7'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C S G R'] }] },
   { group: 'Accueil', rows: [{ label: 'Lancer la séance', keys: ['↵'] }, { label: 'Lancer la séance (alternative)', keys: ['S'] }, { label: 'Entraînement', keys: ['T'] }, { label: 'Examen blanc', keys: ['E'] }] },
-  { group: 'Question', rows: [{ label: 'Cocher une proposition', keys: ['A', 'B', 'C', 'D', 'E'] }, { label: 'Certitude : doute, moyen, sûr', keys: ['1', '2', '3'] }, { label: 'Valider, puis question suivante', keys: ['↵'] }, { label: 'Question précédente ou suivante (examen)', keys: ['←', '→'] }, { label: 'Ma page TutAnat (après correction)', keys: ['P'] }, { label: 'Quitter', keys: ['Échap'] }] },
+  { group: 'Question', rows: [{ label: 'Cocher une proposition', keys: ['A', 'B', 'C', 'D', 'E'] }, { label: 'Barrer une proposition (ou appui long, clic droit)', keys: ['Maj', 'A à E'] }, { label: 'Surligneur', keys: ['H'] }, { label: 'Brouillon', keys: ['W'] }, { label: 'Certitude : doute, moyen, sûr', keys: ['1', '2', '3'] }, { label: 'Valider, puis question suivante', keys: ['↵'] }, { label: 'Question précédente ou suivante (examen)', keys: ['←', '→'] }, { label: 'Ma page TutAnat (après correction)', keys: ['P'] }, { label: 'Quitter', keys: ['Échap'] }] },
   { group: 'Palette', rows: [{ label: 'Naviguer, exécuter, fermer', keys: ['↑', '↓', '↵', 'Échap'] }] },
 ];
 const ov = initOverlay({ getCommands: commands, getShortcuts: SHORTCUTS });
@@ -918,7 +935,10 @@ const onBtn = t => !!(t && t.closest && t.closest('button, a, summary'));
 function questionKey(e) {
   const s = S.session; if (!s) return;
   const k = e.key, exam = s.mode === 'exam', a = s.ans[s.i];
+  if (k.length === 1 && e.shiftKey && LETTERS.includes(k.toUpperCase())) { e.preventDefault(); if (!(a.done && !exam)) { Study.toggleStrike(a, k.toUpperCase(), Q.qhost); saveExam(); persistSession(); } return; }
   if (k.length === 1 && LETTERS.includes(k.toUpperCase())) { e.preventDefault(); toggle(k.toUpperCase()); return; }
+  if (k === 'h' || k === 'H') { e.preventDefault(); Study.setHl(!Study.hlOn()); return; }
+  if (k === 'w' || k === 'W') { e.preventDefault(); Study.togglePad(); return; }
   if (/^[123]$/.test(k) && !exam && !a.done) { e.preventDefault(); setConf(['doubt', 'mid', 'sure'][+k - 1]); return; }
   if (k === 'Enter') { if (onBtn(e.target)) return; e.preventDefault(); advance(); return; }
   if (k === 'Escape') { e.preventDefault(); quit(); return; }
@@ -992,6 +1012,7 @@ window.addEventListener('hashchange', route);
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
+  Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz });
   Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight,
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,

@@ -681,3 +681,61 @@ input[type=password] { font: 500 19px var(--font); min-height: 50px; padding: 0 
   .btn kbd { display: none; }
   .reco-grid, .reco { min-width: 0; max-width: 100%; }
 }
+
+/* ---------- lecture : polices, taille, interligne ---------- */
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "OpenDyslexic"; src: url(fonts/opendyslexic-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "OpenDyslexic"; src: url(fonts/opendyslexic-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Lexend"; src: url(fonts/lexend-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Lexend"; src: url(fonts/lexend-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Literata"; src: url(fonts/literata-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Literata"; src: url(fonts/literata-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+:root { --font-read: var(--font); --rs: 1; --lhk: 1; }
+:root[data-font="atkinson"], [data-font="atkinson"].fnt { --font-read: "Atkinson Hyperlegible", var(--font); }
+:root[data-font="dyslexic"], [data-font="dyslexic"].fnt { --font-read: "OpenDyslexic", var(--font); }
+:root[data-font="lexend"], [data-font="lexend"].fnt { --font-read: "Lexend", var(--font); }
+:root[data-font="serif"], [data-font="serif"].fnt { --font-read: "Literata", ui-serif, Georgia, serif; }
+:root[data-font="system"], [data-font="system"].fnt { --font-read: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+[data-font="inter"].fnt { --font-read: var(--font); }
+:root[data-fsize="s"] { --rs: .88; } :root[data-fsize="l"] { --rs: 1.12; } :root[data-fsize="xl"] { --rs: 1.25; } :root[data-fsize="xxl"] { --rs: 1.42; }
+:root[data-lh="tight"] { --lhk: .9; } :root[data-lh="loose"] { --lhk: 1.25; }
+.q { font-family: var(--font-read); font-size: calc(var(--fs-q) * var(--rs)); line-height: calc(1.25 * var(--lhk)); }
+.opt .t { font-family: var(--font-read); font-size: calc(var(--fs-opt) * var(--rs)); line-height: calc(1.35 * var(--lhk)); }
+:root[data-readall] body, :root[data-readall] .btn, :root[data-readall] button { font-family: var(--font-read); }
+.fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.fnt { display: grid; gap: 3px; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--tx); cursor: pointer; position: relative; font-family: var(--font-read); }
+.fnt b { font-size: 18px; font-weight: 700; } .fnt span { font-size: 15px; color: var(--mut); }
+.fnt[aria-checked="true"] { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.fprev { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--s2); font-family: var(--font-read); font-size: calc(22px * var(--rs)); line-height: calc(1.35 * var(--lhk)); font-weight: 600; }
+
+/* ---------- barrer, surligner ---------- */
+.opt.x { opacity: .5; }
+.opt.x .t { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--ko); }
+.opt.x .key { text-decoration: line-through; }
+.w.hl { background: color-mix(in srgb, #FFE14D 55%, transparent); color: inherit; border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, #FFE14D 55%, transparent); }
+:root[data-theme="light"] .w.hl { background: #FFE97A; box-shadow: 0 0 0 2px #FFE97A; }
+body.hlmode .q .w, body.hlmode .opt .w { cursor: text; border-radius: 3px; }
+body.hlmode .q .w:hover, body.hlmode .opt .w:hover { background: color-mix(in srgb, #FFE14D 22%, transparent); }
+body.hlmode .opt { cursor: text; }
+.qtools { display: inline-flex; gap: 6px; flex: none; }
+.qt { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--mut); font: 600 16px var(--font); cursor: pointer; position: relative; }
+.qt[aria-pressed="true"] { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 50%, var(--line2)); background: color-mix(in srgb, var(--acc) 12%, transparent); }
+@container view (max-width: 640px) { .qt span { display: none; } }
+
+/* ---------- brouillon ---------- */
+.pad { position: absolute; inset: -8px; z-index: 4; pointer-events: none; }
+.pad canvas { width: 100%; height: 100%; display: block; }
+body.padmode .qhost { touch-action: none; }
+body.padmode .qhost:not(.fingerdraw) { touch-action: pan-y; }
+#padbar { position: fixed; z-index: 30; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); transform: translateX(-50%); }
+.padbar { display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 18px; background: color-mix(in srgb, var(--s1) 96%, transparent); border: 1px solid var(--line2); box-shadow: 0 12px 34px rgba(0,0,0,.3); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.pb-t { width: 42px; height: 42px; border-radius: 12px; border: 1px solid transparent; background: none; color: var(--mut); display: grid; place-items: center; cursor: pointer; }
+.pb-t.on { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, var(--s2)); border-color: color-mix(in srgb, var(--acc) 45%, var(--line2)); }
+.pb-c { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; background: none; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.pb-c i { width: 22px; height: 22px; border-radius: 50%; background: var(--c); display: block; }
+.pb-c.on { border-color: var(--c); }
+.pb-sep { width: 1px; height: 26px; background: var(--line2); margin: 0 2px; }
+.padbar .btn { min-height: 42px; font-size: 16px; padding: 0 12px; }
+.pb-pin.on { color: var(--acc); border-color: var(--acc); }
+@media (max-width: 560px) { #padbar { left: 8px; right: 8px; transform: none; } .padbar { flex-wrap: wrap; justify-content: center; } }

@@ -3,6 +3,7 @@
 import { replayState } from './analytics.js';
 import { validateBase } from './validate.js';
 import { mergePurchases, mergeCustom } from './themes.js';
+import { mergeNote } from './study.js';
 
 export const BACKUP_VERSION = 3; // 3 : achats de la boutique et thèmes perso
 
@@ -69,7 +70,7 @@ export function planImport(doc, local, mode, now = Date.now()) {
   }
 
   // 3. Notes de page.
-  if (merge) { for (const n of doc.notes || []) if (n.page && !(local.notes.get(n.id) || {}).page) { ops.push({ store: 'notes', put: n }); sum.notes++; } }
+  if (merge) { for (const n of doc.notes || []) { if (!n || typeof n.id !== 'string') continue; const cur = local.notes.get(n.id), m = mergeNote(cur, n); if (JSON.stringify(m) !== JSON.stringify(cur)) { ops.push({ store: 'notes', put: m }); sum.notes++; } } }
   else { ops.push({ store: 'notes', clear: true }); (doc.notes || []).forEach(n => { ops.push({ store: 'notes', put: n }); sum.notes++; }); }
 
   // 4. Historique des sessions.
