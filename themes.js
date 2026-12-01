@@ -120,7 +120,10 @@ export const ACCESSORIES = [
 ];
 export const EDITOR = { id: 'editor', name: 'Éditeur de thèmes', price: 800, desc: 'Crée autant de thèmes que tu veux : couleurs, animation, et ta propre image en fond.' };
 export const SHOP = [...THEMES.filter(t => t.price > 0), EDITOR];
-export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || null;
+// Gel de série : se rachète à volonté (identifiant unique à chaque achat, stock limité côté interface).
+export const FREEZE_PRICE = 150;
+export const isFreezeId = id => typeof id === 'string' && /^freeze-[a-z0-9]{4,14}$/.test(id);
+export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || (isFreezeId(id) ? { id, name: 'Gel de série', price: FREEZE_PRICE } : null);
 // Scènes animées utilisables dans un thème perso (une scène se débloque en possédant un thème qui l'utilise).
 export const SCENES = THEMES.filter(t => t.scene).map(t => ({ scene: t.scene, from: t.id, name: t.name }));
 

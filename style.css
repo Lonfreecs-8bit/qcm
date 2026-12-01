@@ -1057,3 +1057,37 @@ body[data-route="q"] .navshow, body.sim .navshow { display: none; }
 .techpre { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); font: 500 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
 .rrow small { line-height: 1.5; } #replist select { width: auto; min-height: 40px; font-size: 15px; }
 .koc { color: var(--ko); }
+
+/* ---------- Coffres, gels de série, boss ---------- */
+.chestcard { display: flex; align-items: center; gap: 14px; padding: 12px 18px; } .chestcard + .chestcard { border-top: 1px solid var(--line); }
+.chestcard .chestsvg { flex: none; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .25)); } .chestcard:not(.done) .chestsvg { animation: chestIdle 2.6s ease-in-out infinite; transform-origin: 50% 90%; }
+.chestcard.gold:not(.done) { background: linear-gradient(90deg, color-mix(in srgb, #F2C94C 14%, transparent), transparent 70%); } .chestcard.silver:not(.done) { background: linear-gradient(90deg, color-mix(in srgb, #C5CDD6 14%, transparent), transparent 70%); }
+@keyframes chestIdle { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-5deg); } 82% { transform: rotate(5deg); } 88% { transform: rotate(-3deg); } 94% { transform: rotate(2deg); } }
+.chestnote { margin: 12px 4px 0; font-size: 16px; }
+.chestov { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 16px; background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.cov-card { width: min(420px, 100%); padding: 26px 22px 22px; border-radius: 28px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 30px 80px rgba(0, 0, 0, .45); text-align: center; animation: covIn .32s var(--ease-out, ease-out); }
+.cov-card.gold { box-shadow: 0 0 0 2px color-mix(in srgb, #F2C94C 55%, transparent), 0 30px 80px rgba(0, 0, 0, .45), 0 0 60px color-mix(in srgb, #F2C94C 30%, transparent); }
+.cov-card h2 { margin: 6px 0 14px; font-size: 26px; } .cov-chest { display: grid; place-items: center; min-height: 150px; }
+.cov-chest.shake .chestsvg { animation: chestShake .5s ease-in-out infinite; transform-origin: 50% 90%; }
+.chestsvg { overflow: visible; } .chestsvg .clid { transform-origin: 18px 60px; transition: transform .45s cubic-bezier(.3, 1.5, .5, 1); } .chestsvg.open .clid { transform: translate(-6px, -22px) rotate(-16deg); }
+.chestsvg.open .cbody { filter: drop-shadow(0 -10px 18px rgba(255, 220, 120, .75)); }
+@keyframes chestShake { 0%, 100% { transform: rotate(0) scale(1); } 25% { transform: rotate(-7deg) scale(1.04); } 75% { transform: rotate(7deg) scale(1.04); } }
+@keyframes covIn { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+.cov-loot { display: grid; gap: 10px; min-height: 40px; margin-bottom: 16px; } .cov-row { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 21px; animation: covRow .35s var(--ease-out, ease-out); }
+.cov-ic { color: var(--acc); display: grid; place-items: center; } .cov-row b { font-variant-numeric: tabular-nums; }
+@keyframes covRow { from { opacity: 0; transform: translateY(10px) scale(.9); } to { opacity: 1; transform: none; } }
+.freezerow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; } .fzic { color: #7EC8FF; display: grid; place-items: center; }
+.fzchip { display: inline-flex; align-items: center; gap: 3px; color: #7EC8FF; } .riskfoot { display: block; margin-top: 8px; padding: 8px 10px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--wa); background: color-mix(in srgb, var(--wa) 12%, transparent); text-decoration: none; }
+.bosses { display: grid; gap: 12px; margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.bosscard { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--r-grp); background: var(--s1); border: 1px solid var(--line); } .bosscard.won { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.bossic { width: 56px; height: 56px; flex: none; border-radius: 16px; display: grid; place-items: center; color: var(--ko); background: color-mix(in srgb, var(--ko) 12%, var(--s2)); } .bosscard.won .bossic { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--s2)); }
+.bossres.win { border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); } .bossres.lose { border-color: color-mix(in srgb, var(--ko) 40%, var(--line)); }
+.bosshud { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 8px; }
+.bosshp { position: relative; display: inline-grid; align-items: center; width: 150px; height: 22px; border-radius: 999px; background: var(--s2); border: 1px solid var(--line2); overflow: hidden; }
+.bosshp i { position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 100%); background: linear-gradient(90deg, #E5484D, #FF8A5B); transition: width .5s var(--ease-out, ease-out); } .bosshp b { position: relative; justify-self: center; font-size: 13px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.bosshearts { display: inline-flex; gap: 3px; color: var(--line2); } .bosshearts .on { color: #FF5C86; } .bossph { color: var(--mut); font-weight: 600; }
+.bossfx { display: flex; align-items: center; gap: 8px; font-weight: 600; } .bossfx.hit { color: var(--ok); } .bossfx.graze { color: var(--wa); } .bossfx.miss { color: var(--ko); }
+@media (max-width: 719px) { .bosshp { width: 100px; } .bossph { display: none; } }
+@media (prefers-reduced-motion: reduce) { .chestcard:not(.done) .chestsvg, .cov-chest.shake .chestsvg { animation: none; } }
+.bosshearts .on svg { fill: currentColor; }
+@media (min-width: 720px) { .nv { gap: 8px; padding: 7px 8px; } .nv .lbl { font-size: 17px; } }

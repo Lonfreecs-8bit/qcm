@@ -32,6 +32,8 @@ import * as Sync from './sync.js';
 import * as Duel from './duel.js';
 import * as Profile from './profile.js';
 import * as Reports from './reports.js';
+import * as Loot from './loot.js';
+import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
 const DEFAULT_EXAM = '2027-01-15';
@@ -67,7 +69,7 @@ const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS)
 const S = {
   items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [], examBlocks: EXAM_BLOCKS,
   settings: { examDate: DEFAULT_EXAM }, session: null, pending: null, mode: 'indexeddb', lastExam: null, lastBackup: null, attempts: 0,
-  prefs: { ...DEF_PREFS }, sessions: [], days: new Set(), todayDaily: 0, sureOnly: false,
+  prefs: { ...DEF_PREFS }, sessions: [], chests: [], days: new Set(), todayDaily: 0, sureOnly: false,
   filters: { blks: [], chs: [], src: 'all', n: 20, pick: 'all', tab: 'blk', q: '', last: null },
   // récompenses (recalculées depuis les réponses à chaque chargement)
   xp: 0, perfect: 0, best: 0, week: { start: 0, n: 0 }, raceWins: [], badgesSeen: null,
@@ -281,6 +283,7 @@ async function load() {
   S.lastBackup = (await DB.kvGet('lastBackup')) || null;
   const att = await DB.getAll('attempts');
   S.attempts = att.length; S.days = activeDays(att); S.todayDaily = doneToday(att);
+  S.chests = (await DB.kvGet('chests')) || []; if (!Loot.validChests(S.chests)) S.chests = []; for (const c of S.chests) if (c.k === 'u' && c.d) S.days.add(c.d); // jours protégés par un gel
   const tfs = await DB.getAll('tf'); S.tfOk = tfs.filter(t => t.ok).length; S.tfN = tfs.length; Learn.resetCache();
   S.xp = totalXp(att) + 2 * S.tfOk; S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
   const wk = mondayOf(Date.now()); S.week = { start: wk, n: att.filter(a => a.ts >= wk).length };
@@ -306,6 +309,7 @@ async function load() {
   // Boutique : achats, thèmes perso, code. Un thème qui n'est plus possédé revient à Classique.
   try { await Shop.load(); } catch (e) { console.error(e); }
   Shop.validate(); applyPrefs();
+  try { await applyFreezes(); } catch (e) { console.error(e); }
 }
 
 /* ---------- navigation ---------- */
@@ -347,7 +351,8 @@ function updateFoot() {
   const f = $('#sidefoot'); if (!f) return;
   const d = examDays(), st = streak(S.days);
   const ss = S.syncSt && S.syncSt.on ? `<a class="syncfoot ${S.syncSt.error ? 'ko' : ''}" href="#/settings/donnees" title="${esc(S.syncSt.error ? Sync.errorText(S.syncSt.error) : 'Synchro iPad ↔ Mac')}">${ic('sync', { size: 14 })}${S.syncSt.error ? 'Synchro en échec' : 'Synchronisé ' + ago(S.syncSt.last)}</a>` : '';
-  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span></span></div>${levelChip()}${ss}`;
+  const fz = S.items.length ? freezeStock() : 0, risk = S.items.length ? Loot.streakRisk(S.days, dayKey(Date.now())) : null;
+  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span>${fz ? `<span class="num fzchip" title="${fz} gel${plural(fz, '', 's')} de série" aria-label="${fz} gel${plural(fz, '', 's')} de série">${ic('snow', { size: 14 })}${fz}</span>` : ''}</span></div>${risk ? `<a class="riskfoot" href="#/train">Série de ${risk.n} j en danger : 1 QCM suffit</a>` : ''}${levelChip()}${ss}`;
 }
 let swipeDir = 0; // sens du dernier changement d'écran par glissement (1 : vers l'écran suivant), pour l'animation
 const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
@@ -356,7 +361,7 @@ function route() {
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
@@ -470,8 +475,11 @@ function viewHome() {
   const days = lastDays(S.days, 7), st = streak(S.days), L = level();
   const dateLong = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const info = `${n} QCM notés, ${imgCount()} sur schéma exclus (images absentes de la base), ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé.`;
+  const streakRiskNow = Loot.streakRisk(S.days, dayKey(Date.now()));
   const pills = [backupDue ? `<a class="pill wa" href="#/settings/donnees">${ic('download', { size: 18 })}Pense à sauvegarder</a>` : '',
-    sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : ''].join('');
+    sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : '',
+    streakRiskNow ? `<a class="pill wa" href="#/train">${flame(18)}Série de ${streakRiskNow.n} jours en danger : 1 QCM suffit${freezeStock() ? ` (${freezeStock()} gel${plural(freezeStock(), '', 's')} en réserve)` : ''}</a>` : '',
+    Loot.unopened(S.chests).length ? `<a class="pill" href="#/rewards">${ic('gift', { size: 18 })}${Loot.unopened(S.chests).length} coffre${plural(Loot.unopened(S.chests).length, '', 's')} à ouvrir</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
     <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
       <div class="pills">${pills}</div>${showcaseHTML()}<button type="button" class="pill hfocus" id="hfocus">${ic('clock', { size: 18 })}${Focus.running() ? 'Focus en cours' : 'Focus'}</button>
@@ -524,7 +532,7 @@ async function viewLauncher() {
   const T = [
     ['daily', 'Séance du jour', 'exam', dailyN ? `${dailyN} QCM` : 'Fini !', 205, 'pulse'], ['train', 'Entraîner', 'train', '', 260, 'wobble'], ['tf', 'Vrai / Faux', 'cards', '20 cartes', 320, 'flip'],
     ['exam', 'Examen blanc', 'target', S.lastExam ? `${fmt(S.lastExam.score)} / ${S.lastExam.max}` : '45 min', 0, 'spin'], ['errors', 'Carnet', 'errors', errs ? `${errs} erreur${plural(errs, '', 's')}` : '', 15, 'bounce'],
-    ['plan', 'Planning', 'calendar', '', 180, 'float'], ['quests', 'Quêtes', 'gift', '', 40, 'bounce'], ['doudou', Doudou.data().name || 'Doudou', 'heart', '', 340, 'beat'],
+    ['plan', 'Planning', 'calendar', '', 180, 'float'], ['quests', 'Quêtes', 'gift', '', 40, 'bounce'], ['boss', 'Boss', 'boss', '', 355, 'bounce'], ['doudou', Doudou.data().name || 'Doudou', 'heart', '', 340, 'beat'],
     ['group', 'Groupe', 'group', '', 150, 'float'], ['shop', 'Boutique', 'coin', `${Shop.wallet().balance} pièces`, 45, 'spin'], ['stats', 'Stats', 'stats', `Niv. ${L.n}`, 220, 'bars'],
     ['focus', 'Focus', 'clock', Focus.running() ? 'en cours' : '', 280, 'tick'], ['search', 'Recherche', 'search', '', 195, 'wobble'], ['settings', 'Réglages', 'settings', '', 230, 'spin'],
   ];
@@ -575,7 +583,7 @@ const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).s
 
 // Sauvegarde automatique de la session en cours (hors examen, qui a sa propre sauvegarde) : fermer la fenêtre = mise en pause.
 function persistSession(final = false) {
-  const s = S.session; if (!s || !s.id || s.mode === 'review' || (s.mode === 'exam' && !final)) return Promise.resolve();
+  const s = S.session; if (!s || !s.id || s.mode === 'review' || (s.mode === 'exam' && !final) || (s.boss && !final)) return Promise.resolve(); // un combat de boss ne se reprend pas
   const touched = s.ans.some(a => a.done || a.picked.length);
   if (!touched) { if (S.sessions.some(x => x.id === s.id)) return dropSession(s.id); return Promise.resolve(); }
   const done = s.ans.filter(a => a.done), complete = final || done.length === s.list.length;
@@ -668,7 +676,7 @@ function viewExam() {
 }
 
 /* ---------- QUESTION ---------- */
-const MODE_LABEL = { daily: 'Séance du jour', train: 'Entraînement', errors: "Carnet d'erreurs", review: 'Révision', exam: 'Examen' };
+const MODE_LABEL = { boss: 'Boss', daily: 'Séance du jour', train: 'Entraînement', errors: "Carnet d'erreurs", review: 'Révision', exam: 'Examen' };
 const optHtml = (l, it, i) => `<div class="opt" role="checkbox" aria-checked="false" tabindex="0" data-l="${l}" style="--i:${i}"><span class="wash" aria-hidden="true"></span><span class="key" aria-hidden="true">${l}</span><div class="otx"><span class="t">${Study.words(it.p[l], l, Study.note(it.id).hl)}</span><span class="note"></span></div><span class="st" aria-hidden="true"></span></div>`;
 
 function qBodyNode(i) {
@@ -732,7 +740,7 @@ function updateChrome() {
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
     ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${s.sim ? '' : Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
-    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
+    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const cur = $('#knav .cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -854,7 +862,7 @@ function renderPanel(anim) {
   const al = m => `<div class="pr al"><label>Attention</label><span class="grow">${m}</span></div>`;
   const p = $('#panel');
   const L = level(), alerts = flags.length || it.ksrc === 'claude';
-  p.innerHTML = `<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
+  p.innerHTML = `${a.bossFx && s.boss ? bossFxHTML(a.bossFx, s.boss) : ''}<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
       <span class="grow"></span>${Reports.flagHTML(it)}${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
     ${s.mode !== 'exam' && sc < 1 ? Learn.twinsBar(it, s) : ''}
     <div class="pdet" id="pdet">
@@ -913,12 +921,14 @@ async function advance() {
     if (Q.busy) return; Q.busy = true;
     try { await record(it, a, s.mode, Date.now() - s.startTs); } finally { Q.busy = false; }
     if (S.session !== s) return;
+    if (s.boss) { const fx = Loot.bossApply(s.boss, a.score, it.id); a.bossFx = fx; if (fx.requeue) { s.list.push(it); s.ans.push({ picked: [], conf: null, done: false, score: null }); } updateChrome(); }
     persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge(); Sync.schedule(20000);
     if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); if (Doudou.STAGES.some(st => st.lv === a.lvUp)) setTimeout(() => { Doudou.refresh(); Doudou.react('party'); Doudou.say(Doudou.line('level')); }, 1400); }
     setTimeout(checkBadges, a.lvUp ? 900 : 700);
     return;
   }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
+  if (s.boss && (s.boss.over || s.i === s.list.length - 1)) { await settleBoss(s); await persistSession(true); return go('result'); }
   if (s.i === s.list.length - 1) { await persistSession(true); return go('result'); }
   s.startTs = Date.now(); goTo(s.i + 1, 1);
 }
@@ -926,6 +936,7 @@ function quit() {
   const s = S.session; if (!s) return go('home');
   if (s.mode === 'exam') { if (!Q.asked) { Q.asked = true; const q = $('#quit'); if (q) q.textContent = 'Confirmer ?'; return; } return finishExam(); }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
+  if (s.boss) { if (!s.quitAsked) { s.quitAsked = true; toast('Appuie encore pour abandonner le combat.'); setTimeout(() => { if (S.session === s) s.quitAsked = false; }, 3000); return; } S.session = null; return go('boss'); }
   persistSession();
   if (s.ans.some(a => a.done || a.picked.length) && !s.ans.every(a => a.done)) toast('Session en pause : reprends-la depuis l\'accueil.');
   S.session = null; go(s.tab);
@@ -960,6 +971,116 @@ async function finishExam() {
   setTimeout(checkBadges, 1200);
 }
 
+/* ---------- COFFRES, GELS DE SÉRIE, BOSS ---------- */
+const bestNow = () => Math.max(S.best || 0, streak(S.days));
+const freezeStock = () => Loot.freezeInventory({ chests: S.chests, best: bestNow(), bought: Shop.freezesBought() });
+async function saveChests(recs) { S.chests = Loot.mergeChests(S.chests, recs); await DB.kvSet('chests', S.chests); Sync.schedule(8000); }
+// Un gel se consomme tout seul quand 1 ou 2 jours ont été manqués après une série d'au moins 3 jours ; sinon la série se casse comme avant.
+async function applyFreezes() {
+  if (!S.items.length) return;
+  const plan = Loot.planFreeze({ days: S.days, inventory: freezeStock(), today: dayKey(Date.now()) }); if (!plan) return;
+  await saveChests(plan.use.map(d => ({ id: 'u:' + d, k: 'u', ts: Date.now(), d }))); plan.use.forEach(d => S.days.add(d)); updateFoot();
+  toast(`Gel de série utilisé : ta série de ${plan.saved} jours continue.`);
+  setTimeout(() => { Doudou.react('party'); Doudou.say(`Ouf ! ${plan.saved} jours de suite, on ne lâche pas.`); }, 1200);
+}
+const accName = id => (Themes.byId(id) || {}).name || 'Accessoire';
+const lootLine = g => (g ? [g.coins ? `${g.coins} pièces` : '', g.freeze ? '1 gel de série' : '', g.item ? 'accessoire : ' + accName(g.item) : ''].filter(Boolean).join(' · ') : '');
+function chestCardHTML(c) {
+  const open = !!c.open;
+  return `<div class="chestcard ${c.tier} ${open ? 'done' : ''}">${Loot.chestSVG(c.tier, 84, open)}<div class="grow"><b>${Loot.TIER_NAME[c.tier]}</b>
+    <p class="mut" style="margin:2px 0 0">${open ? esc(lootLine(c.got)) : c.src === 'boss' ? 'Récompense du boss : touche pour l\'ouvrir.' : 'Gagné en révisant : touche pour l\'ouvrir.'}</p></div>
+    ${open ? '' : `<button type="button" class="btn pri big brk" data-open="${esc(c.id)}">Ouvrir</button>`}</div>`;
+}
+async function openChest(id) {
+  const c = S.chests.find(x => x.id === id); if (!c || c.open) return null;
+  const owned = new Set(Themes.ACCESSORIES.filter(x => Shop.ownsItem(x.id)).map(x => x.id)), got = Loot.openLoot(c, owned);
+  if (got.item && !(await Shop.grantItem(got.item))) { got.coins += 50; got.item = null; } // objet impossible à donner : des pièces à la place
+  await saveChests([{ ...c, open: Date.now(), got }]); updateFoot(); checkBadges();
+  showChestOpening(c, got); return got;
+}
+function showChestOpening(c, got) {
+  const old = document.getElementById('chestov'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'chestov'; el.className = 'chestov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Ouverture du coffre');
+  const rows = [got.coins ? ['coin', `<b class="num" id="cl-c">0</b> pièces`] : null, got.freeze ? ['snow', '<b>1 gel de série</b> pour protéger ta série'] : null, got.item ? ['heart', `Accessoire : <b>${esc(accName(got.item))}</b>`] : null].filter(Boolean);
+  el.innerHTML = `<div class="cov-card ${c.tier}"><div class="cov-chest shake" id="cov-chest">${Loot.chestSVG(c.tier, 150, false)}</div><h2>${Loot.TIER_NAME[c.tier]}</h2><div class="cov-loot" id="cov-loot" aria-live="polite"></div><button type="button" class="btn pri big" id="cov-ok" hidden>Super !</button></div>`;
+  document.body.appendChild(el);
+  const reduced = M.reduced(), step = (fn, ms) => setTimeout(fn, reduced ? 0 : ms), close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); mountChest(); if (currentRoute() === 'rewards') viewSection('rewards'); };
+  const onKey = e => { if (e.key === 'Escape' || e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); close(); } }; document.addEventListener('keydown', onKey, true);
+  step(() => { const cc = $('#cov-chest'); if (!cc) return; cc.classList.remove('shake'); cc.innerHTML = Loot.chestSVG(c.tier, 150, true); FX.burstFrom(cc, { n: c.tier === 'gold' ? 60 : 36, colors: c.tier === 'gold' ? ['#F2C94C', '#FFE9A0', '#fff'] : null }); FX.chime(c.tier === 'bronze' ? 'good' : 'perfect'); FX.buzz(20); Doudou.react('party'); }, 700);
+  rows.forEach(([icon, html], i) => step(() => { const l = $('#cov-loot'); if (!l) return; l.insertAdjacentHTML('beforeend', `<div class="cov-row"><span class="cov-ic">${ic(icon, { size: 26 })}</span><span>${html}</span></div>`); if (i === 0 && got.coins) M.countTo($('#cl-c'), got.coins, { ms: reduced ? 0 : 800 }); }, 1100 + i * 480));
+  step(() => { const b = $('#cov-ok'); if (b) { b.hidden = false; b.focus(); b.onclick = close; } }, 1100 + rows.length * 480 + 200);
+  if (!rows.length) step(() => { const l = $('#cov-loot'); if (l) l.innerHTML = '<p class="mut">Le coffre était vide… ça n\'arrive presque jamais !</p>'; }, 1100);
+}
+// Carte du coffre dans le bilan : le coffre de cette séance (créé une seule fois, même si le bilan est redessiné), ou la raison de son absence.
+async function createChest(s) {
+  const done = s.ans.filter(a => a.done), n = done.length, win = s.boss && s.boss.over === 'win', quality = n ? done.reduce((t, a) => t + a.score, 0) / n : 0;
+  const c = Loot.planChest({ sid: s.id, quality, n: win ? Math.max(n, Loot.CHEST_MIN) : n, history: S.chests, now: Date.now(), src: win ? 'boss' : 'session', minTier: win ? (s.boss.first ? 'gold' : 'silver') : 'bronze', bypassCap: !!win });
+  if (c) await saveChests([c]); else if (n >= Loot.CHEST_MIN) s.chestCapped = true;
+}
+async function mountChest() {
+  const s = S.session; if (!s || document.body.dataset.route !== 'result') return;
+  if (!s.chestP && !s.fromHistory && s.mode !== 'review' && !S.chests.some(x => x.id === 'c:' + s.id)) s.chestP = createChest(s);
+  if (s.chestP) await s.chestP;
+  const host = $('#chesthost'); if (!host || S.session !== s || document.body.dataset.route !== 'result') return; // le bilan a pu être redessiné pendant l'attente
+  const c = S.chests.find(x => x.id === 'c:' + s.id);
+  if (!c) { host.innerHTML = s.chestCapped ? `<p class="mut chestnote">Tu as déjà reçu ${Loot.DAILY_CAP} coffres aujourd'hui : reviens demain.</p>` : ''; return; }
+  host.innerHTML = `<section class="grp">${chestCardHTML(c)}</section>`;
+  const b = host.querySelector('[data-open]'); if (b) b.onclick = () => { b.disabled = true; openChest(c.id); };
+}
+// Section « Coffres et gels » + accès aux boss, ajoutée à l'écran Récompenses.
+function renderLootSection(box) {
+  const open = Loot.unopened(S.chests), stock = freezeStock(), bal = Shop.wallet().balance, ch = Loot.chests(S.chests), risk = Loot.streakRisk(S.days, dayKey(Date.now()));
+  const sec = document.createElement('div'); sec.id = 'lootsec';
+  sec.innerHTML = `<div class="sech"><h2>Coffres et gels</h2><span class="mut num">${ch.filter(x => x.open).length} ouvert${plural(ch.filter(x => x.open).length, '', 's')}</span></div>
+    <section class="grp"><div class="pad2">${open.length ? open.map(chestCardHTML).join('') : `<p class="mut" style="margin:0">Aucun coffre à ouvrir. Il en tombe un après une séance d'au moins ${Loot.CHEST_MIN} QCM (${Loot.DAILY_CAP} par jour au plus), et un or à ta première victoire contre chaque boss.</p>`}</div></section>
+    <section class="grp"><div class="pad2 freezerow"><span class="fzic">${ic('snow', { size: 30 })}</span><div class="grow"><b class="num">${stock} gel${plural(stock, '', 's')} de série</b>
+      <p class="mut" style="margin:2px 0 0">${risk ? `<b style="color:var(--wa)">Ta série de ${risk.n} jours se joue ce soir : 1 QCM suffit.</b> ` : ''}Un gel se consomme tout seul si tu manques 1 ou 2 jours : ta série continue. Offerts à 7, 14, 30, 60 et 100 jours de série, ou dans les coffres.</p></div>
+      <button type="button" class="btn brk" id="buyfz" ${stock >= Loot.FREEZE_MAX_STOCK || bal < Loot.FREEZE_PRICE ? 'disabled' : ''}>${stock >= Loot.FREEZE_MAX_STOCK ? 'Réserve pleine' : `Acheter · ${Loot.FREEZE_PRICE} ${ic('coin', { size: 16 })}`}</button></div></section>
+    <div class="sech"><h2>Boss de chapitre</h2><span class="mut num">${Loot.bossRecords(S.chests).length} vaincu${plural(Loot.bossRecords(S.chests).length, '', 's')}</span></div>
+    <section class="grp"><div class="pad2"><p class="mut" style="margin-top:0">Dix QCM du plus simple au plus redoutable, trois cœurs, sept points de vie à retirer au boss.</p><button type="button" class="btn pri big brk" id="goboss">${ic('boss', { size: 20 })}Affronter un boss</button></div></section>`;
+  const first = box.firstElementChild; if (first) first.after(sec); else box.appendChild(sec);
+  sec.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { b.disabled = true; openChest(b.dataset.open); });
+  const bf = sec.querySelector('#buyfz'); if (bf) bf.onclick = async () => { if (freezeStock() >= Loot.FREEZE_MAX_STOCK) return toast('Réserve pleine : 3 gels au plus.'); if (await Shop.buyFreeze()) { toast('Gel de série acheté'); updateFoot(); viewSection('rewards'); } };
+  sec.querySelector('#goboss').onclick = () => go('boss');
+}
+function startBoss(ch) {
+  const list = Loot.pickBoss(S.items.filter(it => scorable(it) && it.tut && it.tut.ch === ch), S.stats);
+  if (!list.length) return toast('Ce chapitre a moins de 10 QCM notés.');
+  S.session = { id: newId(), createdTs: Date.now(), mode: 'boss', tab: 'train', label: `Boss : chapitre ${ch}`, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now(), boss: Loot.bossInit(ch) };
+  go('q');
+}
+async function settleBoss(s) {
+  const b = s.boss; if (b.settled) return; b.settled = true; Loot.bossExhausted(b);
+  if (b.over === 'win') {
+    b.first = Loot.bossWins(S.chests, b.ch) === 0;
+    await saveChests([Loot.recordBossWin(S.chests, b.ch, b.hearts).find(x => x.id === 'b:' + b.ch)]);
+    FX.chime('perfect'); setTimeout(() => { Doudou.react('party'); Doudou.say('Boss vaincu ! Quel combat !'); }, 600);
+  }
+}
+const bossFxHTML = (fx, b) => {
+  const t = { hit: ['bolt', 'Touché ! −1 point de vie au boss'], graze: ['bolt', 'Effleuré : −½ point de vie'], miss: ['heart', `Le boss riposte : −1 cœur${fx.requeue ? ', et cette question reviendra' : ''}`] }[fx.kind];
+  const end = b.over === 'win' ? '<b> · Boss vaincu !</b>' : b.over === 'lose' ? '<b> · Défaite…</b>' : '';
+  return t ? `<div class="pr bossfx ${fx.kind}">${ic(t[0], { size: 18 })}<span class="grow">${t[1]}${end}</span></div>` : '';
+};
+function bossBanner(s) {
+  const b = s.boss, win = b.over === 'win', n = s.ans.filter(a => a.done).length;
+  return `<section class="grp bossres ${win ? 'win' : 'lose'}"><div class="pad2 row" style="gap:14px"><span class="bossic">${ic('boss', { size: 44 })}</span><div class="grow"><b style="font-size:22px">${win ? (b.first ? 'Boss vaincu pour la première fois !' : 'Boss vaincu !') : 'Le boss tient bon…'}</b>
+    <p class="mut" style="margin:4px 0 0">Chapitre ${b.ch} · ${b.hpMax - b.hp >= 1 ? Math.round((b.hpMax - b.hp) * 2) / 2 : b.hpMax - b.hp} / ${b.hpMax} PV retirés · ${b.hearts} cœur${plural(b.hearts, '', 's')} restant${plural(b.hearts, '', 's')} · ${n} réponse${plural(n, '', 's')}${win ? '' : ' · retente quand tu veux'}</p></div></div></section>`;
+}
+function viewBoss() {
+  const v = $('#view'); if (!S.items.length) return go('home');
+  const cnt = new Map(); for (const it of S.items) if (scorable(it) && it.tut && it.tut.ch) cnt.set(it.tut.ch, (cnt.get(it.tut.ch) || 0) + 1);
+  const m = mastery().ch, rows = S.chapters.filter(c => (cnt.get(c.n) || 0) >= Loot.BOSS.n).map(c => ({ c, tot: cnt.get(c.n), mm: m[c.n] || {}, wins: Loot.bossWins(S.chests, c.n), rec: S.chests.find(x => x.id === 'b:' + c.n) }));
+  v.innerHTML = `<div class="page wide"><h1>Boss de chapitre</h1>
+    <p class="sub">10 QCM, du plus simple au plus redoutable. Le boss a 7 points de vie : un QCM parfait en retire 1, un QCM presque juste ½. Un QCM raté te coûte un cœur (tu en as 3) et revient une fois. Vaincs-le pour gagner un coffre : un coffre or la première fois.</p>
+    ${rows.length ? `<div class="bosses">${rows.map(({ c, tot, mm, wins, rec }) => { const seen = mm.total ? Math.round(100 * mm.seen / mm.total) : 0, ready = !!mm.tier || seen >= 50;
+      return `<article class="bosscard ${wins ? 'won' : ''}"><span class="bossic">${ic('boss', { size: 38 })}</span><div class="grow"><b>Ch. ${c.n} · ${esc(c.name || '')}</b>
+        <p class="mut" style="margin:2px 0 0">${wins ? `Vaincu ${wins} fois · meilleur : ${rec && rec.h ? rec.h : '?'} cœur${plural(rec && rec.h, '', 's')} restant${plural(rec && rec.h, '', 's')}` : ready ? 'Prêt à être affronté' : `Entraîne-toi d'abord (${seen} % vus)`}${mm.tier ? ' · ' + medal(mm.tier, 16) : ''}</p></div>
+        <button type="button" class="btn ${wins || !ready ? '' : 'pri'} brk" data-boss="${c.n}">${wins ? 'Revanche' : 'Affronter'}</button></article>`; }).join('')}</div>`
+      : `<section class="grp"><div class="pad2"><p class="mut">Aucun chapitre n'a encore ${Loot.BOSS.n} QCM notés : il faut une base de QCM classée par chapitre du TutAnat.</p></div></section>`}</div>`;
+  v.querySelectorAll('[data-boss]').forEach(b => b.onclick = () => startBoss(+b.dataset.boss));
+}
+
 /* ---------- BILAN ---------- */
 function viewResult() {
   const s = S.session, v = $('#view');
@@ -977,6 +1098,7 @@ function viewResult() {
       <section class="grp"><div class="pad2 res-top"><div class="bigscore"><span id="tot">${fmt(sum)}</span><small> / ${done.length}</small></div>
         <div class="res-meta"><p class="num"><b>${perfect}</b> parfait${plural(perfect, '', 's')} · <b>${wrong.length}</b> à revoir${mins != null ? ` · ${mins} min` : ''}</p>
         ${s.fromHistory ? '' : `<p class="xpline"><span class="xpg num" id="xpg">+${xp} XP</span>${levelChip(true)}</p>`}</div></div></section>
+      ${s.boss ? bossBanner(s) : ''}<div id="chesthost"></div>
       ${s.race ? '<section class="grp" id="racerank"><div class="ghead"><span>Course</span></div></section>' : ''}
       ${s.sim ? simBlock(s) : ''}
       <section class="grp"><div class="ghead"><span>Par bloc</span></div><div class="gauges">${Object.entries(byB).map(([b, o]) => { const p = o.sum / o.n, c = colorFor(p);
@@ -984,12 +1106,13 @@ function viewResult() {
     </div><div class="hcol"><section class="grp grow-card"><div class="ghead"><span>Questions</span><span class="num">${done.length}</span></div><div class="scroll-in qlist">${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(x.it.q.slice(0, 70))}…</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div></section></div></div>
     <div class="trbar"><span class="grow"></span><button type="button" class="btn big" id="home">${s.fromHistory ? 'Historique' : 'Accueil'}</button><button type="button" class="btn pri big brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
+  mountChest();
   if (!s.fromHistory && xp) M.countTo($('#xpg'), xp, { fmtFn: x => `+${Math.round(x)} XP` });
   if (!s.fromHistory && done.length && perfect === done.length && !s.celebrated) { s.celebrated = true; setTimeout(() => { FX.burstFrom($('#tot'), { n: 60 }); FX.chime('level'); }, 500); }
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { const k = +b.dataset.k; startReview(s.list[k], s.ans[k], true, 'result'); });
   $('#home').onclick = () => { const h = s.fromHistory; S.session = null; go(h ? 'stats/history' : 'home'); };
-  $('#again').onclick = () => { const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
+  $('#again').onclick = () => { if (s.boss) return startBoss(s.boss.ch); const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
 }
 // Détail d'une session (historique, accueil) : origine, chapitres couverts, progression, note provisoire, temps passé, questions.
 async function sessionDetails(id) {
@@ -1264,7 +1387,7 @@ async function exportBackup(includeBase = true) {
 }
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
-  return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], doudou: (await DB.kvGet('doudou')) || null,
+  return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
     plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 } };
 }
 async function exportCSV() {
@@ -1313,6 +1436,8 @@ function commands() {
   c.push({ label: 'Ouvrir le groupe', icon: 'group', words: 'classement course amis collegues', run: () => go('group') });
   if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : 'Synchronisation impossible pour le moment') });
   c.push({ label: 'Ouvrir mes statistiques', icon: 'stats', words: 'stats graphique progression', run: () => go('stats') });
+  c.push({ label: 'Affronter un boss de chapitre', icon: 'boss', words: 'combat defi chapitre coffre', run: () => go('boss') });
+  c.push({ label: 'Ouvrir mes coffres et mes gels de série', icon: 'gift', words: 'recompense loot gel serie', run: () => go('rewards') });
   c.push({ label: 'Signaler un bug ou une idée', icon: 'flag', words: 'bug erreur probleme suggestion feedback', run: () => go('settings/signal') });
   if (S.session && document.body.dataset.route === 'q' && S.session.list[S.session.i]) c.push({ label: 'Signaler une erreur dans ce QCM', icon: 'flag', words: 'flag drapeau erreur correction enonce', run: () => Reports.openFlag(S.session.list[S.session.i].id) });
   c.push({ label: 'Ouvrir l\'historique des sessions', icon: 'stats', words: 'reprendre supprimer sessions', run: () => go('stats/history') });
@@ -1494,18 +1619,18 @@ window.addEventListener('hashchange', route);
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
     onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
-  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => S.questsDone || [], onPurchase: () => {},
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests)], onPurchase: () => {},
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
-    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, doudouName: () => Doudou.data().name || 'Doudou',
+    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, extraRewards: box => renderLootSection(box), doudouName: () => Doudou.data().name || 'Doudou',
     doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); await DB.kvSet('showcaseTs', Date.now()); Cloud.scheduleSync(1500); Sync.schedule(5000); },
     predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
   appReady(); Learn.warmIndex(); updateAppBadge();

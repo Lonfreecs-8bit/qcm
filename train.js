@@ -58,6 +58,7 @@ function viewReco() {
   const lastN = lastF ? filterItems(S.items, toFilter(lastF), S.stats).length : 0;
   C.$('#view').innerHTML = `<div class="page wide fit"><div class="fit-head"><h1>Entraînement</h1>${stepper(0)}</div>
     <p class="sub">Un toucher pour lancer, ou compose le tien.</p>
+    <div class="row" style="margin:-6px 0 10px"><button type="button" class="btn brk" id="goboss">${ic('boss', { size: 18 })}Boss de chapitre</button></div>
     <div class="fill reco-grid">${recos.map((r, i) => `<button type="button" class="reco spot brk" data-i="${i}" style="--i:${i}"><span class="reco-ic">${ic(RECO_IC[r.id] || 'train', { size: 24 })}</span>
       <span class="reco-tx"><b>${esc(r.title)}</b><small>${esc(r.why)}</small></span><span class="reco-n num">${r.list.length}<small>QCM</small></span></button>`).join('')}
       ${recos.length ? '' : '<p class="mut">Aucune recommandation pour le moment.</p>'}</div>
@@ -67,7 +68,7 @@ function viewReco() {
     <div class="trbar"><div class="grow">${lastF && lastN ? `<button type="button" class="linkbtn" id="again" style="padding-left:0">${ic('back', { size: 18 })} Comme la dernière fois : ${esc(scopeText(lastF))}${lastF.n ? ` · ${Math.min(lastF.n, lastN)} QCM` : ''}</button>` : ''}</div>
       <button type="button" class="btn pri big brk" id="go">Composer mon entraînement<kbd>↵</kbd></button></div></div>`;
   C.$('#view').querySelectorAll('.reco').forEach(b => b.onclick = () => { const r = recos[+b.dataset.i]; launch(r.list, null, 'Recommandé : ' + r.title); });
-  $('#go').onclick = () => C.go('train/pick');
+  $('#go').onclick = () => C.go('train/pick'); const gb = C.$('#goboss'); if (gb) gb.onclick = () => C.go('boss');
   C.$('#view').querySelectorAll('.modeb').forEach(b => b.onclick = () => C.go(b.dataset.go));
   const ag = $('#again'); if (ag) ag.onclick = () => startFiltered(lastF);
 }

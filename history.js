@@ -9,7 +9,7 @@ const F = { period: 30, mode: 'all', metric: 'n', allCh: false };        // filt
 const H = { status: 'all', mode: 'all', selecting: false, sel: new Set(), withAnswers: false, armed: '' }; // historique
 let token = 0;
 
-const MODES = [['all', 'Tous les modes'], ['daily', 'Séance du jour'], ['train', 'Entraînement'], ['errors', "Carnet d'erreurs"], ['exam', 'Examen']];
+const MODES = [['all', 'Tous les modes'], ['daily', 'Séance du jour'], ['train', 'Entraînement'], ['errors', "Carnet d'erreurs"], ['boss', 'Boss de chapitre'], ['exam', 'Examen']];
 const fmtWhen = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const pct = x => (x == null ? '—' : Math.round(x * 100) + ' %');
 
@@ -213,6 +213,7 @@ function renderRewards(box) {
     await C.saveShowcase([...cur]); renderRewards(box);
   });
   renderQuests(box.querySelector('#rwq'));
+  if (C.extraRewards) C.extraRewards(box);
 }
 async function renderQuests(el) {
   const { g, prog, done } = await C.questsState(); if (!el.isConnected) return;

@@ -106,6 +106,25 @@ export async function useSkin(id) {
 }
 const nameOf = id => (id.startsWith('c-') ? (K.custom.find(c => c.id === id) || {}).name : (T.byId(id) || {}).name) || 'Thème';
 export const buyItem = id => purchase(id);
+export const freezesBought = () => K.purchases.filter(p => T.isFreezeId(p.id)).length;
+// Gel de série : achat avec des pièces (au plus FREEZE_MAX en réserve, vérifié par l'appelant). Renvoie true si acheté.
+export async function buyFreeze() {
+  if (K.busy) return false; K.busy = true;
+  try {
+    const id = 'freeze-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), w = wallet(), r = T.canBuy(id, { purchases: K.purchases, earned: w.earned, badges: w.badges });
+    if (!r.ok) { C.toast(r.reason === 'coins' ? `Il te manque ${r.missing} pièce${r.missing > 1 ? 's' : ''}.` : 'Achat impossible.'); return false; }
+    const next = T.buy(id, K.purchases);
+    try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); C.toast("Achat impossible : rien n'a été débité."); return false; }
+    K.purchases = next; C.onPurchase && C.onPurchase(); return true;
+  } finally { K.busy = false; }
+}
+// Objet offert (coffre) : ajouté aux achats pour 0 pièce, une seule fois.
+export async function grantItem(id) {
+  if (!T.byId(id) || T.owns(id, K.purchases)) return false;
+  const next = [...K.purchases, { id, price: 0, ts: Date.now() }];
+  try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); return false; }
+  K.purchases = next; C.onPurchase && C.onPurchase(); return true;
+}
 async function purchase(id, fromPreview = false) {
   if (K.busy) return false; K.busy = true;
   try {
