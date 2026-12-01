@@ -61,6 +61,37 @@ create table if not exists qcm_race_players (
   primary key (race_id, member_id)
 );
 
+-- v5 : vitrine de badges (3 identifiants au plus)
+alter table qcm_members add column if not exists showcase jsonb not null default '[]'::jsonb;
+
+-- v5 : synchro chiffrée iPad <-> Mac. Le serveur ne voit qu'un identifiant anonyme et des données chiffrées sur l'appareil.
+create table if not exists qcm_sync (
+  box text primary key check (box ~ '^[0-9a-f]{64}$'),
+  auth_hash bytea not null,
+  rev bigint not null default 0,
+  blob text not null,
+  updated_ms bigint not null
+);
+
+-- v5 : duels asynchrones (mêmes QCM, chacun joue quand il veut, scores révélés quand les deux ont fini ou à l'échéance)
+create table if not exists qcm_duels (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references qcm_groups(id) on delete cascade,
+  a_id uuid references qcm_members(id) on delete cascade,
+  b_id uuid references qcm_members(id) on delete cascade,
+  item_ids jsonb not null,
+  duration_min int not null default 10 check (duration_min between 3 and 60),
+  created_ms bigint not null,
+  expires_ms bigint not null,
+  a_score real, a_elapsed bigint, a_done bigint,
+  b_score real, b_elapsed bigint, b_done bigint,
+  declined boolean not null default false
+);
+create index if not exists qcm_duels_group on qcm_duels (group_id, created_ms desc);
+
+alter table qcm_sync enable row level security;
+alter table qcm_duels enable row level security;
+revoke all on qcm_sync, qcm_duels from anon, authenticated;
 alter table qcm_groups enable row level security;
 alter table qcm_members enable row level security;
 alter table qcm_events enable row level security;
@@ -263,7 +294,9 @@ begin
   update qcm_members set last_seen = now() where id = me.id and last_seen < now() - interval '20 seconds';
 
   with mem as (select * from qcm_members where group_id = g.id),
-  ev as (select e.* from qcm_events e join mem on mem.id = e.member_id),
+  evall as (select e.* from qcm_events e join mem on mem.id = e.member_id),
+  ev as (select * from evall where mode <> 'tf'), -- les cartes Vrai/Faux ne comptent pas comme des QCM répondus
+  tfx as (select member_id, (count(*) filter (where score >= 1) * 2)::bigint as x from evall where mode = 'tf' group by member_id),
   last_ev as (select distinct on (member_id, item_id) member_id, item_id, blk, ch, score from ev order by member_id, item_id, ts desc),
   tot as (
     select member_id, count(*) as n,
@@ -287,7 +320,7 @@ begin
       'id', mem.id, 'pseudo', mem.pseudo, 'share', mem.share,
       'last_seen', (extract(epoch from mem.last_seen) * 1000)::bigint,
       'total', coalesce(tot.n, 0), 'today', coalesce(tot.td, 0), 'week', coalesce(tot.wk, 0),
-      'wk_cal', coalesce(tot.wc, 0), 'xp', coalesce(tot.xp, 0),
+      'wk_cal', coalesce(tot.wc, 0), 'xp', coalesce(tot.xp, 0) + coalesce(tfx.x, 0), 'showcase', mem.showcase,
       'days', coalesce(dys.days, '[]'::jsonb),
       'seen', case when mem.share = 'all' or mem.id = me.id then coalesce(sn.seen, 0) end,
       'avg', case when mem.share = 'all' or mem.id = me.id then round(sn.avg::numeric, 3) end,
@@ -296,7 +329,7 @@ begin
     ) order by mem.joined_at), '[]'::jsonb)
   into v_members
   from mem
-  left join tot on tot.member_id = mem.id left join dys on dys.member_id = mem.id left join sn on sn.member_id = mem.id
+  left join tot on tot.member_id = mem.id left join tfx on tfx.member_id = mem.id left join dys on dys.member_id = mem.id left join sn on sn.member_id = mem.id
   left join bych on bych.member_id = mem.id left join bybl on bybl.member_id = mem.id;
 
   select coalesce(jsonb_agg(x.j order by x.created desc), '[]'::jsonb) into v_races
@@ -427,4 +460,141 @@ grant execute on function
   qcm_push_events(text, jsonb), qcm_clear_events(text), qcm_group_stats(text, int),
   qcm_race_state(text), qcm_race_create(text, jsonb, int), qcm_race_join(text, uuid), qcm_race_start(text, uuid),
   qcm_race_cancel(text, uuid), qcm_race_progress(text, uuid, int), qcm_race_finish(text, uuid, real, int, bigint)
+  to anon, authenticated;
+
+-- ---------- API v5 : synchro chiffrée ----------
+create or replace function qcm_sync_get(p_box text, p_auth text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare r qcm_sync;
+begin
+  if p_box !~ '^[0-9a-f]{64}$' or char_length(coalesce(p_auth, '')) not between 32 and 128 then raise exception 'bad_box'; end if;
+  select * into r from qcm_sync where box = p_box;
+  if not found then return jsonb_build_object('rev', 0); end if;
+  if r.auth_hash <> sha256(convert_to(p_auth, 'UTF8')) then raise exception 'auth'; end if;
+  return jsonb_build_object('rev', r.rev, 'blob', r.blob, 'updated', r.updated_ms);
+end $$;
+
+-- Écriture « si personne n'a écrit entre-temps » : p_rev = version lue ; sinon on renvoie la version actuelle et l'appareil recommence.
+create or replace function qcm_sync_put(p_box text, p_auth text, p_rev bigint, p_blob text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare r qcm_sync; now_ms bigint := _qcm_now();
+begin
+  if p_box !~ '^[0-9a-f]{64}$' or char_length(coalesce(p_auth, '')) not between 32 and 128 then raise exception 'bad_box'; end if;
+  if p_blob is null or char_length(p_blob) > 16000000 then raise exception 'too_big'; end if;
+  select * into r from qcm_sync where box = p_box for update;
+  if not found then
+    if coalesce(p_rev, 0) <> 0 then return jsonb_build_object('ok', false, 'rev', 0); end if;
+    insert into qcm_sync (box, auth_hash, rev, blob, updated_ms) values (p_box, sha256(convert_to(p_auth, 'UTF8')), 1, p_blob, now_ms) on conflict (box) do nothing;
+    if not found then return jsonb_build_object('ok', false, 'rev', 1); end if;
+    return jsonb_build_object('ok', true, 'rev', 1);
+  end if;
+  if r.auth_hash <> sha256(convert_to(p_auth, 'UTF8')) then raise exception 'auth'; end if;
+  if r.rev <> p_rev then return jsonb_build_object('ok', false, 'rev', r.rev); end if;
+  update qcm_sync set rev = rev + 1, blob = p_blob, updated_ms = now_ms where box = p_box;
+  return jsonb_build_object('ok', true, 'rev', r.rev + 1);
+end $$;
+
+create or replace function qcm_sync_delete(p_box text, p_auth text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_box !~ '^[0-9a-f]{64}$' then raise exception 'bad_box'; end if;
+  delete from qcm_sync where box = p_box and auth_hash = sha256(convert_to(coalesce(p_auth, ''), 'UTF8'));
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ---------- API v5 : vitrine, ligue de la semaine ----------
+create or replace function qcm_set_showcase(p_token text, p_ids jsonb) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members;
+begin
+  me := _qcm_me(p_token);
+  if p_ids is null or jsonb_typeof(p_ids) <> 'array' or jsonb_array_length(p_ids) > 3 then raise exception 'bad_ids'; end if;
+  if exists (select 1 from jsonb_array_elements(p_ids) e where jsonb_typeof(e) <> 'string' or char_length(e #>> '{}') > 24) then raise exception 'bad_ids'; end if;
+  update qcm_members set showcase = p_ids where id = me.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- XP de la semaine en cours et de la précédente (même formule que l'app, cartes Vrai/Faux à 2 XP).
+create or replace function qcm_league(p_token text, p_tz int default 0) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; now_ms bigint := _qcm_now(); tz_ms bigint := (greatest(-840, least(840, coalesce(p_tz, 0))))::bigint * 60000; v_days bigint; v_monday bigint; res jsonb;
+begin
+  me := _qcm_me(p_token);
+  v_days := floor((now_ms + tz_ms)::numeric / 86400000)::bigint;
+  v_monday := (v_days - ((v_days + 3) % 7)) * 86400000 - tz_ms;
+  select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'pseudo', m.pseudo, 'showcase', m.showcase,
+           'xp_week', coalesce(x.w, 0), 'xp_last', coalesce(x.l, 0)) order by coalesce(x.w, 0) desc), '[]'::jsonb) into res
+  from qcm_members m
+  left join (select member_id,
+       sum(case when ts >= v_monday then (case when mode = 'tf' then (case when score >= 1 then 2 else 0 end) else round((score * 10)::numeric) + case when score >= 1 then 5 else 0 end end) else 0 end)::bigint as w,
+       sum(case when ts >= v_monday - 7 * 86400000::bigint and ts < v_monday then (case when mode = 'tf' then (case when score >= 1 then 2 else 0 end) else round((score * 10)::numeric) + case when score >= 1 then 5 else 0 end end) else 0 end)::bigint as l
+     from qcm_events where ts >= v_monday - 7 * 86400000::bigint group by member_id) x on x.member_id = m.id
+  where m.group_id = me.group_id;
+  return jsonb_build_object('me', me.id, 'monday', v_monday, 'now', now_ms, 'members', res);
+end $$;
+
+-- ---------- API v5 : duels ----------
+create or replace function _qcm_duel_json(d qcm_duels, p_me uuid, now_ms bigint) returns jsonb
+language sql stable as $$
+  select jsonb_build_object('id', d.id, 'ids', d.item_ids, 'duration_min', d.duration_min, 'created_ms', d.created_ms, 'expires_ms', d.expires_ms,
+    'me_a', d.a_id = p_me, 'declined', d.declined,
+    'opponent', (select pseudo from qcm_members where id = case when d.a_id = p_me then d.b_id else d.a_id end),
+    'mine', case when d.a_id = p_me then jsonb_build_object('score', d.a_score, 'elapsed', d.a_elapsed, 'done', d.a_done) else jsonb_build_object('score', d.b_score, 'elapsed', d.b_elapsed, 'done', d.b_done) end,
+    'theirs', case when (d.a_done is not null and d.b_done is not null) or now_ms > d.expires_ms or d.declined
+      then (case when d.a_id = p_me then jsonb_build_object('score', d.b_score, 'elapsed', d.b_elapsed, 'done', d.b_done) else jsonb_build_object('score', d.a_score, 'elapsed', d.a_elapsed, 'done', d.a_done) end)
+      else jsonb_build_object('done', (case when d.a_id = p_me then d.b_done else d.a_done end) is not null) end,
+    'over', (d.a_done is not null and d.b_done is not null) or now_ms > d.expires_ms or d.declined)
+$$;
+
+create or replace function qcm_duel_create(p_token text, p_to uuid, p_ids jsonb, p_duration int default 10) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; d qcm_duels; now_ms bigint := _qcm_now();
+begin
+  me := _qcm_me(p_token);
+  if p_to = me.id or not exists (select 1 from qcm_members where id = p_to and group_id = me.group_id) then raise exception 'bad_opponent'; end if;
+  if p_ids is null or jsonb_typeof(p_ids) <> 'array' or jsonb_array_length(p_ids) not between 3 and 20 then raise exception 'bad_ids'; end if;
+  if (select count(*) from qcm_duels where a_id = me.id and a_done is null and expires_ms > now_ms) >= 5 then raise exception 'too_many'; end if;
+  insert into qcm_duels (group_id, a_id, b_id, item_ids, duration_min, created_ms, expires_ms)
+  values (me.group_id, me.id, p_to, p_ids, greatest(3, least(60, coalesce(p_duration, 10))), now_ms, now_ms + 48 * 3600000::bigint) returning * into d;
+  return _qcm_duel_json(d, me.id, now_ms);
+end $$;
+
+create or replace function qcm_duel_list(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; now_ms bigint := _qcm_now(); res jsonb;
+begin
+  me := _qcm_me(p_token);
+  select coalesce(jsonb_agg(_qcm_duel_json(x.d, me.id, now_ms) order by (x.d).created_ms desc), '[]'::jsonb) into res
+  from (select d from qcm_duels d where (d.a_id = me.id or d.b_id = me.id) and d.created_ms > now_ms - 30 * 86400000::bigint order by d.created_ms desc limit 40) x;
+  return jsonb_build_object('now', now_ms, 'duels', res);
+end $$;
+
+create or replace function qcm_duel_finish(p_token text, p_duel uuid, p_score real, p_elapsed bigint) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; d qcm_duels; now_ms bigint := _qcm_now();
+begin
+  me := _qcm_me(p_token);
+  select * into d from qcm_duels where id = p_duel for update;
+  if not found or (d.a_id <> me.id and d.b_id <> me.id) then raise exception 'not_found'; end if;
+  if d.declined or now_ms > d.expires_ms + 600000 then raise exception 'over'; end if;
+  if p_score is null or p_score < 0 or p_score > jsonb_array_length(d.item_ids) then raise exception 'bad_score'; end if;
+  if d.a_id = me.id and d.a_done is null then update qcm_duels set a_score = p_score, a_elapsed = greatest(0, p_elapsed), a_done = now_ms where id = d.id;
+  elsif d.b_id = me.id and d.b_done is null then update qcm_duels set b_score = p_score, b_elapsed = greatest(0, p_elapsed), b_done = now_ms where id = d.id; end if;
+  select * into d from qcm_duels where id = p_duel;
+  return _qcm_duel_json(d, me.id, now_ms);
+end $$;
+
+create or replace function qcm_duel_decline(p_token text, p_duel uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members;
+begin
+  me := _qcm_me(p_token);
+  update qcm_duels set declined = true where id = p_duel and b_id = me.id and b_done is null;
+  return jsonb_build_object('ok', true);
+end $$;
+
+grant execute on function
+  qcm_sync_get(text, text), qcm_sync_put(text, text, bigint, text), qcm_sync_delete(text, text),
+  qcm_set_showcase(text, jsonb), qcm_league(text, int),
+  qcm_duel_create(text, uuid, jsonb, int), qcm_duel_list(text), qcm_duel_finish(text, uuid, real, bigint), qcm_duel_decline(text, uuid)
   to anon, authenticated;

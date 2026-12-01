@@ -58,7 +58,8 @@ export function chime(kind = 'perfect') {
     });
   } catch (e) { /* audio indisponible : sans son */ }
 }
-export const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* ignoré */ } };
+// Vibration : seulement après une première interaction (sinon le navigateur la refuse et le signale).
+export const buzz = ms => { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(ms); } catch (e) { /* ignoré */ } };
 
 /* ---------- « +15 XP » qui s'envole depuis un élément ---------- */
 export function floatText(el, text, cls = '') {

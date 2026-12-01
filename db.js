@@ -1,6 +1,6 @@
 // Stockage : IndexedDB (stores : items, attempts, state, notes, kv). Repli en mémoire si indisponible.
-const NAME = 'qcm-trainer', VERSION = 1;
-const STORES = { items: { keyPath: 'id' }, attempts: { autoIncrement: true }, state: { keyPath: 'id' }, notes: { keyPath: 'id' }, kv: {} };
+const NAME = 'qcm-trainer', VERSION = 2; // 2 : réponses du mode Vrai/Faux (store « tf »)
+const STORES = { items: { keyPath: 'id' }, attempts: { autoIncrement: true }, state: { keyPath: 'id' }, notes: { keyPath: 'id' }, kv: {}, tf: { autoIncrement: true } };
 
 let db = null, mem = null;
 export const storageMode = () => (db ? 'indexeddb' : 'memoire');
@@ -14,7 +14,7 @@ export async function open() {
     });
     try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
   } catch (e) {
-    db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map() };
+    db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map(), tf: [] };
   }
   return storageMode();
 }
@@ -23,7 +23,7 @@ const tx = (store, mode = 'readonly') => db.transaction(store, mode).objectStore
 const wrap = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 export async function getAll(store) {
-  if (!db) return store === 'attempts' ? mem.attempts.slice() : [...mem[store].values()];
+  if (!db) return Array.isArray(mem[store]) ? mem[store].slice() : [...mem[store].values()];
   return wrap(tx(store).getAll());
 }
 export async function get(store, key) {
@@ -31,7 +31,7 @@ export async function get(store, key) {
   return wrap(tx(store).get(key));
 }
 export async function put(store, val, key) {
-  if (!db) { if (store === 'attempts') mem.attempts.push(val); else mem[store].set(key !== undefined ? key : val.id, val); return; }
+  if (!db) { if (Array.isArray(mem[store])) mem[store].push(val); else mem[store].set(key !== undefined ? key : val.id, val); return; }
   const s = tx(store, 'readwrite'); return wrap(key !== undefined ? s.put(val, key) : s.put(val));
 }
 export async function putMany(store, vals) {
@@ -42,7 +42,7 @@ export async function putMany(store, vals) {
   });
 }
 export async function clear(store) {
-  if (!db) { if (store === 'attempts') mem.attempts = []; else mem[store].clear(); return; }
+  if (!db) { if (Array.isArray(mem[store])) mem[store] = []; else mem[store].clear(); return; }
   return wrap(tx(store, 'readwrite').clear());
 }
 export async function del(store, key) {

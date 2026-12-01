@@ -97,9 +97,30 @@ export const THEMES = [
     dark: P('#0A0907', '#13110D', '#1B1812', '#2A251A', '#3A3222', '#F5EEDC', '#BFAE88', '#85775A', '#E8C15A', '#1A1202'),
     light: P('#F8F4EA', '#FFFDF7', '#F1EAD8', '#E4D9BF', '#D2C29C', '#241C08', '#66552E', '#A3936C', '#8A6510', '#FFFFFF') },
 ];
+// Accessoires de Doudou (dessins originaux en pixel art, voir doudou.js). slot : head, eyes, neck, hand.
+export const ACCESSORIES = [
+  { id: 'acc-calot', name: 'Calot de bloc', slot: 'head', price: 120, tier: 'common' },
+  { id: 'acc-bandeau', name: 'Bandeau de sport', slot: 'head', price: 100, tier: 'common' },
+  { id: 'acc-casquette', name: 'Casquette', slot: 'head', price: 150, tier: 'common' },
+  { id: 'acc-bonnet', name: 'Bonnet à pompon', slot: 'head', price: 200, tier: 'rare' },
+  { id: 'acc-fleur', name: 'Fleur', slot: 'head', price: 90, tier: 'common' },
+  { id: 'acc-couronne', name: 'Couronne de major', slot: 'head', price: 600, tier: 'legend', badge: 'exam36' },
+  { id: 'acc-lunettes', name: 'Lunettes rondes', slot: 'eyes', price: 120, tier: 'common' },
+  { id: 'acc-soleil', name: 'Lunettes de soleil', slot: 'eyes', price: 180, tier: 'rare' },
+  { id: 'acc-loupe', name: 'Monocle', slot: 'eyes', price: 250, tier: 'rare' },
+  { id: 'acc-echarpe', name: 'Écharpe', slot: 'neck', price: 140, tier: 'common' },
+  { id: 'acc-papillon', name: 'Nœud papillon', slot: 'neck', price: 160, tier: 'common' },
+  { id: 'acc-medaille', name: 'Médaille', slot: 'neck', price: 300, tier: 'rare' },
+  { id: 'acc-cape', name: 'Cape de doyen', slot: 'neck', price: 500, tier: 'legend', badge: 'streak30' },
+  { id: 'acc-cafe', name: 'Tasse de café', slot: 'hand', price: 110, tier: 'common' },
+  { id: 'acc-livre', name: 'Livre d\'anatomie', slot: 'hand', price: 150, tier: 'common' },
+  { id: 'acc-crayon', name: 'Crayon', slot: 'hand', price: 90, tier: 'common' },
+  { id: 'acc-steth', name: 'Stéthoscope doré', slot: 'hand', price: 450, tier: 'legend', badge: 'gold1' },
+  { id: 'acc-ballon', name: 'Ballon cœur', slot: 'hand', price: 200, tier: 'rare' },
+];
 export const EDITOR = { id: 'editor', name: 'Éditeur de thèmes', price: 800, desc: 'Crée autant de thèmes que tu veux : couleurs, animation, et ta propre image en fond.' };
 export const SHOP = [...THEMES.filter(t => t.price > 0), EDITOR];
-export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null);
+export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || null;
 // Scènes animées utilisables dans un thème perso (une scène se débloque en possédant un thème qui l'utilise).
 export const SCENES = THEMES.filter(t => t.scene).map(t => ({ scene: t.scene, from: t.id, name: t.name }));
 
@@ -107,15 +128,18 @@ export const SCENES = THEMES.filter(t => t.scene).map(t => ({ scene: t.scene, fr
 export const COINS = {
   perXp: 10,                                   // 1 pièce pour 10 XP (sur le total)
   badge: { perfect1: 50, perfect10: 80, perfect100: 250, n100: 60, n500: 150, n1000: 300, streak3: 40, streak7: 80, streak30: 250,
-    exam1: 60, exam25: 150, exam36: 300, gold1: 120, silverblk: 150, race1: 50, racewin: 120 },
+    exam1: 60, exam25: 150, exam36: 300, gold1: 120, silverblk: 150, race1: 50, racewin: 120,
+    tf100: 80, tf20row: 120, traps5: 120, focus10: 80, quests10: 80, quests50: 200, doudou3: 100, doudou5: 250, sim25: 150, notes10: 60, duel1: 100, league: 200,
+    nightowl: 150, earlybird: 150, comeback: 150, marathon: 250, chapterperfect: 250, polyvalent: 200, sim36: 400, tfperfect: 200, weekend: 150 },
   streak: [[3, 30], [7, 80], [30, 400]],      // [jours, pièces] : palier atteint une fois (meilleure série)
   exam: 40,                                    // par examen blanc complet terminé, + 1 par point au-dessus de 18 / 36
   quickRace: 10,                               // par course rapide terminée
   tier: { bronze: 20, argent: 60, or: 140 },   // cumulé : Bronze 20, Argent +40, Or +80
 };
 // ctx : { xp, badges: [{ id, got }], best (meilleure série), sessions, m (maîtrise) }
-export function coinsEarned({ xp = 0, badges = [], best = 0, sessions = [], m = { ch: {} } } = {}) {
-  const parts = { answers: Math.floor(Math.max(0, xp) / COINS.perXp), badges: 0, streak: 0, exams: 0, mastery: 0 };
+export function coinsEarned({ xp = 0, badges = [], best = 0, sessions = [], m = { ch: {} }, quests = [] } = {}) {
+  const parts = { answers: Math.floor(Math.max(0, xp) / COINS.perXp), badges: 0, streak: 0, exams: 0, mastery: 0, quests: 0 };
+  const qseen = new Set(); for (const q of quests) if (q && q.id && !qseen.has(q.id)) { qseen.add(q.id); parts.quests += Math.max(0, Math.min(500, +q.reward || 0)); }
   for (const b of badges) if (b.got) parts.badges += COINS.badge[b.id] || 0;
   for (const [d, c] of COINS.streak) if (best >= d) parts.streak += c;
   for (const s of sessions) {
@@ -124,7 +148,7 @@ export function coinsEarned({ xp = 0, badges = [], best = 0, sessions = [], m = 
     else parts.exams += COINS.quickRace;
   }
   for (const c of Object.values(m.ch || {})) parts.mastery += COINS.tier[c.tier] || 0;
-  return { total: parts.answers + parts.badges + parts.streak + parts.exams + parts.mastery, parts };
+  return { total: parts.answers + parts.badges + parts.streak + parts.exams + parts.mastery + parts.quests, parts };
 }
 export const spent = purchases => (purchases || []).reduce((t, p) => t + (p.price || 0), 0);
 // Le solde ne descend jamais sous 0 : si des réponses sont supprimées après un achat, les gains suivants comblent d'abord le trou.

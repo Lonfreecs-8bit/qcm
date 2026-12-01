@@ -38,9 +38,12 @@ export function todayPlan(items, stats, daysLeft, now = Date.now()) {
   return { due, unseen, newQuota };
 }
 
-export function buildDaily(plan, rnd = Math.random) {
+// prefer : identifiants à servir en premier parmi les nouveaux QCM (chapitres du planning du jour, puis des jours suivants).
+export function buildDaily(plan, rnd = Math.random, prefer = null) {
   const due = shuffle(plan.due, rnd).slice(0, 40);
-  const fresh = shuffle(plan.unseen, rnd).slice(0, plan.newQuota);
+  let fresh;
+  if (prefer && prefer.length) { const rank = new Map(prefer.map((id, i) => [id, i])); const a = shuffle(plan.unseen, rnd); fresh = a.filter(it => rank.has(it.id)).sort((x, y) => rank.get(x.id) - rank.get(y.id)).concat(a.filter(it => !rank.has(it.id))).slice(0, plan.newQuota); }
+  else fresh = shuffle(plan.unseen, rnd).slice(0, plan.newQuota);
   return shuffle(due.concat(fresh), rnd);
 }
 

@@ -20,6 +20,10 @@
     d.dataset.accent = ['glace', 'bleu', 'violet', 'rose', 'vert', 'ambre', 'graphite'].indexOf(p.accent) >= 0 ? p.accent : 'glace';
     d.dataset.nav = ['auto', 'side', 'bottom'].indexOf(p.nav) >= 0 ? p.nav : 'auto';
     if (p.motion === 'full' || p.motion === 'reduced') d.dataset.motion = p.motion;
+    d.dataset.font = ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'].indexOf(p.font) >= 0 ? p.font : 'inter';
+    d.dataset.fsize = ['s', 'm', 'l', 'xl', 'xxl'].indexOf(p.fsize) >= 0 ? p.fsize : 'm';
+    d.dataset.lh = ['tight', 'normal', 'loose'].indexOf(p.lh) >= 0 ? p.lh : 'normal';
+    if (p.readScope === 'all') d.dataset.readall = '';
     if (p.intro !== 'off') d.dataset.intro = ''; /* écran noir jusqu'au démarrage de l'intro */
     if (window.innerWidth >= 1000) d.dataset.wide = '';
     /* thème de la boutique (copie locale des couleurs) */

@@ -112,6 +112,15 @@ let timer = 0;
 export function scheduleSync(delay = 3000) { if (!ident) return; clearTimeout(timer); timer = setTimeout(() => { sync(); }, delay); }
 export function noteAnswer() { if (!ident) return; ST.pending++; emit(); scheduleSync(); }
 
+// Serveur à jour (v5 : ligue, duels, synchro chiffrée, cartes Vrai/Faux) ? Vérifié une fois par session.
+let v5 = null;
+export async function serverV5() {
+  if (v5 !== null) return v5;
+  if (!ident) return false;
+  try { await call('qcm_league', { p_tz: 0 }); v5 = true; } catch (e) { if (e.offline) return false; v5 = !/qcm_league|PGRST202|Could not find|does not exist/i.test(String(e.code || e.message)); }
+  return v5;
+}
+const toTF = t => { const m = lookup(t.itemId) || {}; return { i: `${t.itemId}|${t.l}`.slice(0, 80), b: m.blk || null, c: m.ch || 0, s: t.ok ? 1 : 0, f: t.ok ? 0 : 1, m: 'tf', t: t.ts }; };
 export async function sync() {
   if (!enabled() || !ident || ST.syncing) return false;
   ST.syncing = true; emit();
@@ -123,6 +132,14 @@ export async function sync() {
       const chunk = todo.slice(i, i + 400);
       await call('qcm_push_events', { p_events: chunk.map(toEvent) }, 20000);
       cursor = chunk[chunk.length - 1].ts; await DB.kvSet('syncCursor', cursor); // l'envoi est idempotent : rejouer la dernière ligne est sans risque
+    }
+    // cartes Vrai/Faux : seulement vers un serveur à jour (sinon elles compteraient comme des QCM)
+    if (await serverV5()) {
+      let tc = (await DB.kvGet('syncCursorTF')) || 0;
+      const tf = (await DB.getAll('tf')).filter(t => t.ts >= tc).sort((a, b) => a.ts - b.ts);
+      for (let i = 0; i < tf.length; i += 400) { const chunk = tf.slice(i, i + 400); await call('qcm_push_events', { p_events: chunk.map(toTF) }, 20000); tc = chunk[chunk.length - 1].ts; await DB.kvSet('syncCursorTF', tc); }
+      const sc = await DB.kvGet('showcase'), sent = await DB.kvGet('showcaseSent');
+      if (Array.isArray(sc) && JSON.stringify(sc) !== JSON.stringify(sent)) { await call('qcm_set_showcase', { p_ids: sc.slice(0, 3) }); await DB.kvSet('showcaseSent', sc); }
     }
     await flushRace();
     ST.lastSync = Date.now(); ST.lastError = null; await DB.kvSet('lastSync', ST.lastSync);
@@ -136,7 +153,7 @@ export async function resetCursor() { await DB.kvSet('syncCursor', 0); ST.pendin
 // Effacement de la progression locale : on efface aussi les réponses du membre côté serveur (réessayé plus tard si hors-ligne).
 export async function afterLocalReset() {
   if (!ident) return;
-  await DB.kvSet('syncCursor', 0); ST.pending = 0;
+  await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = 0;
   try { await call('qcm_clear_events'); } catch (e) { await DB.kvSet('pendingClear', true); }
   emit();
 }

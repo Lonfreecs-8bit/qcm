@@ -23,8 +23,10 @@ export async function load() {
 export const backupData = (withImages = true) => ({ purchases: K.purchases, customThemes: withImages ? K.custom : K.custom.map(c => ({ ...c, image: null })) });
 export const localData = () => ({ purchases: K.purchases, customThemes: K.custom });
 const owns = id => T.owns(id, K.purchases, K.unlockAll);
+export const ownsItem = owns;
+export const canBuyItem = id => { const w = wallet(); return T.canBuy(id, { purchases: K.purchases, earned: w.earned, badges: w.badges }); };
 export function wallet() {
-  const r = C.rewards(), e = T.coinsEarned({ xp: C.S.xp, badges: r.badges, best: C.bestStreak(), sessions: C.S.sessions, m: r.m });
+  const r = C.rewards(), e = T.coinsEarned({ xp: C.S.xp, badges: r.badges, best: C.bestStreak(), sessions: C.S.sessions, m: r.m, quests: C.quests ? C.quests() : [] });
   return { earned: e.total, parts: e.parts, spent: T.spent(K.purchases), balance: T.balance(e.total, K.purchases), badges: r.badges };
 }
 
@@ -103,18 +105,22 @@ export async function useSkin(id) {
   if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop();
 }
 const nameOf = id => (id.startsWith('c-') ? (K.custom.find(c => c.id === id) || {}).name : (T.byId(id) || {}).name) || 'Thème';
+export const buyItem = id => purchase(id);
 async function purchase(id, fromPreview = false) {
-  if (K.busy) return; K.busy = true;
+  if (K.busy) return false; K.busy = true;
   try {
     const w = wallet(), r = T.canBuy(id, { purchases: K.purchases, earned: w.earned, badges: w.badges });
-    if (!r.ok) { C.toast(r.reason === 'coins' ? `Il te manque ${r.missing} pièce${r.missing > 1 ? 's' : ''}.` : r.reason === 'badge' ? 'Il faut d\'abord obtenir le badge demandé.' : r.reason === 'owned' ? 'Déjà débloqué.' : 'Achat impossible.'); return; }
+    if (!r.ok) { C.toast(r.reason === 'coins' ? `Il te manque ${r.missing} pièce${r.missing > 1 ? 's' : ''}.` : r.reason === 'badge' ? 'Il faut d\'abord obtenir le badge demandé.' : r.reason === 'owned' ? 'Déjà débloqué.' : 'Achat impossible.'); return false; }
     const next = T.buy(id, K.purchases);
-    try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); C.toast('Achat impossible : rien n\'a été débité.'); return; }
-    K.purchases = next;
-    const t = T.byId(id); C.celebrate(`Débloqué : ${t.name}`, id === 'editor' ? 'Crée ton premier thème dans la boutique.' : 'Appliqué tout de suite. À changer dans Réglages → Apparence.', 'badge');
+    try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); C.toast('Achat impossible : rien n\'a été débité.'); return false; }
+    K.purchases = next; C.onPurchase && C.onPurchase();
+    const t = T.byId(id);
+    if (id.startsWith('acc-')) { C.celebrate(`Accessoire : ${t.name}`, 'Doudou le porte tout de suite.', 'badge'); return true; }
+    C.celebrate(`Débloqué : ${t.name}`, id === 'editor' ? 'Crée ton premier thème dans la boutique.' : 'Appliqué tout de suite. À changer dans Réglages → Apparence.', 'badge');
     if (fromPreview) endPreview(false);
     if (id !== 'editor') await C.setPref('skin', id); else C.applyPrefs();
     if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop();
+    return true;
   } finally { K.busy = false; }
 }
 
@@ -184,7 +190,7 @@ function renderShop() {
       <details class="note2 coins-why"><summary>D'où viennent mes pièces ?</summary>
         <div class="tbl st"><div class="tr"><span>Réponses (1 pièce pour 10 XP)</span><span class="r num">${w.parts.answers}</span></div><div class="tr"><span>Badges</span><span class="r num">${w.parts.badges}</span></div>
         <div class="tr"><span>Séries de jours (3, 7, 30)</span><span class="r num">${w.parts.streak}</span></div><div class="tr"><span>Examens blancs et courses</span><span class="r num">${w.parts.exams}</span></div>
-        <div class="tr"><span>Maîtrise des chapitres (Bronze, Argent, Or)</span><span class="r num">${w.parts.mastery}</span></div></div>
+        <div class="tr"><span>Maîtrise des chapitres (Bronze, Argent, Or)</span><span class="r num">${w.parts.mastery}</span></div><div class="tr"><span>Quêtes réussies</span><span class="r num">${w.parts.quests || 0}</span></div></div>
         <p class="mut">Les pièces se recalculent à partir de ta progression. Un thème acheté reste à toi, même si tu supprimes des sessions plus tard (le solde ne descend jamais sous 0).</p></details></section>
     <div class="sech"><h2>Thèmes</h2>${C.seg('shf', FILTERS, K.filter, '', 'Filtre')}</div>
     <div class="shopgrid">${list.map(card).join('')}${showEditor ? card({ ...T.EDITOR, tier: 'tool' }) : ''}</div>

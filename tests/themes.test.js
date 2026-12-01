@@ -34,7 +34,8 @@ test('pièces : chaque source compte, recalculées à partir de la progression',
   const sessions = [{ mode: 'exam', status: 'done', max: 36, score: 27 }, { mode: 'exam', status: 'done', max: 10, score: 8, race: true }, { mode: 'exam', status: 'paused', max: 36, score: 30 }, { mode: 'train', status: 'done', max: 36, score: 36 }];
   const m = { ch: { 1: { tier: 'or' }, 2: { tier: 'bronze' }, 3: { tier: null } } };
   const c = coinsEarned({ xp: 1239, badges, best: 8, sessions, m });
-  assert.deepEqual(c.parts, { answers: 123, badges: 50, streak: 110, exams: 40 + 9 + 10, mastery: 160 });
+  assert.deepEqual(c.parts, { answers: 123, badges: 50, streak: 110, exams: 40 + 9 + 10, mastery: 160, quests: 0 });
+  assert.equal(coinsEarned({ quests: [{ id: 'd1', reward: 30 }, { id: 'd1', reward: 30 }, { id: 'w1', reward: 9999 }] }).parts.quests, 530); // une quête ne compte qu'une fois, plafonnée
   assert.equal(c.total, 123 + 50 + 110 + 59 + 160);
   assert.equal(coinsEarned().total, 0);
 });
@@ -90,9 +91,9 @@ test('code : seule l\'empreinte est stockée, comparaison insensible à la casse
   assert.equal(normCode('  ab c '), 'AB C');
 });
 
-test('sauvegarde v3 : achats et thèmes perso, réunis même en « Remplacer »', () => {
+test('sauvegarde v4 : achats et thèmes perso, réunis même en « Remplacer »', () => {
   const doc = buildBackup({ attempts: [], state: [], notes: [], settings: {}, sessions: [], items: [], purchases: [{ id: 'ciel', price: 500, ts: 2 }], customThemes: [{ id: 'c-abcd', name: 'Rose', bg: '#200010', acc: '#ff88cc', updatedTs: 5 }], includeBase: false });
-  assert.equal(doc.schemaVersion, 3); assert.ok(validateBackup(doc).ok);
+  assert.equal(doc.schemaVersion, 4); assert.ok(validateBackup(doc).ok);
   assert.ok(validateBackup({ kind: 'qcm-backup', schemaVersion: 2, attempts: [] }).ok);
   assert.equal(validateBackup({ ...doc, purchases: {} }).ok, false);
   const local = { attempts: [], notes: new Map(), sessions: [], settings: {}, byId: new Map(), examDate: '2027-01-15', purchases: [{ id: 'ocean', price: 100, ts: 1 }], customThemes: [] };
@@ -105,4 +106,17 @@ test('sauvegarde v3 : achats et thèmes perso, réunis même en « Remplacer »'
   // refaire la même fusion n'écrit rien de plus
   const again = planImport(doc, { ...local, purchases: [{ id: 'ocean', price: 100, ts: 1 }, { id: 'ciel', price: 500, ts: 2 }], customThemes: doc.customThemes }, 'merge');
   assert.equal(again.ops.filter(o => o.key === 'purchases' || o.key === 'customThemes').length, 0);
+});
+
+test('sauvegarde v4 : cartes Vrai/Faux, quêtes, focus et Doudou fusionnés sans doublon', () => {
+  const doc = buildBackup({ attempts: [], state: [], notes: [], settings: {}, sessions: [], items: [], includeBase: false,
+    tf: [{ itemId: 'a', l: 'A', ans: true, ok: true, ts: 5 }], questsDone: [{ id: 'd:0', reward: 30 }], focusLog: [{ start: 1, end: 2, mins: 25 }], doudou: { name: 'Bibi', equip: {}, ts: 9 }, plan: { order: [2, 1], ts: 3 }, showcase: { ids: ['n100'], ts: 4 } });
+  const local = { attempts: [], notes: new Map(), sessions: [], settings: {}, byId: new Map(), examDate: '2027-01-15', tf: [{ itemId: 'a', l: 'A', ans: true, ok: true, ts: 5 }], questsDone: [], focusLog: [], doudou: { name: 'Doudou', ts: 1 }, plan: null, showcase: { ids: [], ts: 0 } };
+  const { ops, sum } = planImport(doc, local, 'merge');
+  assert.equal(sum.tf, 0); // déjà présente
+  assert.deepEqual(ops.find(o => o.key === 'questsDone').put.map(q => q.id), ['d:0']);
+  assert.equal(ops.find(o => o.key === 'doudou').put.name, 'Bibi');
+  assert.deepEqual(ops.find(o => o.key === 'showcase').put, ['n100']);
+  assert.equal(ops.find(o => o.key === 'plan').put.order[0], 2);
+  assert.ok(validateBackup({ ...doc, tf: 'x' }).ok === false);
 });

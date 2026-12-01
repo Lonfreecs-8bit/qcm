@@ -1,5 +1,5 @@
 // Écran « Stats » : vue d'ensemble détaillée et historique des sessions (reprendre, revoir, filtrer, supprimer).
-import { computeStats, timeline, leitner, bestStreak } from './analytics.js';
+import { computeStats, timeline, leitner, bestStreak, retention } from './analytics.js';
 import { INTERVALS } from './scheduler.js';
 
 let C = null; // contexte fourni par app.js
@@ -15,12 +15,13 @@ const pct = x => (x == null ? '—' : Math.round(x * 100) + ' %');
 
 export async function viewStats(arg) {
   const my = ++token, v = C.$('#view'); H.armed = '';
-  const tab = ['history', 'rewards', 'shop'].includes(arg) ? arg : 'overview';
-  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['shop', 'Boutique'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
+  const tab = ['history', 'rewards', 'shop', 'doudou'].includes(arg) ? arg : 'overview';
+  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['shop', 'Boutique'], ['doudou', 'Doudou'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
   C.bindSeg(C.$('#st-tab'), t => C.go(t === 'overview' ? 'stats' : 'stats/' + t));
   if (tab === 'history') return renderHistory(C.$('#st-body'));
   if (tab === 'rewards') return renderRewards(C.$('#st-body'));
   if (tab === 'shop') return C.shopView(C.$('#st-body'));
+  if (tab === 'doudou') return C.doudouView(C.$('#st-body'));
   const attempts = await C.DB.getAll('attempts');
   if (my !== token || document.body.dataset.route !== 'stats') return;
   renderOverview(C.$('#st-body'), attempts);
@@ -46,6 +47,13 @@ const prow = (name, n, avg, extra = '') => {
   return `<span><i class="dot" style="background:${C.colVar(c)}"></i><b>${name}</b></span><span class="r">${n}</span><div class="pb" style="--c:${C.colVar(c)}"><i style="--p:${avg == null ? 0 : avg}"></i></div><span class="r" style="color:${avg == null ? 'var(--mut)' : C.colVar(c)}">${avg == null ? '—' : Math.round(avg * 100) + ' %'}</span>${extra}`;
 };
 
+async function renderPrediction(el) {
+  if (!el) return; const p = await C.predict(); if (!el.isConnected) return;
+  el.innerHTML = p.ok ? `<div class="ghead"><span>${C.ic('target', { size: 18 })} Prévision au concours</span><span>2 000 concours simulés</span></div>
+    <div class="pad2 pred"><b class="num">${C.fmt(p.median)}<small> / ${p.total}</small></b><span class="num mut">entre ${C.fmt(p.lo)} et ${C.fmt(p.hi)} dans 8 cas sur 10</span>
+    <p class="mut" style="font-size:16px;margin:8px 0 0">D'après tes réponses des 60 derniers jours, bloc par bloc, avec la répartition réelle de l'examen. Les blocs peu travaillés sont estimés d'après tes premières rencontres avec un QCM.</p></div>`
+    : `<div class="ghead"><span>${C.ic('target', { size: 18 })} Prévision au concours</span></div><div class="pad2"><p class="mut" style="margin:0">${C.esc(p.reason)}</p></div>`;
+}
 function renderOverview(box, attempts) {
   const S = C.S, st = computeStats(attempts, S.byId, { period: F.period, mode: F.mode });
   const tl = timeline(attempts, { period: F.period, mode: F.mode });
@@ -59,7 +67,7 @@ function renderOverview(box, attempts) {
   const exams = S.sessions.filter(s => s.mode === 'exam' && s.status === 'done').sort((a, b) => (a.updatedTs || 0) - (b.updatedTs || 0)).slice(-10);
   const conf = [['sure', 'Sûr'], ['mid', 'Moyen'], ['doubt', 'Doute'], ['none', 'Aucune']].filter(([k]) => st.byConf[k] && st.byConf[k].n);
   const kp = (label, val, small = '') => `<div><label>${label}</label><b>${val}${small ? `<small> ${small}</small>` : ''}</b></div>`;
-  box.innerHTML = `
+  box.innerHTML = `<section class="grp predc" id="pred" style="margin-top:0;margin-bottom:18px"></section>
     <div class="row wrap stfilters">${C.seg('sp', [['7', '7 j'], ['30', '30 j'], ['90', '90 j'], ['0', 'Tout']], String(F.period), '', 'Période')}
       <select id="sm" aria-label="Mode">${MODES.map(([v, l]) => `<option value="${v}" ${v === F.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${empty ? '<section class="grp"><div class="pad2"><p class="mut">Aucune réponse enregistrée pour le moment. Tes statistiques apparaîtront dès ta première séance.</p></div></section>' : `
@@ -80,9 +88,10 @@ function renderOverview(box, attempts) {
       <h2>Par chapitre <small class="mut">les plus faibles d'abord</small></h2><section class="grp"><div class="tbl st">${shownCh.length ? shownCh.map(o => `<button type="button" class="tr spot chrow" data-ch="${o.c}" aria-label="S'entraîner sur ${C.esc(chName(o.c))}">${prow(C.esc(chName(o.c)), o.n, o.avg)}</button>`).join('') : '<div class="pad2 mut">Aucune donnée sur cette période.</div>'}
         ${chapters.length > 8 ? `<div class="linkrow"><button class="linkbtn" id="allch">${F.allCh ? 'Voir moins' : `Tous les chapitres (${chapters.length})`}</button></div>` : ''}</div>
         ${shownCh.length ? '<p class="mut note2">Touche un chapitre pour t\'entraîner dessus.</p>' : ''}</section>
-      <h2>Répétition espacée <small class="mut">toutes périodes</small></h2><section class="grp"><div class="pad2">
-        <div class="boxes" role="img" aria-label="Répartition des QCM par boîte">${lt.boxes.map((n, i) => { const m = Math.max(1, ...lt.boxes); return `<div><i style="height:${Math.round(n / m * 100)}%" title="${n} QCM"></i><b>${n}</b><span>${INTERVALS[i]} j</span></div>`; }).join('')}</div>
-        <p class="mut num" style="margin-top:12px">${lt.due} à revoir maintenant, ${lt.soon} dans les 7 jours, ${unseen} jamais vu${C.plural(unseen, '', 's')}.</p></div></section>
+      <h2>Répétition espacée <small class="mut">stabilité de la mémoire (FSRS)</small></h2><section class="grp"><div class="pad2">
+        <div class="boxes" role="img" aria-label="Répartition des QCM par boîte">${lt.boxes.map((n, i) => { const m = Math.max(1, ...lt.boxes); return `<div><i style="height:${Math.round(n / m * 100)}%" title="${n} QCM"></i><b>${n}</b><span>${['< 2 j', '2–4 j', '4–8 j', '8–16 j', '16–32 j', '32 j +'][i]}</span></div>`; }).join('')}</div>
+        <p class="mut num" style="margin-top:12px">${lt.due} à revoir maintenant, ${lt.soon} dans les 7 jours, ${unseen} jamais vu${C.plural(unseen, '', 's')}.${(() => { const r = retention(S.stats); return r == null ? '' : ` Rétention estimée aujourd'hui : <b>${Math.round(r * 100)} %</b> (visée : ${Math.round((S.settings.retention || 0.9) * 100)} %).`; })()}</p>
+        <p class="mut" style="font-size:16px">La stabilité est la durée au bout de laquelle tu as encore 90 % de chances de te souvenir d'un QCM. Elle grandit à chaque bonne réponse.</p></div></section>
     </div></div>
     ${exams.length ? `<h2>Examens blancs</h2><section class="grp"><div class="tbl st">${exams.map(s => { const r = s.max ? s.score / s.max : 0; return `<button type="button" class="tr spot exrow" data-id="${C.esc(s.id)}">${prow(fmtWhen(s.updatedTs), `${C.fmt(s.score)} / ${s.max}`, r)}</button>`; }).join('')}</div></section>` : ''}
     ${st.hardest.length ? `<h2>QCM les plus difficiles <small class="mut">au moins 2 réponses</small></h2><div>${st.hardest.map(h => { const it = S.byId.get(h.id); if (!it) return ''; return `<button type="button" class="item spot hd" data-id="${C.esc(h.id)}"><div class="row between"><span>${C.esc(it.q.slice(0, 80))}…</span><span class="badge ${h.avg < .4 ? 'ko' : 'wa'}">${C.fmt(h.avg)}</span></div><small>${h.n} réponses, ${C.esc(C.tutLabel(it))}</small></button>`; }).join('')}</div>` : ''}`}
@@ -95,15 +104,16 @@ function renderOverview(box, attempts) {
   box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(+b.dataset.ch));
   box.querySelectorAll('.exrow').forEach(b => b.onclick = () => C.openSession(b.dataset.id));
   box.querySelectorAll('.hd').forEach(b => b.onclick = () => C.reviewItem(b.dataset.id));
+  renderPrediction(C.$('#pred'));
   const csv = C.$('#csv'); if (csv) csv.onclick = () => C.exportCSV();
 }
 
 /* ---------- historique ---------- */
 function rows() {
-  const S = C.S, out = S.sessions.map(s => ({ id: s.id, mode: s.mode, ts: s.updatedTs || s.createdTs || 0, status: s.status, answered: s.answered || 0, max: s.max || s.ids.length, score: s.score || 0, mins: s.mins, kind: 'rec' }));
+  const S = C.S, out = S.sessions.map(s => ({ id: s.id, mode: s.mode, ts: s.updatedTs || s.createdTs || 0, status: s.status, answered: s.answered || 0, max: s.max || s.ids.length, score: s.score || 0, mins: s.mins, label: s.label || '', sim: !!s.sim, kind: 'rec' }));
   if (S.pending && S.pending.endAt) {
     const p = S.pending, n = Object.values(p.picked || {}).filter(a => a && a.length).length;
-    out.push({ id: 'pending-exam', mode: 'exam', ts: p.startTs || 0, status: 'active', answered: n, max: (p.ids || []).length, score: 0, kind: 'pending', endAt: p.endAt, race: !!p.race, pausedAt: p.pausedAt });
+    out.push({ id: 'pending-exam', mode: 'exam', ts: p.startTs || 0, status: 'active', answered: n, max: (p.ids || []).length, score: 0, kind: 'pending', endAt: p.endAt, race: !!p.race, pausedAt: p.pausedAt, label: p.sim ? 'Simulation concours' : '' });
   }
   return out.sort((a, b) => b.ts - a.ts);
 }
@@ -111,7 +121,7 @@ function renderHistory(box) {
   const all = rows(), list = all.filter(r => (H.status === 'all' || r.status === H.status) && (H.mode === 'all' || r.mode === H.mode));
   H.sel = new Set([...H.sel].filter(id => all.some(r => r.id === id)));
   const paused = all.filter(r => r.status === 'active');
-  const label = r => (r.kind === 'pending' ? (r.race ? 'Course' : 'Examen en cours') : C.modeLabel(r.mode));
+  const label = r => (r.kind === 'pending' ? (r.race ? 'Course' : r.label ? r.label + ' en cours' : 'Examen en cours') : r.label || C.modeLabel(r.mode));
   const rowHtml = r => {
     const done = r.status === 'done', ratio = r.max ? r.score / r.max : 0;
     const info = r.kind === 'pending'
@@ -120,7 +130,8 @@ function renderHistory(box) {
     const badge = done ? `<span class="badge ${ratio >= .7 ? 'ok' : ratio >= .4 ? 'wa' : 'ko'}">${C.fmt(r.score)} / ${r.max}</span>` : `<span class="badge wa">${r.kind === 'pending' ? 'En cours' : 'En pause'}</span>`;
     const chk = H.selecting ? `<input type="checkbox" class="sw hck" data-id="${C.esc(r.id)}" aria-label="Sélectionner" ${H.sel.has(r.id) ? 'checked' : ''}>` : '';
     const del = H.selecting ? '' : `<button type="button" class="btn hdel ${H.armed === r.id ? 'ko' : ''}" data-id="${C.esc(r.id)}" aria-label="Supprimer cette session">${H.armed === r.id ? 'Confirmer ?' : C.ic('x', { size: 20 })}</button>`;
-    return `<div class="hrow">${chk}<button type="button" class="item spot hopen" data-id="${C.esc(r.id)}"><div class="row between"><span><b>${C.esc(label(r))}</b> · ${C.esc(fmtWhen(r.ts))}</span>${badge}</div><small>${C.esc(info)}</small></button>${del}</div>`;
+    const det = H.selecting ? '' : `<button type="button" class="btn hinfo" data-id="${C.esc(r.id)}" aria-expanded="false" aria-label="Détails de cette session" title="Détails">${C.ic('note', { size: 20 })}</button>`;
+    return `<div class="hrow">${chk}<button type="button" class="item spot hopen" data-id="${C.esc(r.id)}"><div class="row between"><span><b>${C.esc(label(r))}</b> · ${C.esc(fmtWhen(r.ts))}</span>${badge}</div><small>${C.esc(info)}</small></button>${det}${del}</div><div class="hdet" data-for="${C.esc(r.id)}" hidden></div>`;
   };
   box.innerHTML = `
     <div class="row wrap stfilters">${C.seg('hs', [['all', 'Toutes'], ['active', 'En pause'], ['done', 'Terminées']], H.status, '', 'Statut')}
@@ -143,6 +154,11 @@ function renderHistory(box) {
     const r = all.find(x => x.id === id); if (!r) return;
     if (r.kind === 'pending') C.resumeExam(); else if (r.status === 'active') C.resumeSession(id); else C.openSession(id);
   });
+  box.querySelectorAll('.hinfo').forEach(b => b.onclick = async () => {
+    const d = box.querySelector(`.hdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return;
+    const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open));
+    if (open) { d.innerHTML = '<p class="mut">…</p>'; d.innerHTML = await C.sessionDetails(b.dataset.id); }
+  });
   box.querySelectorAll('.hck').forEach(c => c.onchange = () => { c.checked ? H.sel.add(c.dataset.id) : H.sel.delete(c.dataset.id); H.armed = ''; again(); });
   box.querySelectorAll('.hdel').forEach(b => b.onclick = async () => {
     const id = b.dataset.id; if (H.armed !== id) { H.armed = id; return again(); }
@@ -162,18 +178,41 @@ function renderHistory(box) {
 }
 
 /* ---------- récompenses : niveau, badges, maîtrise ---------- */
+const RW = { f: 'all' };
 function renderRewards(box) {
   const { level: L, badges, m } = C.rewards(), S = C.S, { esc, ic, medal } = C;
-  const got = badges.filter(b => b.got).length;
+  const got = badges.filter(b => b.got).length, sc = new Set(S.showcase || []);
   const chs = S.chapters.filter(c => m.ch[c.n]).map(c => ({ c, ...m.ch[c.n] }));
   const count = t => chs.filter(x => x.tier === t).length;
+  const shown = badges.filter(b => RW.f === 'all' || (RW.f === 'got' && b.got) || (RW.f === 'todo' && !b.got) || (RW.f === 'secret' && b.secret));
+  const bdg = b => { const hidden = b.secret && !b.got;
+    return `<div class="bdg ${b.got ? 'got' : ''} ${b.secret ? 'secret' : ''}" title="${esc(hidden ? b.hint : b.desc)}"><span class="bdg-ic">${ic(b.got ? 'trophy' : hidden ? 'lock' : 'lock', { size: 24 })}</span>
+      <b>${hidden ? '???' : esc(b.name)}</b><small>${esc(hidden ? 'Badge secret · ' + b.hint : b.desc)}</small>
+      ${b.prog && !b.got && !hidden ? `<div class="pb"><i style="--p:${(b.prog[0] / b.prog[1]).toFixed(3)}"></i></div><small class="num">${b.prog[0]} / ${b.prog[1]}</small>` : ''}
+      ${b.got ? `<button type="button" class="scbtn ${sc.has(b.id) ? 'on' : ''}" data-sc="${b.id}" aria-pressed="${sc.has(b.id)}" title="Vitrine">${ic('star', { size: 16 })}${sc.has(b.id) ? 'En vitrine' : 'Vitrine'}</button>` : ''}</div>`; };
   box.innerHTML = `<section class="grp"><div class="pad2 lvbig"><span class="lvn num">${L.n}</span><div class="grow"><b>${esc(L.title)}</b>
       <div class="lvbar big"><i style="--p:${L.p.toFixed(3)}"></i></div><small class="num">${L.xp} XP · encore ${L.need} XP pour le niveau ${L.n + 1}</small></div></div>
-    <p class="note2">Chaque réponse rapporte 10 XP × la note, plus 5 XP pour un QCM parfait.</p></section>
+    <p class="note2">Chaque réponse rapporte 10 XP × la note, plus 5 XP pour un QCM parfait. Une bonne carte Vrai/Faux rapporte 2 XP.</p></section>
+    <div class="sech"><h2>Quêtes</h2><span class="mut">les pièces sont gagnées dès qu'une quête est finie</span></div><div id="rwq"><p class="mut">…</p></div>
     <div class="sech"><h2>Badges</h2><span class="mut num">${got} / ${badges.length}</span></div>
-    <div class="badges">${badges.map(b => `<div class="bdg ${b.got ? 'got' : ''}" title="${esc(b.desc)}"><span class="bdg-ic">${ic(b.got ? 'trophy' : 'lock', { size: 24 })}</span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`).join('')}</div>
+    <div class="row wrap" style="gap:8px;margin-bottom:12px">${[['all', 'Tous'], ['got', 'Obtenus'], ['todo', 'À obtenir'], ['secret', 'Secrets']].map(([k, l]) => `<button type="button" class="chip2 ${RW.f === k ? 'on' : ''}" data-rf="${k}">${l}</button>`).join('')}<span class="mut" style="align-self:center;font-size:15px">Touche « Vitrine » sur 3 badges pour les afficher sur l'accueil et dans ton groupe.</span></div>
+    <div class="badges">${shown.map(bdg).join('')}</div>
     <div class="sech"><h2>Maîtrise des chapitres</h2><span class="mut num">${count('or')} or · ${count('argent')} argent · ${count('bronze')} bronze</span></div>
     <p class="mut" style="margin:0 0 6px">Bronze : la moitié des QCM vus, moyenne 50 %. Argent : 80 % vus, moyenne 70 %. Or : tout vu, moyenne 85 %. Touche un chapitre pour l'entraîner.</p>
     <section class="grp" style="margin-top:12px"><div class="tbl st">${chs.map(x => `<button type="button" class="tr spot chrow" data-ch="${x.c.n}"><span><b title="Ch${x.c.n}, ${esc(x.c.name)}">Ch${x.c.n}, ${esc(x.c.name)}</b>${medal(x.tier, 18)}</span><span class="r num">${x.seen}/${x.total}</span><div class="pb" style="--c:${C.colVar(x.avg == null ? '' : C.colorFor(x.avg))}"><i style="--p:${x.avg || 0}"></i></div><span class="r num">${x.avg == null ? '—' : Math.round(x.avg * 100) + ' %'}</span></button>`).join('') || '<p class="pad2 mut">Importe une base de QCM pour voir tes chapitres.</p>'}</div></section>`;
   box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(+b.dataset.ch));
+  box.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => { RW.f = b.dataset.rf; renderRewards(box); });
+  box.querySelectorAll('[data-sc]').forEach(b => b.onclick = async () => {
+    const cur = new Set(S.showcase || []), id = b.dataset.sc;
+    if (cur.has(id)) cur.delete(id); else { if (cur.size >= 3) return C.toast('La vitrine contient 3 badges : retires-en un d\'abord.'); cur.add(id); }
+    await C.saveShowcase([...cur]); renderRewards(box);
+  });
+  renderQuests(box.querySelector('#rwq'));
+}
+async function renderQuests(el) {
+  const { g, prog, done } = await C.questsState(); if (!el.isConnected) return;
+  const { esc, ic } = C;
+  const row = q => { const v = prog.get(q.id), ok = done.has(q.id); return `<div class="qrow ${ok ? 'ok' : ''}"><span class="grow">${esc(q.title)}</span><span class="num mut">${ok ? ic('check', { size: 16 }) : `${v}/${q.goal}`}</span><span class="num qrw">+${q.reward}</span><div class="pb"><i style="--p:${(v / q.goal).toFixed(3)}"></i></div></div>`; };
+  el.innerHTML = `<section class="grp"><div class="ghead"><span>${ic('gift', { size: 18 })} Aujourd'hui</span><span>bonus si les 3 sont faites : +30</span></div><div class="qlist2">${g.daily.map(row).join('')}</div></section>
+    <section class="grp"><div class="ghead"><span>${ic('calendar', { size: 18 })} Cette semaine</span><span>bonus si les 3 sont faites : +100</span></div><div class="qlist2">${g.weekly.map(row).join('')}</div></section>`;
 }
