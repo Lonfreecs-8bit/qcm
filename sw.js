@@ -4,7 +4,7 @@
 const CACHE = 'qcm-trainer-v10';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'app.js', 'db.js', 'scoring.js', 'scheduler.js', 'validate.js', 'select.js',
-  'icons.js', 'motion.js', 'stats.js', 'analytics.js', 'backup.js', 'history.js', 'palette.js', 'config.js', 'cloud.js', 'group.js', 'gamify.js', 'recommend.js', 'train.js', 'fx.js', 'intro.js', 'intro-scenes.js', 'themes.js', 'bgfx.js', 'shop.js', 'study.js', 'fsrs.js', 'traps.js', 'search.js', 'learn.js', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2',
+  'icons.js', 'motion.js', 'stats.js', 'analytics.js', 'backup.js', 'history.js', 'palette.js', 'config.js', 'cloud.js', 'group.js', 'gamify.js', 'recommend.js', 'train.js', 'fx.js', 'intro.js', 'intro-scenes.js', 'themes.js', 'bgfx.js', 'shop.js', 'study.js', 'fsrs.js', 'traps.js', 'search.js', 'learn.js', 'plan.js', 'predict.js', 'print.js', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2',
   'fonts/atkinson-hyperlegible-400.woff2', 'fonts/atkinson-hyperlegible-700.woff2', 'fonts/opendyslexic-400.woff2', 'fonts/opendyslexic-700.woff2', 'fonts/lexend-400.woff2', 'fonts/lexend-700.woff2', 'fonts/literata-400.woff2', 'fonts/literata-700.woff2'];
 
 self.addEventListener('install', e => {

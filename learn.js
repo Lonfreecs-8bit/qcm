@@ -130,7 +130,7 @@ export function viewSearch() {
           <span class="sq">${markHTML(esc(short(it.q, 220)), SR.q)}</span>${hit.slice(0, 2).map(l => `<small class="sp"><b>${l}.</b> ${markHTML(esc(short(it.p[l], 140)), SR.q)}</small>`).join('')}</button>`; }).join('')}</div>
       ${res.length > 150 ? `<p class="mut">… et ${res.length - 150} autres : précise ta recherche.</p>` : ''}`;
     box.querySelectorAll('.sitem').forEach(b => b.onclick = () => C.reviewItem(S.byId.get(b.dataset.id), 'search'));
-    const g = C.$('#sgo'); if (g) g.onclick = () => C.startSession('train', shuffle(can).slice(0, 60), 'train');
+    const g = C.$('#sgo'); if (g) g.onclick = () => C.startSession('train', shuffle(can).slice(0, 60), 'train', `Recherche « ${SR.q.trim()} »`);
   };
   let t = 0;
   C.$('#sq').oninput = e => { SR.q = e.target.value; clearTimeout(t); t = setTimeout(run, 120); };
@@ -199,7 +199,7 @@ export async function renderTraps(box) {
       <small>${t.cocheTort ? `cochée à tort ×${t.cocheTort}` : ''}${t.cocheTort && t.oubli ? ' · ' : ''}${t.oubli ? `oubliée ×${t.oubli}` : ''} · elle est <b>${truth(it, t.l) ? 'vraie' : 'fausse'}</b> · ${esc(short(it.q, 70))}</small></button>`).join('')}</div>`).join('')}`;
   box.querySelectorAll('.trap').forEach(b => b.onclick = () => C.reviewItem(S.byId.get(b.dataset.id), 'errors'));
   const a = box.querySelector('#trtf'); if (a) a.onclick = () => C.go('tf/traps');
-  const q = box.querySelector('#trqcm'); if (q) q.onclick = () => { const ids = [...new Set(list.map(t => t.id))].map(id => S.byId.get(id)).filter(C.scorable); C.startSession('errors', shuffle(ids).slice(0, 40), 'errors'); };
+  const q = box.querySelector('#trqcm'); if (q) q.onclick = () => { const ids = [...new Set(list.map(t => t.id))].map(id => S.byId.get(id)).filter(C.scorable); C.startSession('errors', shuffle(ids).slice(0, 40), 'errors', 'Pièges récurrents'); };
 }
 
 /* ================= CARNET : MES QCM ================= */
@@ -217,7 +217,7 @@ export function renderMine(box) {
       : '<section class="grp"><div class="pad2"><p class="mut">Rien ici pour l\'instant. Après une correction, mets un QCM en favori, ajoute une étiquette, une note, ou marque-le « À demander au tuteur ».</p></div></section>'}`;
   box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { MF.f = b.dataset.f; renderMine(box); });
   box.querySelectorAll('.mine').forEach(b => b.onclick = () => C.reviewItem(S.byId.get(b.dataset.id), 'errors'));
-  const r = box.querySelector('#mrev'); if (r) r.onclick = () => C.startSession('errors', list.map(n => S.byId.get(n.id)).filter(C.scorable), 'errors');
+  const r = box.querySelector('#mrev'); if (r) r.onclick = () => C.startSession('errors', list.map(n => S.byId.get(n.id)).filter(C.scorable), 'errors', 'Mes QCM' + (MF.f === 'all' ? '' : MF.f === 'fav' ? ' : favoris' : MF.f === 'tutor' ? ' : à demander au tuteur' : MF.f === 'text' ? ' : avec une note' : ' : ' + MF.f));
   const csv = box.querySelector('#mcsv'); if (csv) csv.onclick = () => {
     const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
     const rows = [['id', 'examen', 'question', 'chapitre', 'favori', 'tuteur', 'etiquettes', 'page', 'note'].join(';'), ...list.map(n => { const it = S.byId.get(n.id); return [it.id, it.exam, it.n, chName(it), n.fav ? 'oui' : '', n.tutor ? 'oui' : '', (n.tags || []).join(' '), n.page || '', n.text || ''].map(q).join(';'); })];

@@ -46,6 +46,13 @@ const prow = (name, n, avg, extra = '') => {
   return `<span><i class="dot" style="background:${C.colVar(c)}"></i><b>${name}</b></span><span class="r">${n}</span><div class="pb" style="--c:${C.colVar(c)}"><i style="--p:${avg == null ? 0 : avg}"></i></div><span class="r" style="color:${avg == null ? 'var(--mut)' : C.colVar(c)}">${avg == null ? '—' : Math.round(avg * 100) + ' %'}</span>${extra}`;
 };
 
+async function renderPrediction(el) {
+  if (!el) return; const p = await C.predict(); if (!el.isConnected) return;
+  el.innerHTML = p.ok ? `<div class="ghead"><span>${C.ic('target', { size: 18 })} Prévision au concours</span><span>2 000 concours simulés</span></div>
+    <div class="pad2 pred"><b class="num">${C.fmt(p.median)}<small> / ${p.total}</small></b><span class="num mut">entre ${C.fmt(p.lo)} et ${C.fmt(p.hi)} dans 8 cas sur 10</span>
+    <p class="mut" style="font-size:16px;margin:8px 0 0">D'après tes réponses des 60 derniers jours, bloc par bloc, avec la répartition réelle de l'examen. Les blocs peu travaillés sont estimés d'après tes premières rencontres avec un QCM.</p></div>`
+    : `<div class="ghead"><span>${C.ic('target', { size: 18 })} Prévision au concours</span></div><div class="pad2"><p class="mut" style="margin:0">${C.esc(p.reason)}</p></div>`;
+}
 function renderOverview(box, attempts) {
   const S = C.S, st = computeStats(attempts, S.byId, { period: F.period, mode: F.mode });
   const tl = timeline(attempts, { period: F.period, mode: F.mode });
@@ -59,7 +66,7 @@ function renderOverview(box, attempts) {
   const exams = S.sessions.filter(s => s.mode === 'exam' && s.status === 'done').sort((a, b) => (a.updatedTs || 0) - (b.updatedTs || 0)).slice(-10);
   const conf = [['sure', 'Sûr'], ['mid', 'Moyen'], ['doubt', 'Doute'], ['none', 'Aucune']].filter(([k]) => st.byConf[k] && st.byConf[k].n);
   const kp = (label, val, small = '') => `<div><label>${label}</label><b>${val}${small ? `<small> ${small}</small>` : ''}</b></div>`;
-  box.innerHTML = `
+  box.innerHTML = `<section class="grp predc" id="pred" style="margin-top:0;margin-bottom:18px"></section>
     <div class="row wrap stfilters">${C.seg('sp', [['7', '7 j'], ['30', '30 j'], ['90', '90 j'], ['0', 'Tout']], String(F.period), '', 'Période')}
       <select id="sm" aria-label="Mode">${MODES.map(([v, l]) => `<option value="${v}" ${v === F.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${empty ? '<section class="grp"><div class="pad2"><p class="mut">Aucune réponse enregistrée pour le moment. Tes statistiques apparaîtront dès ta première séance.</p></div></section>' : `
@@ -96,15 +103,16 @@ function renderOverview(box, attempts) {
   box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(+b.dataset.ch));
   box.querySelectorAll('.exrow').forEach(b => b.onclick = () => C.openSession(b.dataset.id));
   box.querySelectorAll('.hd').forEach(b => b.onclick = () => C.reviewItem(b.dataset.id));
+  renderPrediction(C.$('#pred'));
   const csv = C.$('#csv'); if (csv) csv.onclick = () => C.exportCSV();
 }
 
 /* ---------- historique ---------- */
 function rows() {
-  const S = C.S, out = S.sessions.map(s => ({ id: s.id, mode: s.mode, ts: s.updatedTs || s.createdTs || 0, status: s.status, answered: s.answered || 0, max: s.max || s.ids.length, score: s.score || 0, mins: s.mins, kind: 'rec' }));
+  const S = C.S, out = S.sessions.map(s => ({ id: s.id, mode: s.mode, ts: s.updatedTs || s.createdTs || 0, status: s.status, answered: s.answered || 0, max: s.max || s.ids.length, score: s.score || 0, mins: s.mins, label: s.label || '', sim: !!s.sim, kind: 'rec' }));
   if (S.pending && S.pending.endAt) {
     const p = S.pending, n = Object.values(p.picked || {}).filter(a => a && a.length).length;
-    out.push({ id: 'pending-exam', mode: 'exam', ts: p.startTs || 0, status: 'active', answered: n, max: (p.ids || []).length, score: 0, kind: 'pending', endAt: p.endAt, race: !!p.race, pausedAt: p.pausedAt });
+    out.push({ id: 'pending-exam', mode: 'exam', ts: p.startTs || 0, status: 'active', answered: n, max: (p.ids || []).length, score: 0, kind: 'pending', endAt: p.endAt, race: !!p.race, pausedAt: p.pausedAt, label: p.sim ? 'Simulation concours' : '' });
   }
   return out.sort((a, b) => b.ts - a.ts);
 }
@@ -112,7 +120,7 @@ function renderHistory(box) {
   const all = rows(), list = all.filter(r => (H.status === 'all' || r.status === H.status) && (H.mode === 'all' || r.mode === H.mode));
   H.sel = new Set([...H.sel].filter(id => all.some(r => r.id === id)));
   const paused = all.filter(r => r.status === 'active');
-  const label = r => (r.kind === 'pending' ? (r.race ? 'Course' : 'Examen en cours') : C.modeLabel(r.mode));
+  const label = r => (r.kind === 'pending' ? (r.race ? 'Course' : r.label ? r.label + ' en cours' : 'Examen en cours') : r.label || C.modeLabel(r.mode));
   const rowHtml = r => {
     const done = r.status === 'done', ratio = r.max ? r.score / r.max : 0;
     const info = r.kind === 'pending'
@@ -121,7 +129,8 @@ function renderHistory(box) {
     const badge = done ? `<span class="badge ${ratio >= .7 ? 'ok' : ratio >= .4 ? 'wa' : 'ko'}">${C.fmt(r.score)} / ${r.max}</span>` : `<span class="badge wa">${r.kind === 'pending' ? 'En cours' : 'En pause'}</span>`;
     const chk = H.selecting ? `<input type="checkbox" class="sw hck" data-id="${C.esc(r.id)}" aria-label="Sélectionner" ${H.sel.has(r.id) ? 'checked' : ''}>` : '';
     const del = H.selecting ? '' : `<button type="button" class="btn hdel ${H.armed === r.id ? 'ko' : ''}" data-id="${C.esc(r.id)}" aria-label="Supprimer cette session">${H.armed === r.id ? 'Confirmer ?' : C.ic('x', { size: 20 })}</button>`;
-    return `<div class="hrow">${chk}<button type="button" class="item spot hopen" data-id="${C.esc(r.id)}"><div class="row between"><span><b>${C.esc(label(r))}</b> · ${C.esc(fmtWhen(r.ts))}</span>${badge}</div><small>${C.esc(info)}</small></button>${del}</div>`;
+    const det = H.selecting ? '' : `<button type="button" class="btn hinfo" data-id="${C.esc(r.id)}" aria-expanded="false" aria-label="Détails de cette session" title="Détails">${C.ic('note', { size: 20 })}</button>`;
+    return `<div class="hrow">${chk}<button type="button" class="item spot hopen" data-id="${C.esc(r.id)}"><div class="row between"><span><b>${C.esc(label(r))}</b> · ${C.esc(fmtWhen(r.ts))}</span>${badge}</div><small>${C.esc(info)}</small></button>${det}${del}</div><div class="hdet" data-for="${C.esc(r.id)}" hidden></div>`;
   };
   box.innerHTML = `
     <div class="row wrap stfilters">${C.seg('hs', [['all', 'Toutes'], ['active', 'En pause'], ['done', 'Terminées']], H.status, '', 'Statut')}
@@ -143,6 +152,11 @@ function renderHistory(box) {
     if (H.selecting) { H.sel.has(id) ? H.sel.delete(id) : H.sel.add(id); H.armed = ''; return again(); }
     const r = all.find(x => x.id === id); if (!r) return;
     if (r.kind === 'pending') C.resumeExam(); else if (r.status === 'active') C.resumeSession(id); else C.openSession(id);
+  });
+  box.querySelectorAll('.hinfo').forEach(b => b.onclick = async () => {
+    const d = box.querySelector(`.hdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return;
+    const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open));
+    if (open) { d.innerHTML = '<p class="mut">…</p>'; d.innerHTML = await C.sessionDetails(b.dataset.id); }
   });
   box.querySelectorAll('.hck').forEach(c => c.onchange = () => { c.checked ? H.sel.add(c.dataset.id) : H.sel.delete(c.dataset.id); H.armed = ''; again(); });
   box.querySelectorAll('.hdel').forEach(b => b.onclick = async () => {

@@ -21,6 +21,9 @@ import * as Shop from './shop.js';
 import * as BG from './bgfx.js';
 import * as Study from './study.js';
 import * as Learn from './learn.js';
+import * as Plan from './plan.js';
+import * as Print from './print.js';
+import { predict } from './predict.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -236,13 +239,13 @@ const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split(
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
-  if (view !== 'q') { Study.padUnmount(); Study.padReset(); if (Study.hlOn()) Study.setHl(false); }
+  if (view !== 'q') { Study.padUnmount(); Study.padReset(); if (Study.hlOn()) Study.setHl(false); if (document.body.classList.contains('sim')) { document.body.classList.remove('sim'); FX.setSound(S.prefs.sound !== 'off'); } }
   V[view](arg);
   window.scrollTo(0, 0);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
@@ -266,11 +269,11 @@ function importCard() {
     <p style="margin-top:14px"><button type="button" class="btn pri big block brk" id="p-fbase">${ic('upload')}Choisir le fichier</button><input id="fbase" type="file" accept=".json,application/json" hidden></p><div id="prev"></div></div></div>`;
 }
 function resumeCard() {
-  const rows = S.sessions.filter(x => x.status === 'active').sort((a, b) => b.updatedTs - a.updatedTs).map(x => ({ id: x.id, t: MODE_LABEL[x.mode] || x.mode, ts: x.updatedTs, a: x.answered, m: x.max }));
+  const rows = S.sessions.filter(x => x.status === 'active').sort((a, b) => b.updatedTs - a.updatedTs).map(x => ({ id: x.id, t: x.label || MODE_LABEL[x.mode] || x.mode, ts: x.updatedTs, a: x.answered, m: x.max }));
   if (S.pending && S.pending.endAt) rows.unshift({ id: 'pending-exam', t: S.pending.race ? 'Course' : 'Examen en cours', ts: S.pending.startTs, a: Object.values(S.pending.picked || {}).filter(p => p && p.length).length, m: (S.pending.ids || []).length });
   if (!rows.length) return '';
   const when = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `<section class="grp hresume" id="resume"><div class="ghead"><span>À reprendre</span><a href="#/stats/history">Historique</a></div>${rows.slice(0, 2).map(r => `<button type="button" class="tr spot rsrow" data-id="${esc(r.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span class="rs1"><b>${esc(r.t)}</b><small class="mut">${esc(when(r.ts))} · ${r.a}/${r.m} répondues</small></span><span class="badge wa">Reprendre</span></button>`).join('')}</section>`;
+  return `<section class="grp hresume" id="resume"><div class="ghead"><span>À reprendre</span><a href="#/stats/history">Historique</a></div>${rows.slice(0, 2).map(r => `<div class="rsline"><button type="button" class="tr spot rsrow" data-id="${esc(r.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span class="rs1"><b>${esc(r.t)}</b><small class="mut">${esc(when(r.ts))} · ${r.a}/${r.m} répondues</small></span><span class="badge wa">Reprendre</span></button><button type="button" class="btn ico rsinfo" data-id="${esc(r.id)}" aria-expanded="false" aria-label="Détails de cette session" title="C'est quoi ?">${ic('note', { size: 18 })}</button></div><div class="rsdet" data-for="${esc(r.id)}" hidden></div>`).join('')}</section>`;
 }
 function viewHome() {
   const v = $('#view'), n = scorables().length;
@@ -302,6 +305,7 @@ function viewHome() {
         <div><label>Série</label><b>${st}<small> j</small></b><div class="days" aria-label="7 derniers jours">${days.map(x => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div></div>
         <div><label>Dernier blanc</label><b>${S.lastExam ? fmt(S.lastExam.score) : '—'}${S.lastExam ? `<small> / ${S.lastExam.max}</small>` : ''}</b></div></section>
       ${resumeCard()}
+      <section class="grp hplan" id="hplan" hidden></section>
       <section class="grp hgroup" id="hgroup" hidden></section>
       <section class="grp hblocks"><div class="ghead"><span title="${esc(info)}">Blocs</span><span class="num" title="${esc(info)}">${n} QCM</span></div><div class="tbl scroll-in" role="table" aria-label="Progression par bloc">
         ${need.map((o, i) => { const pct = o.avg == null ? 0 : Math.round(o.avg * 100), c = o.avg == null ? '' : colorFor(o.avg), t = m.blk[o.b] && m.blk[o.b].tier;
@@ -309,10 +313,16 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup'));
+  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan'));
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
+  v.querySelectorAll('.rsinfo').forEach(b => b.onclick = async () => { const d = v.querySelector(`.rsdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return; const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) d.innerHTML = await sessionDetails(b.dataset.id); });
   v.querySelectorAll('.hb').forEach(a => a.onclick = () => { S.filters.blks = [a.dataset.b]; S.filters.chs = []; S.filters.tab = 'ch'; S.filters.q = ''; });
-  $('#daily').onclick = () => startSession('daily', buildDaily(plan), 'home');
+  $('#daily').onclick = async () => {
+    let prefer = null;
+    try { const pl = await Plan.current(); const order = [...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))]; const rank = new Map(); order.forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
+      prefer = plan.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id); } catch (e) { console.error(e); }
+    startSession('daily', buildDaily(plan, Math.random, prefer), 'home', 'Séance du jour');
+  };
   $('#gtrain').onclick = () => go('train');
   $('#gexam').onclick = () => go('exam');
   if (first) {
@@ -322,12 +332,12 @@ function viewHome() {
 }
 
 /* ---------- SESSIONS ---------- */
-function startSession(mode, list, tab) {
+function startSession(mode, list, tab, label = '') {
   if (!list.length) return toast('Aucun QCM à traiter.');
-  S.session = { id: newId(), createdTs: Date.now(), mode, tab, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now() };
+  S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now() };
   go('q');
 }
-async function startExamSession(list, saved) {
+async function startExamSession(list, saved, sim = null) {
   // On ne garde que les QCM encore présents dans la base, et on construit list et ans à partir des MÊMES ids
   // (sinon les réponses se décalent d'une question quand un QCM a disparu).
   const ids = saved ? saved.ids.filter(id => S.byId.has(id)) : [];
@@ -339,8 +349,9 @@ async function startExamSession(list, saved) {
     startTs: saved.startTs + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     endAt: saved.endAt + (saved.pausedAt && !saved.race ? Math.max(0, Date.now() - saved.pausedAt) : 0),
     ans: ids.map(id => ({ picked: (saved.picked && saved.picked[id]) || [], strike: ((saved.struck && saved.struck[id]) || []).slice(), conf: null, done: false, score: null })),
+    sim: saved.sim || null, label: saved.sim ? 'Simulation concours' : 'Examen blanc',
   } : {
-    mode: 'exam', tab: 'exam', list, i: 0, startTs: Date.now(), endAt: Date.now() + EXAM_MIN * 60000, id: newId(), createdTs: Date.now(),
+    mode: 'exam', tab: 'exam', list, i: 0, startTs: Date.now(), endAt: Date.now() + EXAM_MIN * 60000, id: newId(), createdTs: Date.now(), sim, label: sim ? 'Simulation concours' : 'Examen blanc',
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })),
   };
   saveExam(); go('q');
@@ -348,7 +359,7 @@ async function startExamSession(list, saved) {
 const saveExam = () => {
   const s = S.session; if (!s || s.mode !== 'exam') return;
   const picked = {}, struck = {}; s.list.forEach((it, k) => { picked[it.id] = s.ans[k].picked; if (s.ans[k].strike && s.ans[k].strike.length) struck[it.id] = s.ans[k].strike; });
-  const rec = { ids: s.list.map(i => i.id), picked, struck, startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
+  const rec = { ids: s.list.map(i => i.id), picked, struck, sim: s.sim || null, startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
   S.pending = rec; // toujours à jour : « Reprendre » repart des dernières réponses, pas de celles du chargement de la page
   DB.kvSet('examSession', rec).catch(e => console.error(e));
 };
@@ -364,6 +375,8 @@ function persistSession(final = false) {
     ans: s.ans.map(a => ({ p: a.picked.slice(), c: a.conf || null, d: a.done ? 1 : 0, s: a.score, f: a.fautes, ...(a.strike && a.strike.length ? { x: a.strike.slice() } : {}) })), answered: s.mode === 'exam' ? s.ans.filter(a => a.picked.length).length : done.length,
     status: complete ? 'done' : 'active', score: done.reduce((t, a) => t + (a.score || 0), 0), max: s.list.length };
   if (s.mins != null) rec.mins = s.mins;
+  if (s.label) rec.label = s.label;
+  if (s.sim) rec.sim = { noBack: !!s.sim.noBack, discreet: !!s.sim.discreet, leaves: s.sim.leaves || 0, t: s.sim.t || {} };
   const k = S.sessions.findIndex(x => x.id === s.id); if (k >= 0) S.sessions[k] = rec; else S.sessions.push(rec);
   return DB.sessPut(rec).catch(e => console.error(e));
 }
@@ -377,7 +390,7 @@ async function resumeSession(id) {
   const ans = keep.map(([, k]) => { const a = rec.ans[k] || {}; return { picked: (a.p || []).slice(), conf: a.c || null, done: !!a.d, score: a.s == null ? null : a.s, fautes: a.f, strike: (a.x || []).slice() }; });
   let i = keep.findIndex(([, k]) => k === rec.i); if (i < 0) i = 0;
   if (ans[i].done) { const f = ans.findIndex(a => !a.done); if (f >= 0) i = f; }
-  S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', list, i, ans, startTs: Date.now() };
+  S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', label: rec.label || '', list, i, ans, startTs: Date.now() };
   if (ans.every(a => a.done)) { await persistSession(true); return go('result'); }
   go('q');
 }
@@ -386,7 +399,7 @@ function openSession(id) {
   const rec = S.sessions.find(x => x.id === id); if (!rec) return toast('Session introuvable.');
   const keep = rec.ids.map((qid, k) => [qid, k]).filter(([qid]) => S.byId.has(qid));
   if (!keep.length) return toast('Les QCM de cette session ne sont plus dans la base.');
-  S.session = { id, mode: rec.mode, tab: 'stats', fromHistory: true, mins: rec.mins, list: keep.map(([qid]) => S.byId.get(qid)), i: 0, startTs: Date.now(),
+  S.session = { id, mode: rec.mode, tab: 'stats', fromHistory: true, mins: rec.mins, sim: rec.sim || null, label: rec.label || '', list: keep.map(([qid]) => S.byId.get(qid)), i: 0, startTs: Date.now(),
     ans: keep.map(([, k]) => { const a = rec.ans[k] || {}; return { picked: (a.p || []).slice(), conf: a.c || null, done: !!a.d, score: a.s == null ? 0 : a.s, fautes: a.f || 0 }; }) };
   go('result');
 }
@@ -424,12 +437,23 @@ function viewExam() {
     <section class="grp"><div class="pad2"><p class="mut">Pas de correction avant la fin. Barème : 0 faute = 1, 1 faute = 0,5, 2 fautes = 0,2, 3 fautes ou plus = 0.</p>
     <div style="margin-top:16px;display:grid;gap:12px">${hasPending ? `<button class="btn pri big block brk" id="resume">Reprendre l'examen en cours<kbd>↵</kbd></button><button class="btn big block" id="drop">Abandonner et recommencer</button>`
       : `<button class="btn pri big block brk" id="start">Démarrer le chrono<kbd>↵</kbd></button>`}</div></div></section>
+    ${hasPending ? '' : `<section class="grp"><div class="ghead"><span>${ic('target', { size: 18 })} Simulation concours</span><span>conditions réelles</span></div><div class="pad2">
+      <p class="mut" style="margin-top:0">Grille de réponses façon feuille de concours, plein écran, sans Doudou, fond animé ni son. Les sorties de l'app sont comptées et le bilan donne le temps par question.</p>
+      <div class="simopts"><span class="lb">Retour en arrière</span>${seg('simback', [['yes', 'Autorisé'], ['no', 'Interdit']], S.simPrefs?.noBack ? 'no' : 'yes', '', 'Retour en arrière')}
+        <span class="lb">Chrono</span>${seg('simtm', [['show', 'Visible'], ['discreet', 'Discret']], S.simPrefs?.discreet ? 'discreet' : 'show', '', 'Chrono')}</div>
+      <button class="btn big block brk" id="simstart" style="margin-top:14px">${ic('target', { size: 20 })}Lancer la simulation</button></div></section>`}
     ${S.lastExam ? `<p class="mut num" style="margin-top:16px">Dernier résultat : ${fmt(S.lastExam.score)} / ${S.lastExam.max} le ${new Date(S.lastExam.ts).toLocaleDateString('fr-FR')}.</p>` : ''}</div>`;
   const fresh = () => startExamSession(pickExam(S.items, S.stats, Math.random, S.examBlocks));
   if (hasPending) {
     $('#resume').onclick = () => startExamSession(null, S.pending);
     $('#drop').onclick = async () => { await DB.kvDel('examSession'); S.pending = null; fresh(); };
-  } else $('#start').onclick = fresh;
+  } else {
+    $('#start').onclick = fresh;
+    S.simPrefs ||= { noBack: false, discreet: false };
+    bindSeg($('#simback'), x => { S.simPrefs.noBack = x === 'no'; }); bindSeg($('#simtm'), x => { S.simPrefs.discreet = x === 'discreet'; });
+    $('#simstart').onclick = () => { try { if (document.fullscreenEnabled && !document.fullscreenElement && !matchMedia('(display-mode: standalone)').matches) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) { /* plein écran indisponible */ }
+      startExamSession(pickExam(S.items, S.stats, Math.random, S.examBlocks), null, { noBack: S.simPrefs.noBack, discreet: S.simPrefs.discreet, leaves: 0, t: {} }); };
+  }
 }
 
 /* ---------- QUESTION ---------- */
@@ -452,7 +476,8 @@ function viewQuestion() {
   if (!s || !s.list.length) { S.session = null; return go('home'); }
   const exam = s.mode === 'exam';
   v.innerHTML = `<div class="qwrap"><div class="prog" id="prog" aria-hidden="true"><i></i></div><div class="crumb" id="crumb"></div>
-    ${exam ? `<div class="knav" id="knav" role="group" aria-label="Aller à la question">${s.list.map((_, k) => `<button type="button" class="kn" data-k="${k}" aria-label="Question ${k + 1}">${k + 1}</button>`).join('')}</div>` : ''}
+    ${s.sim ? '<div class="sheet" id="sheet" hidden aria-label="Grille de réponses"></div>' : ''}
+    ${exam && !s.sim ? `<div class="knav" id="knav" role="group" aria-label="Aller à la question">${s.list.map((_, k) => `<button type="button" class="kn" data-k="${k}" aria-label="Question ${k + 1}">${k + 1}</button>`).join('')}</div>` : ''}
     ${s.race ? '<div class="racebar" id="racebar" aria-label="Progression de la course"></div>' : ''}
     <div class="qgrid" id="qgrid"><div class="qmain" id="qmain"><div class="qhost" id="qhost"></div></div><aside class="panel in" id="panel" hidden aria-label="Correction"></aside></div>
     <div class="dock" id="dock"></div></div>`;
@@ -470,14 +495,18 @@ function viewQuestion() {
     if (e.target.closest('#pmore')) { const p = $('#panel'), o = !p.classList.contains('open'); p.classList.toggle('open', o); e.target.closest('#pmore').setAttribute('aria-expanded', String(o)); fitQuestion(); }
   };
   const nav = $('#knav'); if (nav) nav.onclick = e => { const b = e.target.closest('.kn'); if (b) { const k = +b.dataset.k; if (k !== S.session.i) goTo(k, k > S.session.i ? 1 : -1); } };
-  $('#crumb').onclick = e => { if (e.target.closest('#quit')) quit(); else if (e.target.closest('#t-hl')) Study.setHl(!Study.hlOn()); else if (e.target.closest('#t-pad')) Study.togglePad(); };
+  $('#crumb').onclick = e => { if (e.target.closest('#quit')) quit(); else if (e.target.closest('#t-sheet')) toggleSheet(); else if (e.target.closest('#tm') && S.session && S.session.sim) { S.session.sim.peek = Date.now() + 3000; tickTimer(); } else if (e.target.closest('#t-hl')) Study.setHl(!Study.hlOn()); else if (e.target.closest('#t-pad')) Study.togglePad(); };
+  document.body.classList.toggle('sim', !!s.sim);
+  if (s.sim) { FX.setSound(false); bindSheet(); }
   showQuestion(0, true);
+  if (s.sim) renderSheet();
   if (exam) startTimer();
   if (s.race) mountRaceBar($('#racebar'), s.race);
 }
 
 function showQuestion(dir, first) {
   const s = S.session, a = s.ans[s.i];
+  if (s.sim) { const now = Date.now(); if (s.sim.cur) s.sim.t[s.sim.cur] = (s.sim.t[s.sim.cur] || 0) + (now - (s.sim.enter || now)); s.sim.cur = s.list[s.i].id; s.sim.enter = now; }
   Study.padUnmount();
   if (first) Q.qhost.replaceChildren(qBodyNode(s.i)); else M.swap(Q.qhost, () => qBodyNode(s.i), dir);
   Study.padMount(Q.qhost, s.list[s.i]);
@@ -491,7 +520,7 @@ function updateChrome() {
   const s = S.session, exam = s.mode === 'exam', n = s.list.length;
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
-    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
+    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
     : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
@@ -503,13 +532,39 @@ function renderDock() {
   const s = S.session, a = s.ans[s.i], exam = s.mode === 'exam', d = $('#dock'), last = s.i === s.list.length - 1;
   d.hidden = a.done && !exam;
   d.innerHTML = exam
-    ? `<button type="button" class="btn" id="prev" ${s.i === 0 ? 'disabled' : ''} aria-label="Question précédente">${ic('back')}</button><button type="button" class="btn pri brk" id="nx">${last ? "Terminer l'examen" : 'Suivant'}<kbd>↵</kbd></button>`
+    ? `<button type="button" class="btn" id="prev" ${s.i === 0 || (s.sim && s.sim.noBack) ? 'disabled' : ''} ${s.sim && s.sim.noBack ? 'hidden' : ''} aria-label="Question précédente">${ic('back')}</button><button type="button" class="btn pri brk" id="nx">${last ? "Terminer l'examen" : 'Suivant'}<kbd>↵</kbd></button>`
     : `<div class="hint">${LETTERS.map(l => `<kbd>${l}</kbd>`).join('')}<span>pour cocher</span></div><button type="button" class="btn pri brk" id="nx">Valider<kbd>↵</kbd></button>`;
 }
 function hidePanel() { const p = $('#panel'); p.hidden = true; p.innerHTML = ''; $('#qgrid').classList.remove('rev'); }
-function goTo(i, dir) { const s = S.session; if (!s || i < 0 || i >= s.list.length) return; s.i = i; showQuestion(dir); persistSession(); }
+function goTo(i, dir) {
+  const s = S.session; if (!s || i < 0 || i >= s.list.length) return;
+  if (s.sim && s.sim.noBack && i < s.i) return toast('Simulation : retour en arrière interdit.');
+  s.i = i; showQuestion(dir); persistSession(); renderSheet();
+}
+// Grille de réponses (simulation concours) : une ligne par question, A à E, comme la feuille du concours.
+function renderSheet() {
+  const s = S.session, el = $('#sheet'); if (!s || !s.sim || !el || el.hidden) return;
+  el.innerHTML = `<div class="sh-head"><b>Grille de réponses</b><button type="button" class="btn ico" id="shclose" aria-label="Fermer la grille">${ic('x', { size: 18 })}</button></div><div class="sh-rows">${s.list.map((it, k) => `<div class="sh-row ${k === s.i ? 'cur' : ''} ${s.sim.noBack && k < s.i ? 'lock' : ''}"><button type="button" class="sh-n num" data-go="${k}">${k + 1}</button>${LETTERS.map(l => `<button type="button" class="sh-c ${s.ans[k].picked.includes(l) ? 'on' : ''}" data-k="${k}" data-l="${l}" aria-label="Question ${k + 1}, ${l}" aria-pressed="${s.ans[k].picked.includes(l)}">${l}</button>`).join('')}</div>`).join('')}</div>`;
+  const cur = el.querySelector('.sh-row.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+}
+function toggleSheet() { const el = $('#sheet'); if (!el) return; el.hidden = !el.hidden; const b = $('#t-sheet'); if (b) b.setAttribute('aria-pressed', String(!el.hidden)); renderSheet(); }
+function bindSheet() {
+  const el = $('#sheet'); if (!el) return;
+  if (innerWidth >= 1100) el.hidden = false;
+  el.onclick = e => {
+    const s = S.session; if (!s) return;
+    if (e.target.closest('#shclose')) return toggleSheet();
+    const g = e.target.closest('[data-go]'); if (g) { const k = +g.dataset.go; if (k !== s.i) goTo(k, k > s.i ? 1 : -1); return; }
+    const c = e.target.closest('.sh-c'); if (!c) return;
+    const k = +c.dataset.k, l = c.dataset.l;
+    if (s.sim.noBack && k < s.i) return toast('Simulation : retour en arrière interdit.');
+    if (k === s.i) { toggle(l); renderSheet(); return; }
+    const a = s.ans[k], j = a.picked.indexOf(l); if (j >= 0) a.picked.splice(j, 1); else a.picked.push(l); a.picked.sort(); saveExam(); renderSheet();
+  };
+}
 
-function toggle(l) {
+function toggle(l) { toggleRaw(l); if (S.session && S.session.sim) renderSheet(); }
+function toggleRaw(l) {
   const s = S.session; if (!s) return;
   const a = s.ans[s.i], exam = s.mode === 'exam';
   if (a.done && !exam) return;
@@ -667,7 +722,10 @@ function quit() {
 function tickTimer() {
   const s = S.session, el = $('#tm'); if (!s || s.mode !== 'exam' || !el) return;
   const left = Math.max(0, s.endAt - Date.now()), m = Math.floor(left / 60000), sec = Math.floor(left % 60000 / 1000);
-  el.textContent = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  const txt = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  // chrono discret : affiché les 10 premières secondes de chaque tranche de 5 minutes, sur demande (toucher), et en permanence les 5 dernières minutes
+  if (s.sim && s.sim.discreet && left >= 5 * 60000 && !((EXAM_MIN * 60000 - left) % 300000 < 10000) && !(s.sim.peek > Date.now())) { el.textContent = '··:··'; el.title = 'Toucher pour voir le temps'; }
+  else el.textContent = txt;
   el.classList.toggle('low', left < 5 * 60000 && left >= 60000); el.classList.toggle('crit', left < 60000);
   if (left < 5 * 60000 && !s.said5) { s.said5 = true; say('Il reste 5 minutes.'); }
   if (left < 60000 && !s.said1) { s.said1 = true; say('Il reste 1 minute.'); }
@@ -676,6 +734,7 @@ function tickTimer() {
 function startTimer() { clearInterval(timerId); tickTimer(); timerId = setInterval(tickTimer, 500); }
 async function finishExam() {
   const s = S.session; if (!s || s.finishing) return; s.finishing = true; clearInterval(timerId);
+  if (s.sim) { const now = Date.now(); if (s.sim.cur) s.sim.t[s.sim.cur] = (s.sim.t[s.sim.cur] || 0) + (now - (s.sim.enter || now)); s.sim.cur = null; FX.setSound(S.prefs.sound !== 'off'); try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) { /* ignoré */ } }
   // Une question laissée sans aucune case cochée compte dans la note, mais n'entre pas dans la progression ni le carnet d'erreurs.
   for (let k = 0; k < s.list.length; k++) await record(s.list[k], s.ans[k], 'exam', null, s.ans[k].picked.length > 0);
   const score = s.ans.reduce((x, a) => x + a.score, 0), lv = s.ans.reduce((x, a) => Math.max(x, a.lvUp || 0), 0);
@@ -707,6 +766,7 @@ function viewResult() {
         <div class="res-meta"><p class="num"><b>${perfect}</b> parfait${plural(perfect, '', 's')} · <b>${wrong.length}</b> à revoir${mins != null ? ` · ${mins} min` : ''}</p>
         ${s.fromHistory ? '' : `<p class="xpline"><span class="xpg num" id="xpg">+${xp} XP</span>${levelChip(true)}</p>`}</div></div></section>
       ${s.race ? '<section class="grp" id="racerank"><div class="ghead"><span>Course</span></div></section>' : ''}
+      ${s.sim ? simBlock(s) : ''}
       <section class="grp"><div class="ghead"><span>Par bloc</span></div><div class="gauges">${Object.entries(byB).map(([b, o]) => { const p = o.sum / o.n, c = colorFor(p);
         return `<div class="gauge" title="${esc(S.blocks[b] || b)} : ${fmt(o.sum)} / ${o.n}"><span class="ring" style="--p:${p};--c:${colVar(c)}"><span class="num">${Math.round(p * 100)}</span></span><small>${esc(S.blocks[b] || b)}</small></div>`; }).join('')}</div></section>
     </div><div class="hcol"><section class="grp grow-card"><div class="ghead"><span>Questions</span><span class="num">${done.length}</span></div><div class="scroll-in qlist">${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(x.it.q.slice(0, 70))}…</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div></section></div></div>
@@ -717,7 +777,32 @@ function viewResult() {
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { const k = +b.dataset.k; startReview(s.list[k], s.ans[k], true, 'result'); });
   $('#home').onclick = () => { const h = s.fromHistory; S.session = null; go(h ? 'stats/history' : 'home'); };
-  $('#again').onclick = () => { const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab); };
+  $('#again').onclick = () => { const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
+}
+// Détail d'une session (historique, accueil) : origine, chapitres couverts, progression, note provisoire, temps passé, questions.
+async function sessionDetails(id) {
+  const pend = id === 'pending-exam' && S.pending;
+  const rec = pend ? { mode: 'exam', label: S.pending.sim ? 'Simulation concours' : (S.pending.race ? 'Course' : 'Examen blanc'), ids: S.pending.ids, ans: S.pending.ids.map(q => ({ p: (S.pending.picked || {})[q] || [] })), createdTs: S.pending.createdTs || S.pending.startTs, updatedTs: Date.now(), max: S.pending.ids.length }
+    : S.sessions.find(x => x.id === id);
+  if (!rec) return '<p class="mut">Session introuvable.</p>';
+  const items = rec.ids.map(q => S.byId.get(q));
+  const chs = {}; items.forEach(it => { if (!it) return; const k = it.tut && it.tut.ch ? 'Ch' + it.tut.ch : (S.blocks[it.blk] || it.blk || '?'); chs[k] = (chs[k] || 0) + 1; });
+  const ans = rec.ans || [], done = ans.filter(a => a.d), score = done.reduce((t, a) => t + (a.s || 0), 0);
+  let ms = 0; if (!pend) { for (const a of await DB.getAll('attempts')) if (a.sid === id && typeof a.ms === 'number' && a.ms > 0 && a.ms < 10 * 60000) ms += a.ms; }
+  const when = t => new Date(t).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const mark = a => (!a ? '•' : a.d ? (a.s === 1 ? '✓' : a.s > 0 ? '≈' : '✗') : (a.p && a.p.length ? '…' : '•'));
+  return `<div class="sdet"><p><b>${esc(rec.label || MODE_LABEL[rec.mode] || rec.mode)}</b>${rec.label && MODE_LABEL[rec.mode] && rec.label !== MODE_LABEL[rec.mode] ? ` <span class="mut">(${esc(MODE_LABEL[rec.mode])})</span>` : ''}</p>
+    <p class="num mut">Commencée ${esc(when(rec.createdTs || rec.updatedTs))} · dernière activité ${esc(when(rec.updatedTs))}</p>
+    <p class="num">${pend ? `${ans.filter(a => a.p.length).length} / ${rec.max} répondues` : `${done.length} / ${rec.max} faites`}${done.length ? ` · note provisoire <b>${fmt(score)} / ${done.length}</b>` : ''}${ms ? ` · ${Math.round(ms / 60000) || '< 1'} min de réflexion` : ''}</p>
+    <div class="row wrap" style="gap:6px;margin:8px 0">${Object.entries(chs).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="tag">${esc(k)} · ${n}</span>`).join('')}</div>
+    <div class="sqs">${items.map((it, k) => `<span class="sqm ${ans[k] && ans[k].d ? (ans[k].s === 1 ? 'ok' : ans[k].s > 0 ? 'wa' : 'ko') : ''}" title="${esc(it ? it.q.slice(0, 120) : 'QCM retiré de la base')}">${k + 1} ${mark(ans[k])}</span>`).join('')}</div></div>`;
+}
+function simBlock(s) {
+  const t = s.sim.t || {}, times = s.list.map((it, k) => ({ k, ms: t[it.id] || 0 })).filter(x => x.ms > 0), tot = times.reduce((a, x) => a + x.ms, 0);
+  const avg = times.length ? tot / times.length : 0, slow = times.slice().sort((a, b) => b.ms - a.ms).slice(0, 3), mmss = ms => `${Math.floor(ms / 60000)} min ${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}`;
+  return `<section class="grp"><div class="ghead"><span>${ic('target', { size: 18 })} Simulation concours</span><span>${s.sim.noBack ? 'sans retour' : 'retour autorisé'}${s.sim.discreet ? ' · chrono discret' : ''}</span></div>
+    <div class="pad2 simres"><p class="num">Sorties de l'app : <b class="${s.sim.leaves ? 'koc' : 'okc'}">${s.sim.leaves || 0}</b> · temps moyen : <b>${Math.round(avg / 1000)} s</b> par question</p>
+    ${slow.length ? `<p class="mut num">Les plus longues : ${slow.map(x => `Q${x.k + 1} (${mmss(x.ms)})`).join(', ')}</p>` : ''}</div></section>`;
 }
 function startReview(it, a, done = true, back = 'result') {
   const parent = S.session;
@@ -744,7 +829,7 @@ function viewErrors() {
   errs.forEach(it => { const g = it.tut && it.tut.ch ? 'Ch' + String(it.tut.ch).padStart(2, '0') + ', ' + it.tut.name : (it.tut ? it.tut.name : 'Non classé'); (groups[g] ||= []).push(it); });
   v.innerHTML = `<div class="page"><h1>Carnet</h1><div class="sthead">${errTabs('err')}</div><p class="sub num" style="margin-top:0">${all} erreur${plural(all, '', 's')} en cours</p>
     <div class="row wrap" style="margin:18px 0 4px"><button type="button" class="btn brk" id="fs" aria-pressed="${S.sureOnly}" style="${S.sureOnly ? 'border-color:var(--acc);color:var(--acc)' : ''}">Sûr de moi</button>
-      <span class="grow"></span><button type="button" class="btn pri brk" id="rev" ${errs.length ? '' : 'disabled'}>Réviser (${errs.length})</button></div>
+      <span class="grow"></span><button type="button" class="btn brk" id="eprint" ${errs.length ? '' : 'disabled'} title="Imprimer ou enregistrer en PDF">${ic('print', { size: 18 })}PDF</button><button type="button" class="btn pri brk" id="rev" ${errs.length ? '' : 'disabled'}>Réviser (${errs.length})</button></div>
     ${!errs.length ? '<section class="grp"><div class="pad2"><p class="mut">Rien à revoir pour le moment. Les QCM ratés apparaîtront ici avec leur chapitre et leurs pages dans le TutAnat.</p></div></section>' : ''}
     ${Object.keys(groups).sort().map(g => `<h2>${esc(g)}</h2><div>${groups[g].map(it => {
       const st = S.stats.get(it.id), nt = S.notes.get(it.id);
@@ -752,8 +837,9 @@ function viewErrors() {
         <small>${esc(examName(it))}, Q${esc(it.n)}, ${esc(tutLabel(it))}${nt && nt.page ? ' · <b>ma page : ' + esc(nt.page) + '</b>' : ''}${st.lastConf === 'sure' ? ' · <b style="color:var(--ko)">sûr de toi</b>' : ''}</small></button>`;
     }).join('')}</div>`).join('')}</div>`;
   bindSeg($('#ctab'), t => { S.errTab = t; viewErrors(); });
+  $('#eprint').onclick = () => { Print.setList(null); go('print/errors'); };
   $('#fs').onclick = () => { S.sureOnly = !S.sureOnly; viewErrors(); };
-  $('#rev').onclick = () => startSession('errors', errs.slice().sort(() => Math.random() - .5), 'errors');
+  $('#rev').onclick = () => startSession('errors', errs.slice().sort(() => Math.random() - .5), 'errors', S.sureOnly ? 'Carnet : erreurs « sûr de moi »' : "Carnet d'erreurs");
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { S.session = null; startReview(S.byId.get(b.dataset.id), { picked: [], conf: null }, false, 'errors'); });
 }
 
@@ -937,6 +1023,7 @@ function commands() {
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
+  if (has) { c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
   c.push(...Shop.commands());
   return c;
 }
@@ -980,11 +1067,12 @@ function questionKey(e) {
   if (k.length === 1 && LETTERS.includes(k.toUpperCase())) { e.preventDefault(); toggle(k.toUpperCase()); return; }
   if (k === 'h' || k === 'H') { e.preventDefault(); Study.setHl(!Study.hlOn()); return; }
   if (k === 'w' || k === 'W') { e.preventDefault(); Study.togglePad(); return; }
+  if ((k === 'g' || k === 'G') && s.sim) { e.preventDefault(); toggleSheet(); return; }
   if (/^[123]$/.test(k) && !exam && !a.done) { e.preventDefault(); setConf(['doubt', 'mid', 'sure'][+k - 1]); return; }
   if (k === 'Enter') { if (onBtn(e.target)) return; e.preventDefault(); advance(); return; }
   if (k === 'Escape') { e.preventDefault(); quit(); return; }
   if ((k === 'p' || k === 'P') && a.done && !exam) { const i = $('.note-page'); if (i) { e.preventDefault(); const p = $('#panel'); if (p && !p.classList.contains('open')) { p.classList.add('open'); fitQuestion(); } i.focus(); i.select && i.select(); } return; }
-  if (exam && k === 'ArrowLeft') { e.preventDefault(); goTo(s.i - 1, -1); }
+  if (exam && k === 'ArrowLeft') { e.preventDefault(); if (!(s.sim && s.sim.noBack)) goTo(s.i - 1, -1); }
   else if (exam && k === 'ArrowRight') { e.preventDefault(); goTo(s.i + 1, 1); }
 }
 document.addEventListener('keydown', e => {
@@ -1041,6 +1129,7 @@ function previewIntro() {
 // Examen solo : on note l'heure où l'app passe en arrière-plan. Si elle est fermée et rouverte, le temps d'absence n'est pas décompté.
 function markPause(on) {
   const s = S.session; if (!s || s.mode !== 'exam' || s.race || s.finishing) return;
+  if (s.sim && on && document.body.dataset.route === 'q') { s.sim.leaves = (s.sim.leaves || 0) + 1; if (s.sim.cur) { const now = Date.now(); s.sim.t[s.sim.cur] = (s.sim.t[s.sim.cur] || 0) + (now - (s.sim.enter || now)); s.sim.enter = now; } }
   s.pausedAt = on ? Date.now() : null; saveExam();
 }
 window.addEventListener('hashchange', route);
@@ -1055,14 +1144,17 @@ window.addEventListener('hashchange', route);
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz });
+  Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => {} });
+  Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download,
-    reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } } });
+    reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
   Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight,
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
-    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
+    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal,
+    predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));

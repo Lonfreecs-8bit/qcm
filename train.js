@@ -30,10 +30,10 @@ function stepper(k) {
   const steps = [['train', 'Recommandé'], ['train/pick', 'Contenu'], ['train/opts', 'Options']];
   return `<nav class="stepper" aria-label="Étapes">${steps.map(([h, l], i) => `<a href="#/${h}" class="${i === k ? 'on' : i < k ? 'done' : ''}" ${i === k ? 'aria-current="step"' : ''}><b>${i + 1}</b><span>${l}</span></a>`).join('<i></i>')}</nav>`;
 }
-function launch(list, f) {
+function launch(list, f, label) {
   if (!list.length) return C.toast('Aucun QCM ne correspond.');
   if (f) C.S.filters.last = { blks: f.blks.slice(), chs: f.chs.slice(), src: f.src, n: f.n, pick: f.pick };
-  C.startSession('train', list, 'train');
+  C.startSession('train', list, 'train', label || (f ? scopeText(f) : ''));
 }
 function startFiltered(f) {
   let list = shuffle(filterItems(C.S.items, toFilter(f), C.S.stats));
@@ -66,7 +66,7 @@ function viewReco() {
       <button type="button" class="modeb spot brk" data-go="search">${ic('search', { size: 22 })}<span><b>Rechercher</b><small>Un mot dans tous les QCM</small></span></button></div>
     <div class="trbar"><div class="grow">${lastF && lastN ? `<button type="button" class="linkbtn" id="again" style="padding-left:0">${ic('back', { size: 18 })} Comme la dernière fois : ${esc(scopeText(lastF))}${lastF.n ? ` · ${Math.min(lastF.n, lastN)} QCM` : ''}</button>` : ''}</div>
       <button type="button" class="btn pri big brk" id="go">Composer mon entraînement<kbd>↵</kbd></button></div></div>`;
-  C.$('#view').querySelectorAll('.reco').forEach(b => b.onclick = () => launch(recos[+b.dataset.i].list));
+  C.$('#view').querySelectorAll('.reco').forEach(b => b.onclick = () => { const r = recos[+b.dataset.i]; launch(r.list, null, 'Recommandé : ' + r.title); });
   $('#go').onclick = () => C.go('train/pick');
   C.$('#view').querySelectorAll('.modeb').forEach(b => b.onclick = () => C.go(b.dataset.go));
   const ag = $('#again'); if (ag) ag.onclick = () => startFiltered(lastF);

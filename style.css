@@ -395,13 +395,18 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 .fill .grp, .hcol > .grp { margin-top: 0; }
 .scroll-in { overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
 .homegrid { display: grid; gap: 14px; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start;
-  grid-template-areas: "hero hero" "stats group" "resume resume" "blocks blocks"; grid-template-rows: max-content max-content max-content minmax(170px, 1fr); }
-.homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero hero" "stats stats" "resume resume" "blocks blocks"; }
+  grid-template-areas: "hero hero" "stats group" "plan quests" "resume resume" "blocks blocks"; grid-template-rows: max-content max-content max-content max-content minmax(170px, 1fr); }
+.homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero hero" "stats stats" "plan quests" "resume resume" "blocks blocks"; }
+.homegrid:not(:has(.hquests:not([hidden]))) { grid-template-areas: "hero hero" "stats group" "plan plan" "resume resume" "blocks blocks"; }
+.homegrid:not(:has(.hquests:not([hidden]))):not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero hero" "stats stats" "plan plan" "resume resume" "blocks blocks"; }
+.hplan { grid-area: plan; } .hquests { grid-area: quests; }
 .hero { grid-area: hero; } .hstats { grid-area: stats; } .hresume { grid-area: resume; } .hgroup { grid-area: group; } .hblocks { grid-area: blocks; display: flex; flex-direction: column; min-height: 0; }
 .hblocks > .scroll-in { flex: 1 1 0; height: 0; min-height: 0; }
 @container view (min-width: 980px) {
-  .homegrid { height: 100%; gap: 20px 24px; grid-template-areas: "hero group" "stats blocks" "resume blocks"; grid-template-rows: max-content max-content minmax(0, 1fr); }
-  .homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero blocks" "stats blocks" "resume blocks"; }
+  .homegrid { height: 100%; gap: 16px 24px; grid-template-areas: "hero group" "stats blocks" "plan blocks" "quests blocks" "resume blocks"; grid-template-rows: max-content max-content max-content max-content minmax(0, 1fr); }
+  .homegrid:not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero blocks" "stats blocks" "plan blocks" "quests blocks" "resume blocks"; }
+  .homegrid:not(:has(.hquests:not([hidden]))) { grid-template-areas: "hero group" "stats blocks" "plan blocks" "plan blocks" "resume blocks"; }
+  .homegrid:not(:has(.hquests:not([hidden]))):not(:has(.hgroup:not([hidden]))) { grid-template-areas: "hero blocks" "stats blocks" "plan blocks" "plan blocks" "resume blocks"; }
   .hresume { align-self: start; }
 }
 .homegrid > .grp { margin-top: 0; } .homegrid > .grp:not(.hblocks) { min-height: min-content; }
@@ -787,3 +792,57 @@ mark { background: color-mix(in srgb, #FFE14D 55%, transparent); color: inherit;
 .favb.on { color: #F2C23B; } .favb.on .ic { fill: #F2C23B; }
 .twin { display: block; font-size: 15px; color: var(--tx); padding: 6px 10px; border-left: 3px solid color-mix(in srgb, var(--acc) 60%, transparent); margin: 4px 0; background: var(--s2); border-radius: 0 8px 8px 0; }
 .mnote { display: block; margin-top: 4px; color: var(--tx); font-size: 15px; font-style: italic; }
+
+/* ---------- planning ---------- */
+.hplan .ghead { text-decoration: none; color: var(--mut); } .hplan .ghead span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+.plancard { display: grid; gap: 4px; padding-top: 12px; padding-bottom: 14px; } .plancard b { font-size: 18px; } .plancard small { font-size: 15px; }
+.plan14 { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.pday { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--s1); min-height: 76px; }
+.pday.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); } .pday small { font-size: 13px; } .pday b { font-size: 16px; } .pday span { font-size: 13px; color: var(--mut); }
+.plist .prow { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.plist .prow:first-child { border-top: 0; } .prow .grow { min-width: 160px; } .prow b { display: block; font-size: 17px; } .prow small { font-size: 14px; }
+.prow .pn { width: 28px; color: var(--mut); text-align: right; } .prow.done, .prow.skip, .prow.seen { opacity: .55; } .prow.now b { color: var(--acc); }
+.prow [data-up] .ic { transform: rotate(-90deg); } .prow [data-down] .ic { transform: rotate(90deg); }
+:root[data-anim] :is(.pday, .hplan) { background-color: color-mix(in srgb, var(--s1) 90%, transparent); }
+
+/* ---------- simulation concours ---------- */
+.simopts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; align-items: center; }
+body.sim #bg, body.sim #fxdd, body.sim .dd-float { display: none !important; }
+body.sim .qtools #t-pad { display: inline-flex; }
+.sheet { position: fixed; z-index: 25; right: 16px; top: calc(env(safe-area-inset-top) + 86px); bottom: 110px; width: 270px; display: flex; flex-direction: column; border-radius: 18px; border: 1px solid var(--line2); background: var(--s1); box-shadow: 0 16px 40px rgba(0,0,0,.28); }
+.sheet[hidden] { display: none; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.sh-rows { overflow: auto; padding: 6px 8px 10px; scrollbar-width: thin; }
+.sh-row { display: grid; grid-template-columns: 34px repeat(5, 1fr); gap: 4px; align-items: center; padding: 2px 4px; border-radius: 8px; }
+.sh-row.cur { background: color-mix(in srgb, var(--acc) 12%, transparent); } .sh-row.lock { opacity: .4; }
+.sh-n { border: 0; background: none; color: var(--mut); font: 600 14px var(--font); cursor: pointer; text-align: right; padding-right: 4px; }
+.sh-c { height: 28px; border-radius: 7px; border: 1px solid var(--line2); background: var(--s2); color: var(--dim); font: 700 13px var(--font); cursor: pointer; padding: 0; }
+.sh-c.on { background: var(--tx); color: var(--bg); border-color: var(--tx); }
+@media (min-width: 1100px) { body.sim .qwrap { margin-right: 290px; } }
+.simres p { margin: 4px 0; }
+
+/* ---------- prévision, détail des sessions ---------- */
+.pred { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; } .pred b { font-size: 40px; letter-spacing: -.02em; } .pred b small { font-size: 18px; color: var(--mut); }
+.sdet { padding: 12px 16px; margin: 0 0 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--s2); font-size: 16px; } .sdet p { margin: 3px 0; }
+.sqs { display: flex; flex-wrap: wrap; gap: 4px; } .sqm { font: 600 13px var(--font); padding: 3px 7px; border-radius: 7px; background: var(--s1); color: var(--mut); border: 1px solid var(--line); }
+.sqm.ok { color: var(--ok); border-color: var(--ok-line); } .sqm.wa { color: var(--wa); border-color: var(--wa-line); } .sqm.ko { color: var(--ko); border-color: var(--ko-line); }
+.hinfo { align-self: center; width: 48px; padding: 0; flex: none; }
+.rsdet { padding: 0 16px 6px; } .rsdet .sdet { margin: 4px 0 10px; }
+
+/* ---------- impression ---------- */
+.printpage .ph { margin-bottom: 18px; } .printpage .pg { margin-top: 26px; }
+.pq { padding: 12px 0 14px; border-top: 1px solid var(--line); break-inside: avoid; } .pmeta { font-size: 14px; color: var(--mut); margin: 0 0 6px; }
+.pqt { font-weight: 600; margin: 0 0 8px; } .pops { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.pops li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; font-size: 16px; } .pops li.k span { font-weight: 700; } .pops em { font-style: normal; font-size: 14px; color: var(--mut); white-space: nowrap; }
+.pnote { font-size: 15px; font-style: italic; margin: 8px 0 0; }
+@media print {
+  :root, :root[data-theme], :root[data-skin] { --bg: #fff !important; --s1: #fff !important; --s2: #f3f3f3 !important; --tx: #111 !important; --mut: #555 !important; --line: #ccc !important; --line2: #bbb !important; }
+  html, body { background: #fff !important; color: #111 !important; }
+  #side, #tabs, #bg, #pvbar, #toast, #cel, .noprint, .dd-float, #fxdd { display: none !important; }
+  #view { padding: 0 !important; } .page { max-width: none !important; }
+  .printpage h1 { font-size: 24px; } .pq { font-size: 13px; } .pops li { font-size: 13px; }
+}
+
+.rsline { display: flex; align-items: center; gap: 4px; padding-right: 12px; } .rsline .rsrow { flex: 1; min-width: 0; } .rsline .rsinfo { flex: none; }
+body.sim .qt span { display: none; } .crumb .grow b, .crumb .grow { white-space: nowrap; }
+@container view (max-width: 900px) { .qt span { display: none; } }
