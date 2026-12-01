@@ -24,6 +24,10 @@ import * as Learn from './learn.js';
 import * as Plan from './plan.js';
 import * as Print from './print.js';
 import { predict } from './predict.js';
+import * as Quests from './quests.js';
+import * as Doudou from './doudou.js';
+import * as Focus from './focus.js';
+import { extraStats } from './gamify.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -43,8 +47,9 @@ const ACCENTS = [ // id, libellé, sombre, clair, texte sur sombre, texte sur cl
 const FONTS = [['inter', 'Inter', "La police de l'app"], ['atkinson', 'Atkinson Hyperlegible', 'Lettres très distinctes'], ['dyslexic', 'OpenDyslexic', 'Pensée pour la dyslexie'], ['lexend', 'Lexend', 'Ronde et aérée'], ['serif', 'Literata', 'Façon livre'], ['system', 'Système', "La police de l'iPad ou du Mac"]];
 const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'],
   intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'],
-  font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'] };
-const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off' };
+  font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
+  doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'] };
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
@@ -142,7 +147,7 @@ const level = () => levelFor(S.xp);
 // badgeCtx sait tout compter depuis les réponses ; ici on lui donne les compteurs tenus à jour plutôt que de relire toute la base.
 function badgesNow() {
   const ctx = badgeCtx({ sessions: S.sessions, m: mastery(), raceWins: S.raceWins.length });
-  Object.assign(ctx, { answered: S.attempts, perfect: S.perfect, streak: Math.max(S.best, streak(S.days)) });
+  Object.assign(ctx, S.extra || {}, { answered: S.attempts, perfect: S.perfect, streak: Math.max(S.best, streak(S.days)) });
   return evalBadges(ctx);
 }
 const levelChip = (big = false) => { const l = level(); return `<span class="lvchip${big ? ' big' : ''}" title="${esc(l.title)} · ${l.xp} XP"><b>Niv. ${l.n}</b><span class="lvbar"><i style="--p:${l.p.toFixed(3)}"></i></span></span>`; };
@@ -152,27 +157,93 @@ function celebrate(title, sub, kind = 'badge') {
   CEL.q.push({ title, sub, kind }); if (!CEL.on) nextCelebration();
 }
 function nextCelebration() {
+  if (document.body.classList.contains('sim')) { CEL.on = true; setTimeout(nextCelebration, 2000); return; } // pas de bannière pendant une simulation concours
   const c = CEL.q.shift(); if (!c) { CEL.on = false; return; }
   CEL.on = true;
   let el = $('#cel'); if (!el) { el = document.createElement('div'); el.id = 'cel'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.className = 'cel ' + c.kind;
-  el.innerHTML = `<span class="cel-ic">${ic(c.kind === 'level' ? 'star' : 'trophy', { size: 28, w: 2.2 })}</span><span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></span>`;
+  el.innerHTML = `<span class="cel-ic">${ic(c.kind === 'level' ? 'star' : c.kind === 'quest' ? 'gift' : c.kind === 'focus' ? 'clock' : 'trophy', { size: 28, w: 2.2 })}</span><span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></span>`;
   requestAnimationFrame(() => el.classList.add('on'));
   FX.chime(c.kind === 'level' ? 'level' : 'badge'); say(`${c.title}. ${c.sub}`);
   setTimeout(() => { el.classList.remove('on'); setTimeout(nextCelebration, 260); }, 2400);
 }
+// Compteurs des nouveaux badges (Vrai/Faux, pièges, focus, quêtes…) : recalculés à partir des données, sans bloquer l'interface.
+async function refreshExtra() {
+  try {
+    const [attempts, tfs, focusLog] = [await DB.getAll('attempts'), await DB.getAll('tf'), (await DB.kvGet('focusLog')) || []];
+    S.extra = extraStats({ attempts, tfs, focusLog, questsDone: S.questsDone || [], sessions: S.sessions, notes: [...S.notes.values()], byId: S.byId, m: mastery(), level: level().n, duelWins: S.duelWins || 0, leagueBest: S.leagueBest || 0 });
+  } catch (e) { console.error(e); }
+}
 async function checkBadges() {
   if (!S.badgesSeen) return;
+  await refreshExtra();
   const fresh = badgesNow().filter(b => b.got && !S.badgesSeen.has(b.id));
   if (!fresh.length) return;
-  fresh.forEach(b => { S.badgesSeen.add(b.id); celebrate(`Badge : ${b.name}`, b.desc, 'badge'); });
+  fresh.forEach(b => { S.badgesSeen.add(b.id); celebrate(`${b.secret ? 'Badge secret' : 'Badge'} : ${b.name}`, b.desc, 'badge'); });
+  Doudou.react('party');
   try { await DB.kvSet('badgesSeen', [...S.badgesSeen]); } catch (e) { console.error(e); }
+}
+/* ---------- quêtes ---------- */
+// Le tirage du jour (et de la semaine) est enregistré pour rester identique toute la journée, même si le planning change.
+async function questsGen() {
+  const now = Date.now(), dk = Quests.dayKey(now), wk = Quests.weekKey(now);
+  let g = (await DB.kvGet('questsGen')) || {};
+  if (g.dk !== dk || g.wk !== wk) {
+    let ctx = {};
+    try { const pl = await Plan.current(); const ch = pl.todayChs[0] || (Object.entries(mastery().ch).filter(([, c]) => c.total).sort((a, b) => (a[1].avg ?? 0) - (b[1].avg ?? 0))[0] || [])[0]; if (ch) { const c = S.chapters.find(x => x.n === +ch); ctx = { ch: +ch, chName: c ? c.name : '' }; } } catch (e) { console.error(e); }
+    const fresh = Quests.generate(now, ctx);
+    g = { dk, wk, daily: g.dk === dk ? g.daily : fresh.daily, weekly: g.wk === wk ? g.weekly : fresh.weekly };
+    await DB.kvSet('questsGen', g);
+  }
+  return g;
+}
+async function questsState() {
+  const g = await questsGen(), now = Date.now();
+  const attempts = await DB.getAll('attempts'), tfs = await DB.getAll('tf'), focus = (await DB.kvGet('focusLog')) || [];
+  const firstTs = new Map(); for (const a of attempts.slice().sort((x, y) => x.ts - y.ts)) if (!firstTs.has(a.itemId)) firstTs.set(a.itemId, a.ts);
+  const data = { attempts, tfs, focus, sessions: S.sessions, byId: S.byId, firstTs }, done = new Set((S.questsDone || []).map(q => q.id));
+  const prog = new Map([...g.daily, ...g.weekly].map(q => [q.id, done.has(q.id) ? q.goal : Quests.progress(q, data, now)]));
+  return { g, prog, done };
+}
+let questT = 0;
+const checkQuests = () => { clearTimeout(questT); questT = setTimeout(checkQuestsNow, 1200); };
+async function checkQuestsNow() {
+  if (!S.items.length) return;
+  try {
+    const { g, prog, done } = await questsState(), add = [];
+    for (const q of [...g.daily, ...g.weekly]) if (!done.has(q.id) && prog.get(q.id) >= q.goal) add.push({ id: q.id, reward: q.reward, title: q.title, ts: Date.now() });
+    const all = id => [...done, ...add.map(x => x.id)].includes(id);
+    if (g.daily.every(q => all(q.id)) && !all(g.dk + ':bonus')) add.push({ id: g.dk + ':bonus', reward: Quests.BONUS.d, title: 'Toutes les quêtes du jour', ts: Date.now() });
+    if (g.weekly.every(q => all(q.id)) && !all(g.wk + ':bonus')) add.push({ id: g.wk + ':bonus', reward: Quests.BONUS.w, title: 'Toutes les quêtes de la semaine', ts: Date.now() });
+    if (!add.length) return;
+    S.questsDone = [...(S.questsDone || []), ...add]; await DB.kvSet('questsDone', S.questsDone);
+    add.forEach(q => celebrate(`Quête réussie : ${q.title}`, `+${q.reward} pièces`, 'quest'));
+    Doudou.react('party'); checkBadges();
+    const hq = $('#hquests'); if (hq && currentRoute() === 'home') homeQuests(hq);
+  } catch (e) { console.error(e); }
+}
+async function homeQuests(box) {
+  if (!box || !S.items.length) return;
+  const { g, prog, done } = await questsState(); if (!box.isConnected) return;
+  const wDone = g.weekly.filter(q => done.has(q.id)).length;
+  box.hidden = false;
+  box.innerHTML = `<a class="ghead" href="#/stats/rewards"><span>${ic('gift', { size: 18 })} Quêtes du jour</span><span class="num">semaine ${wDone}/3</span></a>
+    <div class="qlist2">${g.daily.map(q => { const v = prog.get(q.id), ok = done.has(q.id); return `<div class="qrow ${ok ? 'ok' : ''}"><span class="grow">${esc(q.title)}</span><span class="num mut">${ok ? ic('check', { size: 16 }) : `${v}/${q.goal}`}</span><span class="num qrw">+${q.reward}</span><div class="pb"><i style="--p:${(v / q.goal).toFixed(3)}"></i></div></div>`; }).join('')}</div>`;
 }
 // XP gagnée hors QCM (cartes Vrai/Faux : 2 XP par bonne carte).
 function addXp(n) {
   const before = level().n; S.xp += n; S.tfOk = (S.tfOk || 0) + 1;
   const after = level().n; if (after > before) setTimeout(() => celebrate(`Niveau ${after} atteint`, levelFor(S.xp).title, 'level'), 600);
-  updateFoot();
+  updateFoot(); checkQuests();
+}
+/* ---------- pastille sur l'icône de l'app ---------- */
+const dueCount = () => { const now = Date.now(); let n = 0; for (const s of S.stats.values()) if (s.due <= now) n++; return n; };
+function updateAppBadge() {
+  try {
+    if (!('setAppBadge' in navigator)) return;
+    if (S.prefs.appBadge === 'on' && S.items.length) { const n = dueCount(); (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }
+    else navigator.clearAppBadge().catch(() => {});
+  } catch (e) { /* pastille non prise en charge */ }
 }
 async function noteRaceWin(raceId) {
   if (S.raceWins.includes(raceId)) return;
@@ -215,6 +286,9 @@ async function load() {
   else { S.badgesSeen = new Set(badgesNow().filter(b => b.got).map(b => b.id)); await DB.kvSet('badgesSeen', [...S.badgesSeen]); }
   let hasLocal = false; try { hasLocal = !!localStorage.getItem('qcm-prefs'); } catch (e) { /* ignoré */ }
   const kp = hasLocal ? null : await DB.kvGet('prefs'); if (kp) { S.prefs = cleanPrefs(kp); try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ } }
+  S.questsDone = (await DB.kvGet('questsDone')) || []; S.showcase = (await DB.kvGet('showcase')) || [];
+  try { await Doudou.load(); } catch (e) { console.error(e); }
+  await refreshExtra();
   // Boutique : achats, thèmes perso, code. Un thème qui n'est plus possédé revient à Classique.
   try { await Shop.load(); } catch (e) { console.error(e); }
   Shop.validate(); applyPrefs();
@@ -245,6 +319,7 @@ function route() {
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
+  setTimeout(() => Doudou.place(view, S.session), 0); Focus.render();
   if (view !== 'q') { Study.padUnmount(); Study.padReset(); if (Study.hlOn()) Study.setHl(false); if (document.body.classList.contains('sim')) { document.body.classList.remove('sim'); FX.setSound(S.prefs.sound !== 'off'); } }
   V[view](arg);
   window.scrollTo(0, 0);
@@ -267,6 +342,22 @@ function importCard() {
   return `<div class="grp"><div class="pad2"><h3>Aucune base chargée</h3>
     <p class="mut">Importe ton fichier <b>qcm-base.json</b> (il reste sur cet appareil, jamais en ligne).</p>
     <p style="margin-top:14px"><button type="button" class="btn pri big block brk" id="p-fbase">${ic('upload')}Choisir le fichier</button><input id="fbase" type="file" accept=".json,application/json" hidden></p><div id="prev"></div></div></div>`;
+}
+// Vitrine : 3 badges choisis (Stats → Récompenses).
+function showcaseHTML() {
+  const got = new Map(badgesNow().filter(b => b.got).map(b => [b.id, b]));
+  const sc = (S.showcase || []).filter(id => got.has(id)).slice(0, 3);
+  return sc.length ? `<a class="showcase" href="#/stats/rewards" aria-label="Ma vitrine de badges">${sc.map(id => `<span class="scb" title="${esc(got.get(id).name)}">${ic('trophy', { size: 18 })}<small>${esc(got.get(id).name)}</small></span>`).join('')}</a>` : '';
+}
+/* ---------- mode focus : panneau ---------- */
+function openFocus() {
+  let el = $('#focusov'); if (el) el.remove();
+  el = document.createElement('div'); el.id = 'focusov'; el.className = 'focusov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Mode focus');
+  document.body.appendChild(el);
+  const draw = async () => { const st = await Focus.stats(); el.innerHTML = `<div class="fo-card">${Focus.panelHTML()}<p class="num mut" style="margin-top:10px">Aujourd'hui : ${st.today} min · cette semaine : ${Math.floor(st.week / 60)} h ${String(st.week % 60).padStart(2, '0')} · ${st.n} session${st.n > 1 ? 's' : ''} en tout</p><button type="button" class="btn block" id="foclose" style="margin-top:12px">Fermer</button></div>`; Focus.bindPanel(el, draw); el.querySelector('#foclose').onclick = close; };
+  const close = () => { el.remove(); clearInterval(t); }, t = setInterval(() => { const b = el.querySelector('.fbig'); if (b) draw(); }, 1000);
+  el.onclick = e => { if (e.target === el) close(); };
+  draw();
 }
 function resumeCard() {
   const rows = S.sessions.filter(x => x.status === 'active').sort((a, b) => b.updatedTs - a.updatedTs).map(x => ({ id: x.id, t: x.label || MODE_LABEL[x.mode] || x.mode, ts: x.updatedTs, a: x.answered, m: x.max }));
@@ -292,7 +383,7 @@ function viewHome() {
     sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
     <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
-      ${pills ? `<div class="pills">${pills}</div>` : ''}
+      ${pills ? `<div class="pills">${pills}</div>` : ''}${showcaseHTML()}<button type="button" class="pill hfocus" id="hfocus">${ic('clock', { size: 18 })}${Focus.running() ? 'Focus en cours' : 'Focus'}</button>
       <a class="lvcard spot" href="#/stats/rewards" aria-label="Niveau ${L.n}, ${esc(L.title)}, ${L.xp} XP"><span class="lvn num">${L.n}</span><span class="lvtx"><b>${esc(L.title)}</b><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span><small class="num">encore ${L.need} XP</small></span></a></div>
     <div class="fill homegrid">
       <section class="grp spot hero"><div class="ghead"><span>Séance du jour</span><span class="num">${done} faite${plural(done, '', 's')} aujourd'hui</span></div>
@@ -306,6 +397,7 @@ function viewHome() {
         <div><label>Dernier blanc</label><b>${S.lastExam ? fmt(S.lastExam.score) : '—'}${S.lastExam ? `<small> / ${S.lastExam.max}</small>` : ''}</b></div></section>
       ${resumeCard()}
       <section class="grp hplan" id="hplan" hidden></section>
+      <section class="grp hquests" id="hquests" hidden></section>
       <section class="grp hgroup" id="hgroup" hidden></section>
       <section class="grp hblocks"><div class="ghead"><span title="${esc(info)}">Blocs</span><span class="num" title="${esc(info)}">${n} QCM</span></div><div class="tbl scroll-in" role="table" aria-label="Progression par bloc">
         ${need.map((o, i) => { const pct = o.avg == null ? 0 : Math.round(o.avg * 100), c = o.avg == null ? '' : colorFor(o.avg), t = m.blk[o.b] && m.blk[o.b].tier;
@@ -313,7 +405,9 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan'));
+  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests'));
+  Plan.current().then(pl => Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : '' })).catch(() => {});
+  const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
   v.querySelectorAll('.rsinfo').forEach(b => b.onclick = async () => { const d = v.querySelector(`.rsdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return; const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) d.innerHTML = await sessionDetails(b.dataset.id); });
   v.querySelectorAll('.hb').forEach(a => a.onclick = () => { S.filters.blks = [a.dataset.b]; S.filters.chs = []; S.filters.tab = 'ch'; S.filters.q = ''; });
@@ -614,7 +708,7 @@ function reward(a) {
   const sc = $('#score'), p = $('#panel');
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
-    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad');
+    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Doudou.onAnswer(a.score);
     if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
     else if (a.score > 0) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
@@ -702,8 +796,8 @@ async function advance() {
     if (Q.busy) return; Q.busy = true;
     try { await record(it, a, s.mode, Date.now() - s.startTs); } finally { Q.busy = false; }
     if (S.session !== s) return;
-    persistSession(); reveal(true); updateFoot();
-    if (a.lvUp) setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700);
+    persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge();
+    if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); if (Doudou.STAGES.some(st => st.lv === a.lvUp)) setTimeout(() => { Doudou.refresh(); Doudou.react('party'); Doudou.say(Doudou.line('level')); }, 1400); }
     setTimeout(checkBadges, a.lvUp ? 900 : 700);
     return;
   }
@@ -743,7 +837,7 @@ async function finishExam() {
   s.mins = S.lastExam.mins; await persistSession(true);
   await DB.kvDel('examSession'); S.pending = null;
   if (s.race) Cloud.raceFinish({ race: s.race, score, answered: s.ans.filter(a => a.picked.length).length, elapsed: Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs)) }); // sans attendre : mis de côté, envoyé dès que possible
-  updateFoot(); go('result');
+  updateFoot(); go('result'); checkQuests(); updateAppBadge();
   if (lv) setTimeout(() => celebrate(`Niveau ${lv} atteint`, levelFor(S.xp).title, 'level'), 900);
   setTimeout(checkBadges, 1200);
 }
@@ -856,6 +950,9 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div>
+      <div class="setrow"><span class="lb">Doudou</span><p class="desc">Ton compagnon : sur tous les écrans (jamais pendant un examen ou une simulation), seulement sur l'accueil et les bilans, ou masqué. Son espace : Stats → Doudou.</p>${seg('pdd', [['all', 'Partout'], ['home', 'Accueil et bilans'], ['off', 'Masqué']], P.doudou, '', 'Doudou')}</div>
+      <div class="setrow"><span class="lb">Pastille sur l'icône</span><p class="desc">${'setAppBadge' in navigator ? "Le nombre de QCM à revoir s'affiche sur l'icône de l'app installée. Sur iPad, iPadOS demande d'autoriser les notifications pour l'afficher (aucune notification n'est envoyée)." : "Non disponible ici : installe l'app sur l'écran d'accueil (iPadOS 16.4 ou plus récent, ou Safari / Chrome sur Mac)."}</p>
+        ${'setAppBadge' in navigator ? seg('pab', [['off', 'Désactivée'], ['on', 'Activée']], P.appBadge, '', "Pastille sur l'icône") : ''}</div>
       ${Shop.codeHTML()}</section>
     <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Police</span><p class="desc">Pour l'énoncé et les propositions (ou toute l'app, voir plus bas). Toutes fonctionnent hors-ligne.</p>
@@ -886,6 +983,11 @@ function viewSettings() {
   syncIntro(); $('#iprev').onclick = () => previewIntro();
   const fbox = v.querySelector('.fonts');
   fbox.addEventListener('click', e => { const b = e.target.closest('.fnt'); if (!b) return; fbox.querySelectorAll('.fnt').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('font', b.dataset.v); });
+  bindSeg($('#pdd'), x => { setPref('doudou', x); Doudou.place(currentRoute(), S.session); });
+  const pab = $('#pab'); if (pab) bindSeg(pab, async x => {
+    if (x === 'on' && 'Notification' in window && Notification.permission !== 'granted') { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
+    await setPref('appBadge', x); updateAppBadge(); toast(x === 'on' ? 'Pastille activée' : 'Pastille désactivée');
+  });
   bindSeg($('#pfs'), x => setPref('fsize', x)); bindSeg($('#plh'), x => setPref('lh', x)); bindSeg($('#prs'), x => setPref('readScope', x)); bindSeg($('#pdf'), x => setPref('drawFinger', x));
   Shop.bindSettings(v, () => { if (currentRoute() === 'settings') { const y = window.scrollY; viewSettings(); window.scrollTo(0, y); } });
   const sw = v.querySelector('.swatches');
@@ -1024,6 +1126,9 @@ function commands() {
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
   if (has) { c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
+  c.push({ label: 'Mode focus (minuteur)', icon: 'clock', words: 'pomodoro concentration minuteur pause', run: openFocus });
+  c.push({ label: "Ouvrir l'espace de Doudou", icon: 'heart', words: 'compagnon mascotte accessoires garde robe', run: () => go('stats/doudou') });
+  c.push({ label: 'Voir mes quêtes', icon: 'gift', words: 'missions defis quete', run: () => go('stats/rewards') });
   c.push(...Shop.commands());
   return c;
 }
@@ -1143,25 +1248,32 @@ window.addEventListener('hashchange', route);
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
-  Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz });
+  Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => {} });
+  Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
+    owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
+  Focus.init({ S, DB, ic, seg, bindSeg, setPref, openPanel: openFocus,
+    onDone: e => { if (e.type === 'work') { celebrate('Session de focus terminée', `${e.mins} min · fais une vraie pause`, 'focus'); checkQuests(); checkBadges(); } else celebrate('Pause terminée', 'On repart pour une session ?', 'focus'); FX.buzz([30, 60, 30]); FX.chime('level'); Doudou.react('party'); } });
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download,
-    reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
-  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight,
+    onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => S.questsDone || [], onPurchase: () => {},
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal,
+    doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); },
     predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) Cloud.scheduleSync(800); });
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) { Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
-  appReady(); Learn.warmIndex();
+  appReady(); Learn.warmIndex(); updateAppBadge();
+  try { await Focus.load(); } catch (e) { console.error(e); }
+  checkQuests();
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

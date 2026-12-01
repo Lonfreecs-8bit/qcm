@@ -1,0 +1,241 @@
+// Doudou, le compagnon : un petit cœur original (deux vaisseaux sur le dessus), dessiné en pixel art, qui grandit avec ton niveau,
+// porte des accessoires achetés avec tes pièces, change d'humeur et réagit à tes réponses. Rien n'est chargé : tout est dessiné ici.
+import { ACCESSORIES } from './themes.js';
+
+let C = null;
+export const init = ctx => { C = ctx; };
+export const STAGES = [
+  { lv: 1, name: 'Bébé cœur' }, { lv: 3, name: 'Petit cœur' }, { lv: 6, name: 'Cœur battant' },
+  { lv: 10, name: 'Cœur en blouse' }, { lv: 15, name: 'Cœur interne' }, { lv: 25, name: 'Cœur doyen' },
+];
+export const stageOf = lv => { let k = 0; STAGES.forEach((s, i) => { if (lv >= s.lv) k = i; }); return k; };
+
+/* ---------- dessin ---------- */
+const PAL = {
+  body: '#FF6F8E', hi: '#FFB8C8', out: '#6E1832', cheek: '#FF9FB8', aorta: '#FF8FA8', pulm: '#86B4FF', white: '#FFFFFF', coat: '#F4F6FA', coatSh: '#C9D2E0',
+  steth: '#8A93A3', stethHi: '#D5DAE2', gold: '#F2C23B', goldSh: '#B8860B', dark: '#2A2230',
+};
+const W = 40, H = 40;
+function heartMask(w, h) {
+  const m = [];
+  for (let y = 0; y < h; y++) { m[y] = []; for (let x = 0; x < w; x++) { const u = ((x + 0.5 - w / 2) / (w / 2)) * 1.2, v = 1.26 - ((y + 0.5) / h) * 2.34; m[y][x] = (u * u + v * v - 1) ** 3 - u * u * v ** 3 <= 0; } }
+  return m;
+}
+const MASKS = {};
+// state : { stage, equip: { head, eyes, neck, hand }, mood, t (s), jump (0..1), blink }
+export function draw(g, st) {
+  const stage = st.stage || 0, size = [16, 18, 20, 22, 24, 26][stage], hh = Math.round(size * 0.9);
+  const mask = MASKS[size] ||= heartMask(size, hh);
+  const bob = Math.round(Math.sin(st.t * 2) * 1) - Math.round((st.jump || 0) * 8);
+  const x0 = Math.round((W - size) / 2) + (st.shake ? Math.round(Math.sin(st.t * 40) * 1) : 0), y0 = H - hh - 6 + bob;
+  const px = (x, y, c) => { g.fillStyle = c; g.fillRect(x0 + x, y0 + y, 1, 1); };
+  const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x0 + x, y0 + y, w, h); };
+  const eq = st.equip || {}, cx = Math.floor(size / 2);
+  g.clearRect(0, 0, W, H);
+  // ombre
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x0 + 3, H - 5, size - 6, 1);
+  // cape (derrière le corps)
+  if (eq.neck === 'acc-cape') { for (let y = Math.round(hh * 0.35); y < hh + 2; y++) { const w = Math.round(size * 0.55 + (y / hh) * size * 0.35); rect(cx - Math.floor(w / 2), y, w, 1, y % 5 === 0 ? '#4B2A7A' : '#5E3594'); } }
+  // vaisseaux
+  const tube = (x, y1, y2, c) => { for (let y = y1; y <= y2; y++) { px(x - 1, y, PAL.out); px(x, y, c); px(x + 1, y, c); px(x + 2, y, PAL.out); } rect(x - 1, y1 - 1, 4, 1, PAL.out); };
+  tube(cx - 3, -4, 2, PAL.aorta); px(cx - 1, -5, PAL.out); px(cx, -5, PAL.out); px(cx - 1, -4, PAL.aorta); px(cx, -4, PAL.out);
+  tube(cx + 1, -3, 2, PAL.pulm);
+  // pieds et bras
+  if (stage >= 1) { rect(cx - 5, hh - 1, 3, 2, PAL.out); rect(cx + 2, hh - 1, 3, 2, PAL.out); }
+  const armY = Math.round(hh * 0.5);
+  if (stage >= 2) { rect(-2, armY, 3, 2, PAL.out); rect(size - 1, armY, 3, 2, PAL.out); px(-1, armY, PAL.body); px(size, armY, PAL.body); }
+  // corps
+  for (let y = 0; y < hh; y++) for (let x = 0; x < size; x++) {
+    if (!mask[y][x]) continue;
+    const edge = !mask[y - 1]?.[x] || !mask[y + 1]?.[x] || !mask[y][x - 1] || !mask[y][x + 1];
+    px(x, y, edge ? PAL.out : (x > 1 && x < size * 0.35 && y > 1 && y < hh * 0.35) ? PAL.hi : PAL.body);
+  }
+  // blouse (col blanc et revers) à partir du stade 3
+  if (stage >= 3) for (let y = Math.round(hh * 0.62); y < hh - 1; y++) for (let x = 0; x < size; x++) { if (!mask[y][x] || !mask[y][x - 1] || !mask[y][x + 1] || !mask[y + 1]?.[x]) continue; const d = Math.abs(x + 0.5 - size / 2); if (d > (y - hh * 0.62) * 0.9 + 1) px(x, y, (x + y) % 7 ? PAL.coat : PAL.coatSh); }
+  // stéthoscope à partir du stade 4
+  if (stage >= 4) { const sy = Math.round(hh * 0.58); for (let x = cx - 6; x <= cx + 6; x++) { const y = sy + Math.round(((x - cx) / 6) ** 2 * 3); px(x, y, PAL.steth); } px(cx + 6, sy + 4, PAL.stethHi); px(cx + 6, sy + 5, PAL.steth); px(cx + 5, sy + 5, PAL.steth); }
+  // visage
+  const ey = Math.round(hh * 0.4), exL = cx - 4, exR = cx + 3, mood = st.mood || 'happy';
+  if (st.blink || mood === 'sleepy') { rect(exL, ey, 2, 1, PAL.out); rect(exR, ey, 2, 1, PAL.out); }
+  else if (mood === 'party' || mood === 'proud') { px(exL, ey, PAL.out); px(exL + 1, ey - 1, PAL.out); px(exL + 2, ey, PAL.out); px(exR - 1, ey, PAL.out); px(exR, ey - 1, PAL.out); px(exR + 1, ey, PAL.out); }
+  else { for (const ex of [exL, exR]) { rect(ex, ey - 1, 2, 2, PAL.out); px(ex + 1, ey - 1, PAL.white); } if (mood === 'worried') { px(exL - 1, ey - 3, PAL.out); px(exL, ey - 3, PAL.out); px(exR + 1, ey - 3, PAL.out); px(exR + 2, ey - 3, PAL.out); } }
+  rect(exL - 2, ey + 2, 2, 1, PAL.cheek); rect(exR + 2, ey + 2, 2, 1, PAL.cheek);
+  if (mood === 'happy' || mood === 'party' || mood === 'proud') { px(cx - 2, ey + 2, PAL.out); px(cx - 1, ey + 3, PAL.out); px(cx, ey + 3, PAL.out); px(cx + 1, ey + 2, PAL.out); }
+  else if (mood === 'worried') { px(cx - 1, ey + 3, PAL.out); px(cx, ey + 3, PAL.out); px(cx - 2, ey + 4, PAL.out); px(cx + 1, ey + 4, PAL.out); }
+  else { px(cx - 1, ey + 3, PAL.out); px(cx, ey + 3, PAL.out); }
+  // lunettes rondes du doyen (si pas d'accessoire pour les yeux) + étoile
+  if (stage >= 5 && !eq.eyes) { ring(px, exL, ey, '#3A3A48'); ring(px, exR, ey, '#3A3A48'); }
+  if (stage >= 5) { px(cx + 5, Math.round(hh * 0.72), PAL.gold); px(cx + 4, Math.round(hh * 0.72), PAL.goldSh); }
+  // accessoires
+  if (eq.eyes) EYES[eq.eyes] && EYES[eq.eyes](px, rect, exL, exR, ey);
+  if (eq.neck && eq.neck !== 'acc-cape') NECK[eq.neck] && NECK[eq.neck](px, rect, cx, hh, size);
+  if (eq.head) HEAD[eq.head] && HEAD[eq.head](px, rect, cx, size);
+  if (eq.hand) HAND[eq.hand] && HAND[eq.hand](px, rect, size, armY, st.t);
+}
+function ring(px, x, y, c) { for (const [dx, dy] of [[-1, -2], [0, -2], [1, -2], [2, -2], [-2, -1], [3, -1], [-2, 0], [3, 0], [-1, 1], [0, 1], [1, 1], [2, 1]]) px(x + dx, y + dy, c); }
+const HEAD = {
+  'acc-calot': (px, rect, cx, w) => { rect(cx - 7, -3, 14, 3, '#3E8EF7'); rect(cx - 8, -1, 16, 1, '#2B6CD0'); px(cx - 3, -2, '#9CC4FF'); px(cx + 2, -3, '#9CC4FF'); },
+  'acc-bandeau': (px, rect, cx, w) => { rect(1, 2, w - 2, 2, '#E5484D'); px(w - 2, 4, '#E5484D'); px(w - 1, 5, '#E5484D'); },
+  'acc-casquette': (px, rect, cx) => { rect(cx - 6, -3, 12, 3, '#2F9E6E'); rect(cx - 6, -1, 15, 1, '#237A55'); px(cx, -4, '#237A55'); },
+  'acc-bonnet': (px, rect, cx) => { rect(cx - 7, -3, 14, 4, '#8E5CE6'); for (let x = cx - 7; x < cx + 7; x += 2) px(x, 0, '#B794F6'); rect(cx - 1, -6, 3, 3, '#FFFFFF'); },
+  'acc-fleur': (px, rect, cx, w) => { const x = 3, y = 1; for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) px(x + dx, y + dy, '#FFD1E8'); px(x, y, '#F2C23B'); },
+  'acc-couronne': (px, rect, cx) => { rect(cx - 6, -3, 12, 3, PAL.gold); for (const dx of [-6, -2, 2, 5]) { px(cx + dx, -4, PAL.gold); px(cx + dx, -5, PAL.gold); } px(cx - 2, -2, '#E5484D'); px(cx + 2, -2, '#3E8EF7'); rect(cx - 6, -1, 12, 1, PAL.goldSh); },
+};
+const EYES = {
+  'acc-lunettes': (px, rect, l, r, y) => { ring(px, l, y, '#2A2230'); ring(px, r, y, '#2A2230'); px(l + 3, y - 1, '#2A2230'); px(r - 1, y - 1, '#2A2230'); },
+  'acc-soleil': (px, rect, l, r, y) => { rect(l - 1, y - 2, 4, 3, '#1A1A22'); rect(r - 1, y - 2, 4, 3, '#1A1A22'); rect(l + 3, y - 1, r - l - 4, 1, '#1A1A22'); px(l, y - 2, '#5A5A70'); px(r, y - 2, '#5A5A70'); },
+  'acc-loupe': (px, rect, l, r, y) => { ring(px, r, y, PAL.gold); for (let k = 1; k < 6; k++) px(r + 3, y + 1 + k, PAL.goldSh); },
+};
+const NECK = {
+  'acc-echarpe': (px, rect, cx, hh, w) => { const y = Math.round(hh * 0.58); rect(3, y, w - 6, 2, '#E5484D'); rect(cx + 2, y + 2, 2, 4, '#C2373C'); },
+  'acc-papillon': (px, rect, cx, hh) => { const y = Math.round(hh * 0.6); rect(cx - 3, y, 2, 3, '#3E8EF7'); rect(cx + 1, y, 2, 3, '#3E8EF7'); rect(cx - 1, y + 1, 2, 1, '#2B6CD0'); },
+  'acc-medaille': (px, rect, cx, hh) => { const y = Math.round(hh * 0.52); px(cx - 2, y, '#3E8EF7'); px(cx - 1, y + 1, '#3E8EF7'); px(cx + 1, y + 1, '#E5484D'); px(cx + 2, y, '#E5484D'); rect(cx - 1, y + 2, 3, 3, PAL.gold); px(cx, y + 3, PAL.goldSh); },
+};
+const HAND = {
+  'acc-cafe': (px, rect, w, ay) => { rect(w + 1, ay - 3, 4, 4, '#F4F6FA'); px(w + 5, ay - 2, '#F4F6FA'); rect(w + 1, ay - 3, 4, 1, '#6B4226'); px(w + 2, ay - 5, '#C9D2E0'); px(w + 3, ay - 6, '#C9D2E0'); },
+  'acc-livre': (px, rect, w, ay) => { rect(w + 1, ay - 4, 5, 6, '#2F9E6E'); rect(w + 2, ay - 3, 1, 4, '#F4F6FA'); },
+  'acc-crayon': (px, rect, w, ay) => { for (let k = 0; k < 6; k++) px(w + 1 + k, ay - k, k < 1 ? '#2A2230' : k < 2 ? '#F2C9A0' : '#F2C23B'); px(w + 6, ay - 6, '#FF9FB8'); },
+  'acc-steth': (px, rect, w, ay) => { for (let k = 0; k < 5; k++) px(w + 1 + (k % 2), ay - k, PAL.gold); rect(w + 1, ay - 7, 3, 3, PAL.gold); px(w + 2, ay - 6, '#FFF1B0'); },
+  'acc-ballon': (px, rect, w, ay, t) => { const sw = Math.round(Math.sin(t * 1.5)); for (let k = 0; k < 10; k++) px(w + 2 + (k > 6 ? sw : 0), ay - k, '#C9D2E0'); const bx = w + 1 + sw, by = ay - 16; for (const [dx, dy] of [[1, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]]) px(bx + dx, by + dy, '#E5484D'); px(bx + 1, by + 1, '#FF9FB8'); },
+};
+
+/* ---------- humeur et phrases ---------- */
+export function mood(ctx) {
+  const h = new Date().getHours();
+  if (ctx.party) return 'party';
+  if (!ctx.today && (h >= 21 || h < 7)) return 'sleepy';
+  if (ctx.due > 60) return 'worried';
+  if (ctx.today && ctx.streak >= 3) return 'proud';
+  return ctx.today ? 'happy' : 'sleepy';
+}
+const pickOne = a => a[Math.floor(Math.random() * a.length)];
+export function line(kind, ctx = {}) {
+  const n = ctx.name || 'Doudou';
+  const L = {
+    perfect: ['Sans-faute !', 'Parfait, on enchaîne ?', 'Ça, c\'est retenu.', 'Je bats plus vite de joie !'],
+    good: ['Presque !', 'Une faute seulement, bien joué.', 'On y est presque.'],
+    bad: ['On le retiendra la prochaine fois.', 'Celui-là reviendra bientôt, promis.', 'Pas grave : c\'est en se trompant qu\'on retient.'],
+    tap: ['Je suis là pour toi !', 'Une petite séance ?', 'Tu progresses, je le sens.', 'Bois un verre d\'eau, ton cerveau aime ça.', 'Pause de 5 minutes toutes les 25 ? Essaie le mode focus.', `${n} croit en toi.`],
+    sleepy: ['Zzz… lance une séance pour me réveiller.', 'Je fais la sieste… on révise ?'],
+    worried: [`Il y a ${ctx.due || 'beaucoup de'} QCM en retard… on en fait quelques-uns ?`],
+    due: [`${ctx.due} QCM t'attendent aujourd'hui.`],
+    plan: [`Au planning du jour : ${ctx.plan}.`],
+    streak: [`${ctx.streak} jours de suite ! On continue ?`],
+    exam: [`Plus que ${ctx.days} jours avant le concours. On y va pas à pas.`],
+    level: ['J\'ai grandi !', 'Regarde, j\'ai changé !'],
+  };
+  return pickOne(L[kind] || L.tap);
+}
+
+/* ---------- compagnon flottant ---------- */
+const F = { el: null, cv: null, g: null, st: { stage: 0, equip: {}, mood: 'happy', t: 0, jump: 0 }, raf: 0, last: 0, hearts: [], bubbleT: 0, lastAuto: 0, ev: null, data: { name: 'Doudou', equip: {} } };
+export async function load() { F.data = Object.assign({ name: 'Doudou', equip: {} }, (await C.DB.kvGet('doudou')) || {}); return F.data; }
+export const data = () => F.data;
+export async function save(patch) { F.data = { ...F.data, ...patch, ts: Date.now() }; await C.DB.kvSet('doudou', F.data); refresh(); }
+function ensure() {
+  if (F.el && F.el.isConnected) return;
+  F.el = document.createElement('div'); F.el.className = 'dd-float'; F.el.id = 'ddf';
+  F.el.innerHTML = '<button type="button" class="dd-btn" aria-label="Doudou, ton compagnon"><canvas width="40" height="40"></canvas></button><div class="dd-bubble" role="status" hidden></div>';
+  document.body.appendChild(F.el); F.cv = F.el.querySelector('canvas'); F.g = F.cv.getContext('2d');
+  F.el.querySelector('.dd-btn').onclick = () => { react('tap'); say(line('tap', { name: F.data.name })); };
+}
+// Où et quand l'afficher : réglage « partout / accueil et bilans / masqué » ; jamais en examen ni en simulation.
+export function place(route, session) {
+  const pref = C.S.prefs.doudou || 'all';
+  const show = pref !== 'off' && C.S.items.length && !(route === 'q' && session && session.mode === 'exam') && !document.body.classList.contains('sim')
+    && (pref === 'all' ? !['print'].includes(route) : ['home', 'result'].includes(route));
+  ensure(); F.el.hidden = !show; F.el.dataset.route = route;
+  if (show) { refresh(); start(); } else stop();
+}
+export function refresh() {
+  const S = C.S, lv = C.level().n;
+  F.st.stage = stageOf(lv); F.st.equip = { ...(F.data.equip || {}) };
+  F.st.mood = mood({ today: S.days.has(C.todayKey()), streak: C.streakNow(), due: C.dueCount(), party: F.party > Date.now() });
+}
+function start() { if (F.raf || C.reduced()) { frame(performance.now()); return; } const tick = now => { F.raf = requestAnimationFrame(tick); if (now - F.last < 66) return; frame(now); }; F.raf = requestAnimationFrame(tick); }
+function stop() { cancelAnimationFrame(F.raf); F.raf = 0; }
+function frame(now) {
+  const dt = Math.min(0.2, (now - (F.last || now)) / 1000); F.last = now; F.st.t += dt;
+  if (F.ev) { const e = (now - F.ev.t0) / 1000; if (F.ev.kind === 'perfect' || F.ev.kind === 'tap') F.st.jump = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) : 0; else if (F.ev.kind === 'good') F.st.jump = e < 0.4 ? Math.sin(e / 0.4 * Math.PI) * 0.4 : 0; F.st.shake = F.ev.kind === 'bad' && e < 0.6; if (e > 1.2) F.ev = null; }
+  F.st.blink = (F.st.t % 4.3) < 0.13;
+  if (!F.g) return;
+  draw(F.g, F.st);
+  F.hearts = F.hearts.filter(h => now - h.t0 < 1300);
+  for (const h of F.hearts) { const p = (now - h.t0) / 1300; F.g.globalAlpha = 1 - p; F.g.fillStyle = '#FF5C86'; const x = Math.round(h.x + Math.sin(p * 6 + h.x) * 2), y = Math.round(h.y - p * 18); for (const [dx, dy] of [[1, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [2, 3]]) F.g.fillRect(x + dx, y + dy, 1, 1); }
+  F.g.globalAlpha = 1;
+  if (F.st.mood === 'sleepy' && !F.ev) { const p = (F.st.t % 2.4) / 2.4; F.g.globalAlpha = 1 - p; F.g.fillStyle = '#B9A4FF'; const x = 30 + Math.round(p * 4), y = 12 - Math.round(p * 8); F.g.fillRect(x, y, 3, 1); F.g.fillRect(x + 1, y + 1, 1, 1); F.g.fillRect(x, y + 2, 3, 1); F.g.globalAlpha = 1; }
+}
+export function react(kind) {
+  if (!F.el || F.el.hidden) return;
+  F.ev = { kind, t0: performance.now() };
+  if (kind === 'perfect' || kind === 'tap') for (let i = 0; i < (kind === 'tap' ? 3 : 5); i++) F.hearts.push({ x: 12 + i * 4, y: 10, t0: performance.now() + i * 70 });
+  if (kind === 'party') { F.party = Date.now() + 8000; refresh(); }
+  if (C.reduced()) frame(performance.now());
+}
+export function say(text, ms = 3800) {
+  if (!F.el || F.el.hidden || !text) return;
+  const b = F.el.querySelector('.dd-bubble'); b.textContent = text; b.hidden = false; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
+  clearTimeout(F.bubbleT); F.bubbleT = setTimeout(() => { b.classList.remove('on'); setTimeout(() => { b.hidden = true; }, 250); }, ms);
+}
+// Réaction à une réponse, avec une phrase au plus une fois par minute.
+export function onAnswer(score) {
+  const kind = score === 1 ? 'perfect' : score > 0 ? 'good' : 'bad'; react(kind);
+  if (Date.now() - F.lastAuto > 60000 && Math.random() < 0.6) { F.lastAuto = Date.now(); say(line(kind)); }
+}
+// Phrase d'accueil (une fois par visite de l'accueil, au plus toutes les 2 minutes).
+export function greet(ctx) {
+  if (Date.now() - F.lastAuto < 120000) return; F.lastAuto = Date.now();
+  const opts = [];
+  if (F.st.mood === 'sleepy') opts.push(line('sleepy'));
+  if (ctx.due > 60) opts.push(line('worried', ctx)); else if (ctx.due) opts.push(line('due', ctx));
+  if (ctx.plan) opts.push(line('plan', ctx));
+  if (ctx.streak >= 2) opts.push(line('streak', ctx));
+  if (ctx.days >= 0 && ctx.days <= 30) opts.push(line('exam', ctx));
+  setTimeout(() => say(pickOne(opts.length ? opts : [line('tap', { name: F.data.name })])), 900);
+}
+
+/* ---------- espace Doudou (Stats → Doudou) ---------- */
+const SPACE = { raf: 0, preview: null };
+export function renderSpace(box) {
+  const { S, esc, ic } = C, lv = C.level().n, stage = stageOf(lv), next = STAGES[stage + 1];
+  const owned = id => C.owns(id), equip = F.data.equip || {};
+  const slots = [['head', 'Tête'], ['eyes', 'Yeux'], ['neck', 'Cou'], ['hand', 'Main']];
+  const w = C.wallet();
+  box.innerHTML = `<section class="grp"><div class="pad2 ddspace"><div class="ddbig"><canvas id="ddbig" width="40" height="40" aria-label="Doudou"></canvas></div>
+      <div class="grow"><label class="lb2" for="ddname" style="margin:0">Son nom</label><input id="ddname" type="text" maxlength="16" value="${esc(F.data.name || 'Doudou')}">
+        <p class="num" style="margin-top:10px"><b>${esc(STAGES[stage].name)}</b> · stade ${stage + 1} / ${STAGES.length}</p>
+        ${next ? `<div class="lvbar big"><i style="--p:${Math.min(1, (lv - STAGES[stage].lv) / (next.lv - STAGES[stage].lv)).toFixed(3)}"></i></div><small class="num">Prochain stade (${esc(next.name)}) au niveau ${next.lv} · tu es niveau ${lv}</small>` : '<small>Stade final atteint. Bravo !</small>'}
+        <p class="mut" style="margin-top:8px">${esc(moodTxt(F.st.mood))}</p></div></div></section>
+    <div class="sech"><h2>Garde-robe</h2><span class="mut num">${ic('coin', { size: 16 })} ${w.balance} pièces</span></div>
+    ${slots.map(([slot, label]) => `<h3 style="margin:14px 0 8px">${label}</h3><div class="accgrid">${ACCESSORIES.filter(a => a.slot === slot).map(a => { const own = owned(a.id), on = equip[slot] === a.id, r = own ? null : C.canBuy(a.id);
+      return `<div class="acc ${on ? 'on' : ''} ${a.tier}" data-id="${a.id}"><canvas class="accprev" width="40" height="40" data-acc="${a.id}"></canvas><b>${esc(a.name)}</b>
+        ${own ? `<button type="button" class="btn ${on ? 'pri' : ''}" data-equip="${a.id}" aria-pressed="${on}">${on ? 'Porté' : 'Porter'}</button>`
+          : `<button type="button" class="btn pri" data-buy="${a.id}" ${r.ok ? '' : 'disabled'}>${ic('coin', { size: 16 })}<span class="num">${a.price}</span></button>${r.reason === 'badge' ? `<small class="hint">${ic('lock', { size: 13 })} badge requis</small>` : ''}`}</div>`; }).join('')}</div>`).join('')}
+    <div class="sech"><h2>Souvenirs</h2></div><section class="grp"><div class="pad2" id="ddmem"><p class="mut">…</p></div></section>`;
+  const big = box.querySelector('#ddbig'), bg = big.getContext('2d');
+  cancelAnimationFrame(SPACE.raf);
+  const st = { stage, equip: { ...equip }, mood: F.st.mood, t: 0 };
+  const loop = now => { if (!big.isConnected) return; SPACE.raf = requestAnimationFrame(loop); st.t = now / 1000; st.blink = (st.t % 4.3) < 0.13; st.equip = SPACE.preview ? { ...equip, [SPACE.preview.slot]: SPACE.preview.id } : { ...equip }; draw(bg, st); };
+  if (C.reduced()) draw(bg, st); else SPACE.raf = requestAnimationFrame(loop);
+  box.querySelectorAll('canvas[data-acc]').forEach(cv => { const a = ACCESSORIES.find(x => x.id === cv.dataset.acc); draw(cv.getContext('2d'), { stage: Math.max(2, stage), equip: { [a.slot]: a.id }, mood: 'happy', t: 0 }); });
+  box.querySelectorAll('.acc').forEach(el => { const a = ACCESSORIES.find(x => x.id === el.dataset.id); el.onpointerenter = () => { SPACE.preview = { slot: a.slot, id: a.id }; }; el.onpointerleave = () => { SPACE.preview = null; }; });
+  box.querySelector('#ddname').onchange = e => { const v = e.target.value.trim().slice(0, 16) || 'Doudou'; save({ name: v }); C.toast(`Il s'appelle maintenant ${v}`); };
+  box.onclick = async e => {
+    const eqb = e.target.closest('[data-equip]'), buy = e.target.closest('[data-buy]');
+    if (eqb) { const a = ACCESSORIES.find(x => x.id === eqb.dataset.equip), cur = { ...(F.data.equip || {}) }; if (cur[a.slot] === a.id) delete cur[a.slot]; else cur[a.slot] = a.id; await save({ equip: cur }); renderSpace(box); }
+    else if (buy && !buy.disabled) { const a = ACCESSORIES.find(x => x.id === buy.dataset.buy); if (await C.buyItem(a.id)) { const cur = { ...(F.data.equip || {}), [a.slot]: a.id }; await save({ equip: cur }); renderSpace(box); react('party'); } }
+  };
+  memories(box.querySelector('#ddmem'));
+}
+const moodTxt = m => ({ happy: 'Content : tu as révisé aujourd\'hui.', proud: 'Fier de ta série de jours !', sleepy: 'Endormi : il attend ta première séance du jour.', worried: 'Un peu soucieux : beaucoup de QCM sont en retard.', party: 'En fête !' }[m] || '');
+async function memories(el) {
+  const att = (await C.DB.getAll('attempts')).sort((a, b) => a.ts - b.ts); if (!el.isConnected) return;
+  const out = [], fmtD = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  if (att.length) out.push(['Première réponse', att[0].ts]);
+  const p = att.find(a => a.score === 1); if (p) out.push(['Premier sans-faute', p.ts]);
+  let xp = 0, lv = 1; const lvAt = n => 50 * (n - 1) * n;
+  for (const a of att) { xp += C.xpFor(a.score); while (xp >= lvAt(lv + 1)) { lv++; const st = STAGES.findIndex(s => s.lv === lv); if (st > 0) out.push([`${F.data.name || 'Doudou'} devient « ${STAGES[st].name} » (niveau ${lv})`, a.ts]); else if (lv % 5 === 0) out.push([`Niveau ${lv} atteint`, a.ts]); } }
+  const ex = C.S.sessions.filter(s => s.mode === 'exam' && s.status === 'done').sort((a, b) => a.updatedTs - b.updatedTs)[0]; if (ex) out.push(['Premier examen blanc terminé', ex.updatedTs]);
+  out.sort((a, b) => b[1] - a[1]);
+  el.innerHTML = out.length ? `<ul class="mem">${out.slice(0, 30).map(([t, ts]) => `<li><b>${C.esc(t)}</b><small>${fmtD(ts)}</small></li>`).join('')}</ul>` : '<p class="mut">Vos souvenirs communs apparaîtront ici.</p>';
+}

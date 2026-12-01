@@ -15,12 +15,13 @@ const pct = x => (x == null ? '—' : Math.round(x * 100) + ' %');
 
 export async function viewStats(arg) {
   const my = ++token, v = C.$('#view'); H.armed = '';
-  const tab = ['history', 'rewards', 'shop'].includes(arg) ? arg : 'overview';
-  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['shop', 'Boutique'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
+  const tab = ['history', 'rewards', 'shop', 'doudou'].includes(arg) ? arg : 'overview';
+  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['shop', 'Boutique'], ['doudou', 'Doudou'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
   C.bindSeg(C.$('#st-tab'), t => C.go(t === 'overview' ? 'stats' : 'stats/' + t));
   if (tab === 'history') return renderHistory(C.$('#st-body'));
   if (tab === 'rewards') return renderRewards(C.$('#st-body'));
   if (tab === 'shop') return C.shopView(C.$('#st-body'));
+  if (tab === 'doudou') return C.doudouView(C.$('#st-body'));
   const attempts = await C.DB.getAll('attempts');
   if (my !== token || document.body.dataset.route !== 'stats') return;
   renderOverview(C.$('#st-body'), attempts);
@@ -177,18 +178,41 @@ function renderHistory(box) {
 }
 
 /* ---------- récompenses : niveau, badges, maîtrise ---------- */
+const RW = { f: 'all' };
 function renderRewards(box) {
   const { level: L, badges, m } = C.rewards(), S = C.S, { esc, ic, medal } = C;
-  const got = badges.filter(b => b.got).length;
+  const got = badges.filter(b => b.got).length, sc = new Set(S.showcase || []);
   const chs = S.chapters.filter(c => m.ch[c.n]).map(c => ({ c, ...m.ch[c.n] }));
   const count = t => chs.filter(x => x.tier === t).length;
+  const shown = badges.filter(b => RW.f === 'all' || (RW.f === 'got' && b.got) || (RW.f === 'todo' && !b.got) || (RW.f === 'secret' && b.secret));
+  const bdg = b => { const hidden = b.secret && !b.got;
+    return `<div class="bdg ${b.got ? 'got' : ''} ${b.secret ? 'secret' : ''}" title="${esc(hidden ? b.hint : b.desc)}"><span class="bdg-ic">${ic(b.got ? 'trophy' : hidden ? 'lock' : 'lock', { size: 24 })}</span>
+      <b>${hidden ? '???' : esc(b.name)}</b><small>${esc(hidden ? 'Badge secret · ' + b.hint : b.desc)}</small>
+      ${b.prog && !b.got && !hidden ? `<div class="pb"><i style="--p:${(b.prog[0] / b.prog[1]).toFixed(3)}"></i></div><small class="num">${b.prog[0]} / ${b.prog[1]}</small>` : ''}
+      ${b.got ? `<button type="button" class="scbtn ${sc.has(b.id) ? 'on' : ''}" data-sc="${b.id}" aria-pressed="${sc.has(b.id)}" title="Vitrine">${ic('star', { size: 16 })}${sc.has(b.id) ? 'En vitrine' : 'Vitrine'}</button>` : ''}</div>`; };
   box.innerHTML = `<section class="grp"><div class="pad2 lvbig"><span class="lvn num">${L.n}</span><div class="grow"><b>${esc(L.title)}</b>
       <div class="lvbar big"><i style="--p:${L.p.toFixed(3)}"></i></div><small class="num">${L.xp} XP · encore ${L.need} XP pour le niveau ${L.n + 1}</small></div></div>
-    <p class="note2">Chaque réponse rapporte 10 XP × la note, plus 5 XP pour un QCM parfait.</p></section>
+    <p class="note2">Chaque réponse rapporte 10 XP × la note, plus 5 XP pour un QCM parfait. Une bonne carte Vrai/Faux rapporte 2 XP.</p></section>
+    <div class="sech"><h2>Quêtes</h2><span class="mut">les pièces sont gagnées dès qu'une quête est finie</span></div><div id="rwq"><p class="mut">…</p></div>
     <div class="sech"><h2>Badges</h2><span class="mut num">${got} / ${badges.length}</span></div>
-    <div class="badges">${badges.map(b => `<div class="bdg ${b.got ? 'got' : ''}" title="${esc(b.desc)}"><span class="bdg-ic">${ic(b.got ? 'trophy' : 'lock', { size: 24 })}</span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`).join('')}</div>
+    <div class="row wrap" style="gap:8px;margin-bottom:12px">${[['all', 'Tous'], ['got', 'Obtenus'], ['todo', 'À obtenir'], ['secret', 'Secrets']].map(([k, l]) => `<button type="button" class="chip2 ${RW.f === k ? 'on' : ''}" data-rf="${k}">${l}</button>`).join('')}<span class="mut" style="align-self:center;font-size:15px">Touche « Vitrine » sur 3 badges pour les afficher sur l'accueil et dans ton groupe.</span></div>
+    <div class="badges">${shown.map(bdg).join('')}</div>
     <div class="sech"><h2>Maîtrise des chapitres</h2><span class="mut num">${count('or')} or · ${count('argent')} argent · ${count('bronze')} bronze</span></div>
     <p class="mut" style="margin:0 0 6px">Bronze : la moitié des QCM vus, moyenne 50 %. Argent : 80 % vus, moyenne 70 %. Or : tout vu, moyenne 85 %. Touche un chapitre pour l'entraîner.</p>
     <section class="grp" style="margin-top:12px"><div class="tbl st">${chs.map(x => `<button type="button" class="tr spot chrow" data-ch="${x.c.n}"><span><b title="Ch${x.c.n}, ${esc(x.c.name)}">Ch${x.c.n}, ${esc(x.c.name)}</b>${medal(x.tier, 18)}</span><span class="r num">${x.seen}/${x.total}</span><div class="pb" style="--c:${C.colVar(x.avg == null ? '' : C.colorFor(x.avg))}"><i style="--p:${x.avg || 0}"></i></div><span class="r num">${x.avg == null ? '—' : Math.round(x.avg * 100) + ' %'}</span></button>`).join('') || '<p class="pad2 mut">Importe une base de QCM pour voir tes chapitres.</p>'}</div></section>`;
   box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(+b.dataset.ch));
+  box.querySelectorAll('[data-rf]').forEach(b => b.onclick = () => { RW.f = b.dataset.rf; renderRewards(box); });
+  box.querySelectorAll('[data-sc]').forEach(b => b.onclick = async () => {
+    const cur = new Set(S.showcase || []), id = b.dataset.sc;
+    if (cur.has(id)) cur.delete(id); else { if (cur.size >= 3) return C.toast('La vitrine contient 3 badges : retires-en un d\'abord.'); cur.add(id); }
+    await C.saveShowcase([...cur]); renderRewards(box);
+  });
+  renderQuests(box.querySelector('#rwq'));
+}
+async function renderQuests(el) {
+  const { g, prog, done } = await C.questsState(); if (!el.isConnected) return;
+  const { esc, ic } = C;
+  const row = q => { const v = prog.get(q.id), ok = done.has(q.id); return `<div class="qrow ${ok ? 'ok' : ''}"><span class="grow">${esc(q.title)}</span><span class="num mut">${ok ? ic('check', { size: 16 }) : `${v}/${q.goal}`}</span><span class="num qrw">+${q.reward}</span><div class="pb"><i style="--p:${(v / q.goal).toFixed(3)}"></i></div></div>`; };
+  el.innerHTML = `<section class="grp"><div class="ghead"><span>${ic('gift', { size: 18 })} Aujourd'hui</span><span>bonus si les 3 sont faites : +30</span></div><div class="qlist2">${g.daily.map(row).join('')}</div></section>
+    <section class="grp"><div class="ghead"><span>${ic('calendar', { size: 18 })} Cette semaine</span><span>bonus si les 3 sont faites : +100</span></div><div class="qlist2">${g.weekly.map(row).join('')}</div></section>`;
 }

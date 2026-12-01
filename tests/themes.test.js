@@ -34,7 +34,8 @@ test('pièces : chaque source compte, recalculées à partir de la progression',
   const sessions = [{ mode: 'exam', status: 'done', max: 36, score: 27 }, { mode: 'exam', status: 'done', max: 10, score: 8, race: true }, { mode: 'exam', status: 'paused', max: 36, score: 30 }, { mode: 'train', status: 'done', max: 36, score: 36 }];
   const m = { ch: { 1: { tier: 'or' }, 2: { tier: 'bronze' }, 3: { tier: null } } };
   const c = coinsEarned({ xp: 1239, badges, best: 8, sessions, m });
-  assert.deepEqual(c.parts, { answers: 123, badges: 50, streak: 110, exams: 40 + 9 + 10, mastery: 160 });
+  assert.deepEqual(c.parts, { answers: 123, badges: 50, streak: 110, exams: 40 + 9 + 10, mastery: 160, quests: 0 });
+  assert.equal(coinsEarned({ quests: [{ id: 'd1', reward: 30 }, { id: 'd1', reward: 30 }, { id: 'w1', reward: 9999 }] }).parts.quests, 530); // une quête ne compte qu'une fois, plafonnée
   assert.equal(c.total, 123 + 50 + 110 + 59 + 160);
   assert.equal(coinsEarned().total, 0);
 });

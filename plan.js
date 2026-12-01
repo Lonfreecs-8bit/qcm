@@ -63,7 +63,7 @@ export async function current() {
   return p;
 }
 const chName = n => { const c = chapters().find(x => x.n === n); return `Ch${n}${c ? ', ' + c.name : ''}`; };
-const statusTxt = p => (p.revision ? 'Révision générale jusqu\'au concours' : !p.status ? '' : p.status.diff >= 0 ? `En avance de ${p.status.diff} QCM` : `En retard de ${-p.status.diff} QCM${p.status.days ? ` (≈ ${Math.abs(p.status.days)} j)` : ''}`);
+const statusTxt = p => (p.revision ? 'Révision générale jusqu\'au concours' : !p.status ? '' : p.status.diff === 0 ? 'Dans les temps' : p.status.diff > 0 ? `En avance de ${p.status.diff} QCM` : `En retard de ${-p.status.diff} QCM${p.status.days ? ` (≈ ${Math.abs(p.status.days)} j)` : ''}`);
 export async function homeCard(box) {
   if (!box || !C.S.items.length) return;
   const p = await current(); if (!box.isConnected) return;

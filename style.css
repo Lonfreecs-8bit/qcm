@@ -846,3 +846,61 @@ body.sim .qtools #t-pad { display: inline-flex; }
 .rsline { display: flex; align-items: center; gap: 4px; padding-right: 12px; } .rsline .rsrow { flex: 1; min-width: 0; } .rsline .rsinfo { flex: none; }
 body.sim .qt span { display: none; } .crumb .grow b, .crumb .grow { white-space: nowrap; }
 @container view (max-width: 900px) { .qt span { display: none; } }
+
+/* ---------- Doudou compagnon ---------- */
+.dd-float { position: fixed; z-index: 20; right: 18px; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 18px); width: 92px; height: 92px; pointer-events: none; }
+.dd-float[hidden] { display: none; }
+.dd-btn { width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.dd-btn canvas { width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+:root[data-wide] .dd-float, :root[data-nav="side"] .dd-float { right: auto; left: 80px; bottom: 112px; width: 84px; height: 84px; }
+.dd-float[data-route="q"] { width: 64px; height: 64px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 96px); }
+:root[data-wide] .dd-float[data-route="q"], :root[data-nav="side"] .dd-float[data-route="q"] { left: 86px; right: auto; bottom: 112px; width: 72px; height: 72px; }
+:root:not([data-wide]):not([data-nav="side"]) body[data-route="q"] .dock .hint { visibility: hidden; }
+:root:not([data-wide]):not([data-nav="side"]) .dd-float[data-route="q"] { left: 14px; right: auto; bottom: calc(env(safe-area-inset-bottom) + 8px); width: 58px; height: 58px; }
+.dd-bubble { position: absolute; bottom: calc(100% + 4px); right: 0; width: max-content; max-width: 230px; padding: 10px 12px; border-radius: 16px 16px 4px 16px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 10px 28px rgba(0,0,0,.25); font: 600 15px/1.35 var(--font); color: var(--tx); pointer-events: auto; opacity: 0; transform: translateY(6px) scale(.96); transition: opacity 200ms, transform 200ms var(--ease-out); }
+.dd-bubble.on { opacity: 1; transform: none; }
+:root[data-wide] .dd-bubble, :root[data-nav="side"] .dd-bubble, :root:not([data-wide]):not([data-nav="side"]) .dd-float[data-route="q"] .dd-bubble { right: auto; left: 0; border-radius: 16px 16px 16px 4px; }
+
+/* ---------- quêtes ---------- */
+.hquests .ghead { text-decoration: none; color: var(--mut); } .hquests .ghead span:first-child, .hplan .ghead span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+.qlist2 { padding: 4px 0 8px; }
+.qrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; padding: 8px 18px; font-size: 16px; }
+.qrow .pb { grid-column: 1 / -1; height: 5px; } .qrow .qrw { color: #E0A92A; font-weight: 700; font-size: 14px; } .qrow.ok .grow { color: var(--mut); text-decoration: line-through; } .qrow.ok .pb i { background: var(--ok); }
+.qrow .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- vitrine, focus ---------- */
+.showcase { display: inline-flex; gap: 6px; text-decoration: none; }
+.scb { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, #F2C23B 45%, var(--line2)); background: color-mix(in srgb, #F2C23B 8%, var(--s1)); color: #E0A92A; font-size: 13px; max-width: 150px; }
+.scb small { color: var(--tx); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container view (max-width: 979px) { .scb small { display: none; } }
+.pill.hfocus { cursor: pointer; font: inherit; }
+.focuspill { position: fixed; z-index: 26; top: calc(env(safe-area-inset-top) + 10px); right: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 8px; border-radius: 999px; border: 1px solid var(--line2); background: color-mix(in srgb, var(--s1) 94%, transparent); color: var(--tx); font: 600 15px var(--font); box-shadow: 0 8px 22px rgba(0,0,0,.22); cursor: pointer; }
+.focuspill .fp-ring { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(var(--acc) calc(var(--p) * 360deg), var(--line2) 0); -webkit-mask: radial-gradient(circle, transparent 6px, #000 7px); mask: radial-gradient(circle, transparent 6px, #000 7px); }
+.focuspill.break .fp-ring, .focuspill.long .fp-ring { background: conic-gradient(var(--ok) calc(var(--p) * 360deg), var(--line2) 0); }
+.focuspill.paused { opacity: .7; } .focuspill small { color: var(--mut); font-size: 12px; }
+:root[data-wide] .focuspill, :root[data-nav="side"] .focuspill { top: auto; right: auto; left: 16px; bottom: 120px; }
+.focusov { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
+.fo-card { width: min(520px, 100%); max-height: 90dvh; overflow: auto; padding: 20px 22px; border-radius: 24px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+.focuspanel h3 { display: flex; align-items: center; gap: 8px; font-size: 22px; } .fbig { font-size: 56px; font-weight: 700; margin: 6px 0 0; letter-spacing: -.02em; }
+.focuspanel .setrow { border: 0; } .focuspanel .seg { max-width: 100%; }
+
+/* ---------- espace Doudou ---------- */
+.ddspace { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.ddbig { width: 200px; height: 200px; border-radius: 24px; background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--acc) 16%, var(--s2)), var(--s2)); display: grid; place-items: center; flex: none; }
+.ddbig canvas { width: 180px; height: 180px; image-rendering: pixelated; image-rendering: crisp-edges; }
+.ddspace .grow { min-width: 220px; }
+.accgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.acc { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 12px 10px; border-radius: 16px; border: 1px solid var(--line); background: var(--s1); }
+.acc.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); } .acc.legend { border-color: color-mix(in srgb, #E0A92A 50%, var(--line)); }
+.acc b { font-size: 15px; } .acc .btn { min-height: 40px; font-size: 15px; padding: 0 12px; gap: 6px; width: 100%; } .acc .hint { font-size: 12px; color: var(--mut); display: inline-flex; gap: 4px; align-items: center; }
+.accprev { width: 80px; height: 80px; image-rendering: pixelated; image-rendering: crisp-edges; }
+.mem { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .mem li { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; } .mem small { color: var(--mut); white-space: nowrap; }
+:root[data-anim] :is(.acc, .hquests) { background-color: color-mix(in srgb, var(--s1) 90%, transparent); }
+
+/* ---------- badges : progression, secrets, vitrine ---------- */
+.bdg .pb { height: 5px; margin-top: 4px; } .bdg.secret:not(.got) { border-style: dashed; }
+.scbtn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); background: none; color: var(--mut); font: 600 13px var(--font); cursor: pointer; }
+.scbtn.on { color: #E0A92A; border-color: color-mix(in srgb, #F2C23B 55%, var(--line2)); } .scbtn.on .ic { fill: #F2C23B; }
+
+:root[data-wide] .dd-bubble, :root[data-nav="side"] .dd-bubble { left: -56px; max-width: 196px; }
+@media (max-width: 719px) { :root[data-nav="side"] .dd-float { display: none; } }
