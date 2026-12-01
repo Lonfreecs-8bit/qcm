@@ -878,7 +878,6 @@ body.sim .qt span { display: none; } .crumb .grow b, .crumb .grow { white-space:
 .focuspill .fp-ring { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(var(--acc) calc(var(--p) * 360deg), var(--line2) 0); -webkit-mask: radial-gradient(circle, transparent 6px, #000 7px); mask: radial-gradient(circle, transparent 6px, #000 7px); }
 .focuspill.break .fp-ring, .focuspill.long .fp-ring { background: conic-gradient(var(--ok) calc(var(--p) * 360deg), var(--line2) 0); }
 .focuspill.paused { opacity: .7; } .focuspill small { color: var(--mut); font-size: 12px; }
-:root[data-wide] .focuspill, :root[data-nav="side"] .focuspill { top: auto; right: auto; left: 16px; bottom: 120px; }
 .focusov { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
 .fo-card { width: min(520px, 100%); max-height: 90dvh; overflow: auto; padding: 20px 22px; border-radius: 24px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 24px 60px rgba(0,0,0,.35); }
 .focuspanel h3 { display: flex; align-items: center; gap: 8px; font-size: 22px; } .fbig { font-size: 56px; font-weight: 700; margin: 6px 0 0; letter-spacing: -.02em; }
@@ -1024,3 +1023,21 @@ body[data-route="q"] .navshow, body.sim .navshow { display: none; }
 }
 .nv { gap: 10px; } .nv .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv kbd { flex: none; margin-left: 0; padding: 2px 6px; font-size: 13px; }
+
+/* ---------- Glisser Doudou et la mini-fenêtre Focus ---------- */
+.dd-float.top { z-index: 90; }
+.dd-btn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 160ms var(--spring, ease-out), filter 160ms; }
+.dd-float.holding .dd-btn { transform: scale(.92); }
+.dd-float.dragging { z-index: 95; } .dd-float.dragging .dd-btn { cursor: grabbing; transform: scale(1.14) translateY(-5px); filter: drop-shadow(0 14px 12px rgba(0, 0, 0, .35)); transition-duration: 120ms; }
+.dd-float.gliding .dd-btn { transform: scale(1.04); }
+.dd-float.walking .dd-btn { animation: ddbob .42s ease-in-out infinite alternate; } @keyframes ddbob { to { transform: translateY(-6px) rotate(3deg); } }
+.dd-float[data-custom] .dd-bubble { right: auto; left: auto; max-width: min(230px, 62vw); }
+.dd-float[data-custom][data-side="l"] .dd-bubble { left: 0; border-radius: 16px 16px 16px 4px; }
+.dd-float[data-custom][data-side="r"] .dd-bubble { right: 0; border-radius: 16px 16px 4px 16px; }
+.dd-float[data-custom][data-v="t"] .dd-bubble { bottom: auto; top: calc(100% + 4px); }
+.focuspill { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 160ms var(--spring, ease-out), box-shadow 160ms; cursor: grab; }
+.focuspill.holding { transform: scale(.94); } .focuspill.dragging { z-index: 95; cursor: grabbing; transform: scale(1.08); box-shadow: 0 14px 30px rgba(0, 0, 0, .35); }
+.focuspill[data-size="small"] { padding: 5px 10px 5px 6px; gap: 6px; font-size: 14px; } .focuspill[data-size="small"] .fp-ring { width: 18px; height: 18px; -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px); mask: radial-gradient(circle, transparent 5px, #000 6px); }
+.focuspill[data-size="dot"] { padding: 6px 12px 6px 7px; gap: 7px; } .focuspill[data-size="dot"] b, .focuspill[data-size="dot"] small { display: none; }
+@media (prefers-reduced-motion: reduce) { .dd-float.walking .dd-btn { animation: none; } }
+@media (min-width: 720px) { #side, :root[data-nav="side"] #side { width: 264px; flex-basis: 264px; } }

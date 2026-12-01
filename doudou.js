@@ -1,6 +1,7 @@
 // Doudou, le compagnon : un petit cœur original (deux vaisseaux sur le dessus), dessiné en pixel art, qui grandit avec ton niveau,
 // porte des accessoires achetés avec tes pièces, change d'humeur et réagit à tes réponses. Rien n'est chargé : tout est dessiné ici.
 import { ACCESSORIES } from './themes.js';
+import * as Drag from './drag.js';
 
 let C = null;
 export const init = ctx => { C = ctx; };
@@ -123,6 +124,10 @@ export function line(kind, ctx = {}) {
     streak: [`${ctx.streak} jours de suite ! On continue ?`],
     exam: [`Plus que ${ctx.days} jours avant le concours. On y va pas à pas.`],
     level: ['J\'ai grandi !', 'Regarde, j\'ai changé !'],
+    lift: ['Wouaah !', 'Hé, doucement !', 'On part en voyage ?', 'Je vole !'],
+    drop: ['Merci, je suis bien ici.', 'Ici, c\'est parfait.', 'Nouvelle vue, j\'adore.'],
+    shake: ['Hihi, ça chatouille !', 'Arrête, j\'ai le tournis !', 'Tout tourne… youpi !'],
+    walk: ['Je fais un petit tour.', 'Je me dégourdis les pattes.', 'Je vais voir par là.'],
   };
   return pickOne(L[kind] || L.tap);
 }
@@ -132,20 +137,46 @@ const F = { el: null, cv: null, g: null, st: { stage: 0, equip: {}, mood: 'happy
 export async function load() { F.data = Object.assign({ name: 'Doudou', equip: {} }, (await C.DB.kvGet('doudou')) || {}); return F.data; }
 export const data = () => F.data;
 export async function save(patch) { F.data = { ...F.data, ...patch, ts: Date.now() }; await C.DB.kvSet('doudou', F.data); refresh(); }
+const P = () => C.S.prefs;
 function ensure() {
   if (F.el && F.el.isConnected) return;
   F.el = document.createElement('div'); F.el.className = 'dd-float'; F.el.id = 'ddf';
-  F.el.innerHTML = '<button type="button" class="dd-btn" aria-label="Doudou, ton compagnon"><canvas width="40" height="40"></canvas></button><div class="dd-bubble" role="status" hidden></div>';
+  F.el.innerHTML = '<button type="button" class="dd-btn" aria-label="Doudou, ton compagnon" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"><canvas width="40" height="40"></canvas></button><div class="dd-bubble" role="status" hidden></div>';
   document.body.appendChild(F.el); F.cv = F.el.querySelector('canvas'); F.g = F.cv.getContext('2d');
   F.el.querySelector('.dd-btn').onclick = () => { react('tap'); say(line('tap', { name: F.data.name })); };
+  F.drag = Drag.draggable(F.el, {
+    id: 'doudou', handle: F.el.querySelector('.dd-btn'), margin: 8,
+    mode: () => P().ddGrab || 'long', snap: () => P().ddSnap !== 'off', corners: false, physics: () => P().ddPhys || 'inertia',
+    perRoute: () => P().ddScope === 'route', route: () => F.route || '', reduced: () => C.reduced(), reserveBottom: Drag.bottomBar,
+    avoid: () => document.getElementById('focuspill'),
+    onLift: () => { if (P().ddReact === 'off') return; react('lift'); if (Math.random() < 0.5) say(line('lift'), 1800); },
+    onDrop: () => { if (P().ddReact !== 'off' && Math.random() < 0.4) say(line('drop'), 2400); },
+    onShake: () => { if (P().ddReact === 'off') return; react('shake'); say(line('shake'), 2200); },
+  });
+}
+// Remet Doudou à sa place d'origine (réglage « Remettre à sa place »).
+export function resetPos() { ensure(); F.drag.reset(); }
+// Promenade autonome : de temps en temps, quand rien ne se passe, Doudou va faire un petit tour (jamais pendant une question ni s'il dort).
+function walkLoop() {
+  clearTimeout(F.walkT); F.walkT = 0;
+  if (P().ddWalk !== 'on') return;
+  F.walkT = setTimeout(() => { wander(); walkLoop(); }, 20000 + Math.random() * 25000);
+}
+function wander() {
+  if (!F.el || F.el.hidden || document.hidden || F.route === 'q' || C.reduced() || !F.drag || F.drag.busy() || F.st.mood === 'sleepy') return;
+  const r = F.el.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 240;
+  F.el.classList.add('walking');
+  F.drag.glideTo(r.left + Math.cos(a) * d, r.top + Math.sin(a) * d * 0.6, () => F.el.classList.remove('walking'));
+  if (Math.random() < 0.35) say(line('walk'), 2200);
 }
 // Où et quand l'afficher : réglage « partout / accueil et bilans / masqué » ; jamais en examen ni en simulation.
 export function place(route, session) {
-  const pref = C.S.prefs.doudou || 'all';
-  const show = pref !== 'off' && C.S.items.length && !(route === 'q' && session && session.mode === 'exam') && !document.body.classList.contains('sim')
+  const p = P(), pref = p.doudou || 'all', inQ = route === 'q', exam = inQ && session && session.mode === 'exam';
+  const show = pref !== 'off' && C.S.items.length && !document.body.classList.contains('sim')
+    && !(exam && p.ddExam !== 'on') && !(inQ && !exam && p.ddQ === 'off')
     && (pref === 'all' ? !['print'].includes(route) : ['home', 'result'].includes(route));
-  ensure(); F.el.hidden = !show; F.el.dataset.route = route;
-  if (show) { refresh(); start(); } else stop();
+  ensure(); F.el.hidden = !show; F.el.dataset.route = route; F.route = route; F.el.classList.toggle('top', p.ddTop !== 'off');
+  if (show) { refresh(); start(); F.drag.restore(); walkLoop(); } else { stop(); clearTimeout(F.walkT); F.walkT = 0; }
 }
 export function refresh() {
   const S = C.S, lv = C.level().n;
@@ -156,7 +187,7 @@ function start() { if (F.raf || C.reduced()) { frame(performance.now()); return;
 function stop() { cancelAnimationFrame(F.raf); F.raf = 0; }
 function frame(now) {
   const dt = Math.min(0.2, (now - (F.last || now)) / 1000); F.last = now; F.st.t += dt;
-  if (F.ev) { const e = (now - F.ev.t0) / 1000; if (F.ev.kind === 'perfect' || F.ev.kind === 'tap') F.st.jump = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) : 0; else if (F.ev.kind === 'good') F.st.jump = e < 0.4 ? Math.sin(e / 0.4 * Math.PI) * 0.4 : 0; F.st.shake = F.ev.kind === 'bad' && e < 0.6; if (e > 1.2) F.ev = null; }
+  if (F.ev) { const e = (now - F.ev.t0) / 1000; if (F.ev.kind === 'perfect' || F.ev.kind === 'tap' || F.ev.kind === 'lift') F.st.jump = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) : 0; else if (F.ev.kind === 'good') F.st.jump = e < 0.4 ? Math.sin(e / 0.4 * Math.PI) * 0.4 : 0; F.st.shake = (F.ev.kind === 'bad' && e < 0.6) || (F.ev.kind === 'shake' && e < 1.1); if (e > 1.2) F.ev = null; }
   F.st.blink = (F.st.t % 4.3) < 0.13;
   if (!F.g) return;
   draw(F.g, F.st);

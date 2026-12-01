@@ -52,8 +52,12 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'],
   font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
   navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
-  doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'] };
-const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic' };
+  doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'],
+  ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'],
+  fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'] };
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
+  ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on',
+  fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
@@ -1071,9 +1075,38 @@ function bindSettingsTabs(v) {
   q.oninput = () => filter(q.value);
   const on = tabBtns.find(b => b.getAttribute('aria-selected') === 'true'); if (on && on.scrollIntoView && !matchMedia('(min-width: 760px)').matches) on.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
-// Contenu des onglets qui reçoivent leurs réglages dans les phases suivantes.
-const doudouSetHTML = P => '';
-const focusSetHTML = P => '<div class="setrow"><p class="desc">Les durées de travail et de pause se règlent dans l\'écran Focus.</p></div>';
+// Réglages décrits par des données : [clé de préférence, titre, explication, options]. Même source pour l'affichage et la liaison.
+const DD_ROWS = [
+  ['ddGrab', 'Déplacer Doudou', "Appui long : tu le maintiens une fraction de seconde avant de le soulever (évite les gestes accidentels). Glisser direct : il suit ton doigt dès que tu bouges. Verrouillé : il reste en place. Au doigt, à l'Apple Pencil et à la souris. Au clavier : Alt + flèches.", [['long', 'Appui long'], ['direct', 'Glisser direct'], ['off', 'Verrouillé']]],
+  ['ddSnap', 'Aimantation aux bords', "Après le lâcher, Doudou file se coller au bord de l'écran le plus proche, au-dessus du menu du bas.", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['ddPhys', 'Après le lâcher', "Inertie : il glisse puis rebondit sur les bords. Gravité : il retombe en bas de l'écran. Aucune : il reste où tu l'as posé.", [['inertia', 'Inertie'], ['gravity', 'Gravité'], ['none', 'Aucune']]],
+  ['ddScope', 'Mémoire de la position', 'Globale : la même place sur tous les écrans. Par écran : chaque écran garde sa propre place pour Doudou.', [['global', 'Globale'], ['route', 'Par écran']]],
+  ['ddTop', 'Par-dessus tout', 'Reste visible au-dessus des fiches, des fenêtres et des bannières.', [['on', 'Activé'], ['off', 'Désactivé']]],
+  ['ddQ', 'Pendant les questions', "Visible pendant un entraînement. Les réglages « Masquer » et « Partout » plus haut restent prioritaires.", [['on', 'Visible'], ['off', 'Masqué']]],
+  ['ddExam', 'Pendant un examen blanc', "Jamais pendant une simulation concours, quoi que tu choisisses.", [['off', 'Masqué'], ['on', 'Visible']]],
+  ['ddWalk', 'Promenade autonome', "Quand rien ne se passe, Doudou va faire un petit tour de temps en temps (jamais pendant une question, ni s'il dort).", [['off', 'Désactivée'], ['on', 'Activée']]],
+  ['ddReact', 'Réactions physiques', "Il s'exclame quand tu le soulèves et rit quand tu le secoues.", [['on', 'Activées'], ['off', 'Désactivées']]],
+];
+const FP_ROWS = [
+  ['fpGrab', 'Déplacer la mini-fenêtre', 'Glisser direct : elle suit ton doigt dès que tu bouges (un simple toucher ouvre toujours le panneau). Appui long : maintiens-la avant de la soulever. Verrouillée : elle reste en place. Au clavier : Alt + flèches.', [['direct', 'Glisser direct'], ['long', 'Appui long'], ['off', 'Verrouillée']]],
+  ['fpSnap', 'Aimantation aux coins', "Après le lâcher, elle file se coller au coin de l'écran le plus proche.", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['fpScope', 'Mémoire de la position', 'Globale : la même place partout. Par écran : chaque écran garde sa place.', [['global', 'Globale'], ['route', 'Par écran']]],
+  ['fpSize', 'Taille', 'Pastille : juste le temps restant. Petite et Moyenne : avec le nom de la phase.', [['medium', 'Moyenne'], ['small', 'Petite'], ['dot', 'Pastille']]],
+  ['fpOpacity', 'Transparence', 'Plus elle est transparente, moins elle gêne quand tu écris au stylet dessous.', [['100', 'Opaque'], ['80', 'Légère'], ['60', 'Moyenne'], ['40', 'Forte']]],
+  ['fpQ', 'Pendant les questions', "Affiche ou masque le minuteur pendant un entraînement.", [['show', 'Visible'], ['hide', 'Masquée']]],
+  ['fpExam', 'Pendant un examen blanc', "Affiche ou masque le minuteur pendant un examen (toujours masqué en simulation concours).", [['show', 'Visible'], ['hide', 'Masquée']]],
+];
+const rowsHTML = (rows, P) => rows.map(([k, label, desc, opts]) => `<div class="setrow"><span class="lb">${esc(label)}</span><p class="desc">${esc(desc)}</p>${seg('p-' + k, opts, P[k], '', label)}</div>`).join('\n');
+const doudouSetHTML = P => rowsHTML(DD_ROWS, P) + `<div class="setrow"><button type="button" class="btn block big" id="ddreset">${ic('move')}Remettre Doudou à sa place</button></div>`;
+const focusSetHTML = P => `<div class="setrow"><span class="lb">Durée du travail</span>${seg('p-focusWork', Focus.WORK.map(m => [String(m), m + ' min']), P.focusWork, '', 'Durée du travail')}</div>
+  <div class="setrow"><span class="lb">Durée de la pause</span>${seg('p-focusBreak', Focus.BREAK.map(m => [String(m), m + ' min']), P.focusBreak, '', 'Durée de la pause')}</div>
+  ${rowsHTML(FP_ROWS, P)}<div class="setrow"><button type="button" class="btn block big" id="fpreset">${ic('move')}Remettre la mini-fenêtre à sa place</button></div>`;
+function bindPrefRows(v) {
+  for (const [k] of [...DD_ROWS, ...FP_ROWS]) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); if (k.startsWith('dd')) Doudou.place(currentRoute(), S.session); else Focus.render(); }); }
+  for (const k of ['focusWork', 'focusBreak']) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, x => setPref(k, x)); }
+  const d = v.querySelector('#ddreset'); if (d) d.onclick = () => { Doudou.resetPos(); toast('Doudou est revenu à sa place'); };
+  const f = v.querySelector('#fpreset'); if (f) f.onclick = () => { Focus.resetPos(); Focus.render(); toast('Mini-fenêtre remise à sa place'); };
+}
 const reportsSetHTML = () => '<section class="grp"><div class="setrow"><p class="desc">Bientôt.</p></div></section>';
 const SET_TABS = [['general', 'Général', 'settings'], ['apparence', 'Apparence', 'palette'], ['animations', 'Animations', 'bolt'], ['lecture', 'Lecture', 'eye'], ['doudou', 'Doudou', 'heart'], ['focus', 'Focus', 'clock'],
   ['sons', 'Sons et ouverture', 'bell'], ['donnees', 'Synchro et sauvegarde', 'sync'], ['signal', 'Signalements', 'flag'], ['avance', 'Avancé', 'lock']];
@@ -1112,7 +1145,7 @@ function viewSettings(arg) {
       <div class="setrow"><span class="lb">Appliquer à</span><p class="desc">La taille et l'interligne s'appliquent toujours aux questions. « Toute l'app » change aussi la police des autres écrans.</p>${seg('prs', [['q', 'Questions'], ['all', "Toute l'app"]], P.readScope, '', 'Appliquer la police à')}</div>
       <div class="setrow"><span class="lb">Brouillon : dessiner au doigt</span><p class="desc">L'Apple Pencil et la souris dessinent toujours. Désactivé, le doigt continue de cocher et de faire défiler pendant que le brouillon est ouvert.</p>${seg('pdf', [['off', 'Désactivé'], ['on', 'Activé']], P.drawFinger, '', 'Dessiner au doigt')}</div></section>`)}
     ${pane('doudou', `<section class="grp">${setHead('Doudou')}
-      <div class="setrow"><span class="lb">Doudou</span><p class="desc">Ton compagnon : sur tous les écrans (jamais pendant un examen ou une simulation), seulement sur l'accueil et les bilans, ou masqué. Son espace : menu Doudou.</p>${seg('pdd', [['all', 'Partout'], ['home', 'Accueil et bilans'], ['off', 'Masqué']], P.doudou, '', 'Doudou')}</div>
+      <div class="setrow"><span class="lb">Doudou</span><p class="desc">Ton compagnon : sur tous les écrans (jamais pendant une simulation concours), seulement sur l'accueil et les bilans, ou masqué. Son espace : menu Doudou.</p>${seg('pdd', [['all', 'Partout'], ['home', 'Accueil et bilans'], ['off', 'Masqué']], P.doudou, '', 'Doudou')}</div>
       ${doudouSetHTML(P)}</section>`)}
     ${pane('focus', `<section class="grp">${setHead('Focus')}
       ${focusSetHTML(P)}</section>`)}
@@ -1135,7 +1168,7 @@ function viewSettings(arg) {
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
         <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
     </div></div></div>`;
-  bindSettingsTabs(v);
+  bindSettingsTabs(v); bindPrefRows(v);
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
@@ -1441,7 +1474,7 @@ window.addEventListener('hashchange', route);
     pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
   Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
-  Focus.init({ S, DB, ic, seg, bindSeg, setPref, openPanel: openFocus,
+  Focus.init({ S, DB, ic, seg, bindSeg, setPref, reduced: M.reduced, openPanel: openFocus,
     onDone: e => { if (e.type === 'work') { celebrate('Session de focus terminée', `${e.mins} min · fais une vraie pause`, 'focus'); checkQuests(); checkBadges(); } else celebrate('Pause terminée', 'On repart pour une session ?', 'focus'); FX.buzz([30, 60, 30]); FX.chime('level'); Doudou.react('party'); } });
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download,
