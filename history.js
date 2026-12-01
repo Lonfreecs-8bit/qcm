@@ -1,5 +1,5 @@
 // Écran « Stats » : vue d'ensemble détaillée et historique des sessions (reprendre, revoir, filtrer, supprimer).
-import { computeStats, timeline, leitner, bestStreak } from './analytics.js';
+import { computeStats, timeline, leitner, bestStreak, retention } from './analytics.js';
 import { INTERVALS } from './scheduler.js';
 
 let C = null; // contexte fourni par app.js
@@ -80,9 +80,10 @@ function renderOverview(box, attempts) {
       <h2>Par chapitre <small class="mut">les plus faibles d'abord</small></h2><section class="grp"><div class="tbl st">${shownCh.length ? shownCh.map(o => `<button type="button" class="tr spot chrow" data-ch="${o.c}" aria-label="S'entraîner sur ${C.esc(chName(o.c))}">${prow(C.esc(chName(o.c)), o.n, o.avg)}</button>`).join('') : '<div class="pad2 mut">Aucune donnée sur cette période.</div>'}
         ${chapters.length > 8 ? `<div class="linkrow"><button class="linkbtn" id="allch">${F.allCh ? 'Voir moins' : `Tous les chapitres (${chapters.length})`}</button></div>` : ''}</div>
         ${shownCh.length ? '<p class="mut note2">Touche un chapitre pour t\'entraîner dessus.</p>' : ''}</section>
-      <h2>Répétition espacée <small class="mut">toutes périodes</small></h2><section class="grp"><div class="pad2">
-        <div class="boxes" role="img" aria-label="Répartition des QCM par boîte">${lt.boxes.map((n, i) => { const m = Math.max(1, ...lt.boxes); return `<div><i style="height:${Math.round(n / m * 100)}%" title="${n} QCM"></i><b>${n}</b><span>${INTERVALS[i]} j</span></div>`; }).join('')}</div>
-        <p class="mut num" style="margin-top:12px">${lt.due} à revoir maintenant, ${lt.soon} dans les 7 jours, ${unseen} jamais vu${C.plural(unseen, '', 's')}.</p></div></section>
+      <h2>Répétition espacée <small class="mut">stabilité de la mémoire (FSRS)</small></h2><section class="grp"><div class="pad2">
+        <div class="boxes" role="img" aria-label="Répartition des QCM par boîte">${lt.boxes.map((n, i) => { const m = Math.max(1, ...lt.boxes); return `<div><i style="height:${Math.round(n / m * 100)}%" title="${n} QCM"></i><b>${n}</b><span>${['< 2 j', '2–4 j', '4–8 j', '8–16 j', '16–32 j', '32 j +'][i]}</span></div>`; }).join('')}</div>
+        <p class="mut num" style="margin-top:12px">${lt.due} à revoir maintenant, ${lt.soon} dans les 7 jours, ${unseen} jamais vu${C.plural(unseen, '', 's')}.${(() => { const r = retention(S.stats); return r == null ? '' : ` Rétention estimée aujourd'hui : <b>${Math.round(r * 100)} %</b> (visée : ${Math.round((S.settings.retention || 0.9) * 100)} %).`; })()}</p>
+        <p class="mut" style="font-size:16px">La stabilité est la durée au bout de laquelle tu as encore 90 % de chances de te souvenir d'un QCM. Elle grandit à chaque bonne réponse.</p></div></section>
     </div></div>
     ${exams.length ? `<h2>Examens blancs</h2><section class="grp"><div class="tbl st">${exams.map(s => { const r = s.max ? s.score / s.max : 0; return `<button type="button" class="tr spot exrow" data-id="${C.esc(s.id)}">${prow(fmtWhen(s.updatedTs), `${C.fmt(s.score)} / ${s.max}`, r)}</button>`; }).join('')}</div></section>` : ''}
     ${st.hardest.length ? `<h2>QCM les plus difficiles <small class="mut">au moins 2 réponses</small></h2><div>${st.hardest.map(h => { const it = S.byId.get(h.id); if (!it) return ''; return `<button type="button" class="item spot hd" data-id="${C.esc(h.id)}"><div class="row between"><span>${C.esc(it.q.slice(0, 80))}…</span><span class="badge ${h.avg < .4 ? 'ko' : 'wa'}">${C.fmt(h.avg)}</span></div><small>${h.n} réponses, ${C.esc(C.tutLabel(it))}</small></button>`; }).join('')}</div>` : ''}`}

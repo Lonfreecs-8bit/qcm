@@ -61,10 +61,14 @@ function viewReco() {
     <div class="fill reco-grid">${recos.map((r, i) => `<button type="button" class="reco spot brk" data-i="${i}" style="--i:${i}"><span class="reco-ic">${ic(RECO_IC[r.id] || 'train', { size: 24 })}</span>
       <span class="reco-tx"><b>${esc(r.title)}</b><small>${esc(r.why)}</small></span><span class="reco-n num">${r.list.length}<small>QCM</small></span></button>`).join('')}
       ${recos.length ? '' : '<p class="mut">Aucune recommandation pour le moment.</p>'}</div>
+    <div class="modes"><button type="button" class="modeb spot brk" data-go="tf">${ic('cards', { size: 22 })}<span><b>Vrai / Faux éclair</b><small>20 propositions à trancher d'un geste</small></span></button>
+      <button type="button" class="modeb spot brk" data-go="tf/traps">${ic('target', { size: 22 })}<span><b>Mes pièges</b><small>Les propositions qui te piègent encore</small></span></button>
+      <button type="button" class="modeb spot brk" data-go="search">${ic('search', { size: 22 })}<span><b>Rechercher</b><small>Un mot dans tous les QCM</small></span></button></div>
     <div class="trbar"><div class="grow">${lastF && lastN ? `<button type="button" class="linkbtn" id="again" style="padding-left:0">${ic('back', { size: 18 })} Comme la dernière fois : ${esc(scopeText(lastF))}${lastF.n ? ` · ${Math.min(lastF.n, lastN)} QCM` : ''}</button>` : ''}</div>
       <button type="button" class="btn pri big brk" id="go">Composer mon entraînement<kbd>↵</kbd></button></div></div>`;
   C.$('#view').querySelectorAll('.reco').forEach(b => b.onclick = () => launch(recos[+b.dataset.i].list));
   $('#go').onclick = () => C.go('train/pick');
+  C.$('#view').querySelectorAll('.modeb').forEach(b => b.onclick = () => C.go(b.dataset.go));
   const ag = $('#again'); if (ag) ag.onclick = () => startFiltered(lastF);
 }
 

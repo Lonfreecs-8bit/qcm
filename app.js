@@ -20,6 +20,7 @@ import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 import * as Shop from './shop.js';
 import * as BG from './bgfx.js';
 import * as Study from './study.js';
+import * as Learn from './learn.js';
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -164,6 +165,12 @@ async function checkBadges() {
   fresh.forEach(b => { S.badgesSeen.add(b.id); celebrate(`Badge : ${b.name}`, b.desc, 'badge'); });
   try { await DB.kvSet('badgesSeen', [...S.badgesSeen]); } catch (e) { console.error(e); }
 }
+// XP gagnée hors QCM (cartes Vrai/Faux : 2 XP par bonne carte).
+function addXp(n) {
+  const before = level().n; S.xp += n; S.tfOk = (S.tfOk || 0) + 1;
+  const after = level().n; if (after > before) setTimeout(() => celebrate(`Niveau ${after} atteint`, levelFor(S.xp).title, 'level'), 600);
+  updateFoot();
+}
 async function noteRaceWin(raceId) {
   if (S.raceWins.includes(raceId)) return;
   S.raceWins.push(raceId); try { await DB.kvSet('raceWins', S.raceWins); } catch (e) { console.error(e); }
@@ -177,13 +184,20 @@ async function load() {
   S.items.sort((a, b) => a.id.localeCompare(b.id));
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
-  S.notes = new Map((await DB.getAll('notes')).map(n => [n.id, n]));
   S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
+  // Passage à FSRS (une seule fois) : l'état de chaque QCM est recalculé en rejouant tout l'historique.
+  if ((await DB.kvGet('srs')) !== 'fsrs-1') {
+    const all = await DB.getAll('attempts');
+    if (all.length) { const states = replayState(all, S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); S.stats = new Map(states.map(st => [st.id, st])); }
+    await DB.kvSet('srs', 'fsrs-1');
+  }
+  S.notes = new Map((await DB.getAll('notes')).map(n => [n.id, n]));
   S.lastExam = (await DB.kvGet('lastExam')) || null;
   S.lastBackup = (await DB.kvGet('lastBackup')) || null;
   const att = await DB.getAll('attempts');
   S.attempts = att.length; S.days = activeDays(att); S.todayDaily = doneToday(att);
-  S.xp = totalXp(att); S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
+  const tfs = await DB.getAll('tf'); S.tfOk = tfs.filter(t => t.ok).length; S.tfN = tfs.length; Learn.resetCache();
+  S.xp = totalXp(att) + 2 * S.tfOk; S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
   const wk = mondayOf(Date.now()); S.week = { start: wk, n: att.filter(a => a.ts >= wk).length };
   S.raceWins = (await DB.kvGet('raceWins')) || [];
   MASTERY = null;
@@ -222,10 +236,10 @@ const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split(
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
   if (view !== 'q') { Study.padUnmount(); Study.padReset(); if (Study.hlOn()) Study.setHl(false); }
@@ -384,7 +398,7 @@ async function deleteSessions(ids, { withAnswers = false } = {}) {
     if (S.session && (ids.includes(S.session.id) || (ids.includes('pending-exam') && S.session.mode === 'exam'))) S.session = null;
     if (withAnswers) {
       const set = new Set(ids), n = await DB.deleteAttemptsWhere(a => a.sid && set.has(a.sid));
-      const states = replayState(await DB.getAll('attempts'), S.settings.examDate);
+      const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention);
       await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]);
       await load(); updateFoot(); Cloud.afterLocalReset();
       toast(`${ids.length} session${plural(ids.length, '', 's')} supprimée${plural(ids.length, '', 's')}, ${n} réponse${plural(n, '', 's')} retirée${plural(n, '', 's')}`);
@@ -575,7 +589,8 @@ function renderPanel(anim) {
   const p = $('#panel');
   const L = level(), alerts = flags.length || it.ksrc === 'claude';
   p.innerHTML = `<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
-      <span class="grow"></span><button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
+      <span class="grow"></span>${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
+    ${s.mode !== 'exam' && sc < 1 ? Learn.twinsBar(it, s) : ''}
     <div class="pdet" id="pdet">
     ${a.xp != null && s.mode !== 'exam' ? `<div class="pr"><label>XP</label><span class="xpg num ${a.xp ? '' : 'mut'}">+${a.xp || 0}</span><span class="grow lvmini"><span class="num">Niv. ${L.n}</span><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span></span></div>` : ''}
     <div class="pr"><label>Détail</label><span class="grow">${esc(detail)}</span></div>
@@ -585,9 +600,19 @@ function renderPanel(anim) {
     ${it.note && !flags.length ? `<div class="pr"><label>Note</label><span class="grow mut">${esc(it.note)}</span></div>` : ''}
     ${it.ksrc === 'claude' ? al('Corrigé établi par Claude : à vérifier dans le TutAnat.') : ''}
     <div class="pr"><label>TutAnat</label><span class="grow">${esc(tutLabel(it))}<small style="display:block;font-size:16px">${esc(t ? tutConf(t.conf) : '')}${t && t.alt ? ' · autre possibilité : Ch' + t.alt.join(', Ch') : ''}</small></span></div>
+    ${s.mode !== 'exam' && sc < 1 ? Learn.twinsHTML(it, s) : ''}
+    ${Learn.notesHTML(it)}
     <div class="pr"><label for="notep">Ma page</label><input id="notep" class="note-page" type="text" inputmode="numeric" placeholder="ex. 512" aria-label="Ma page exacte dans le Tut" value="${esc(nt ? nt.page : '')}"><kbd>P</kbd></div></div>
     <div class="acts2"><span></span><button type="button" class="btn pri brk" id="nx">${label}<kbd>↵</kbd></button></div>`;
   p.className = 'panel in' + (anim && !M.reduced() ? '' : ' now'); p.hidden = false; $('#qgrid').classList.add('rev');
+  const rer = () => { const open = p.classList.contains('open'); renderPanel(false); if (open) { p.classList.add('open'); const pm = $('#pmore'); if (pm) pm.setAttribute('aria-expanded', 'true'); } fitQuestion(); };
+  Learn.bindNotes(p, it, rer);
+  const fv = p.querySelector('#nfav'); if (fv) fv.onclick = async () => { const on = await Learn.toggleFav(it); fv.classList.toggle('on', on); fv.setAttribute('aria-pressed', String(on)); toast(on ? 'Ajouté aux favoris' : 'Retiré des favoris'); };
+  const tw = p.querySelector('#twadd'); if (tw) tw.onclick = () => {
+    const add = tw.dataset.ids.split(',').map(id => S.byId.get(id)).filter(x => x && !s.list.some(y => y.id === x.id));
+    add.forEach(x => { s.list.push(x); s.ans.push({ picked: [], conf: null, done: false, score: null }); });
+    persistSession(); tw.disabled = true; tw.textContent = `${add.length} ajouté${add.length > 1 ? 's' : ''} à la fin`; updateChrome(); toast(`${add.length} QCM jumeau${add.length > 1 ? 'x' : ''} ajouté${add.length > 1 ? 's' : ''} à la fin de la séance`);
+  };
   const nl = p.querySelector('.note-page');
   nl.onchange = () => saveNote(it, nl.value); nl.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nl.blur(); } };
   const sc_el = p.querySelector('#score');
@@ -604,8 +629,8 @@ async function record(it, a, mode, ms, persist = true) {
   S.week.n++;
   const after = level().n; if (after > before) a.lvUp = after;
   const prev = S.stats.get(it.id);
-  const ns = nextState(prev ? { box: prev.box, due: prev.due } : undefined, sc, now, S.settings.examDate);
-  const st = { id: it.id, box: ns.box, due: ns.due, n: (prev ? prev.n : 0) + 1, last: sc, lastTs: now, lastConf: a.conf || null };
+  const ns = nextState(prev && prev.s > 0 ? prev : undefined, sc, now, S.settings.examDate, { conf: a.conf, retention: S.settings.retention });
+  const st = { id: it.id, box: ns.box, due: ns.due, s: ns.s, d: ns.d, reps: ns.reps, lapses: ns.lapses, n: (prev ? prev.n : 0) + 1, last: sc, lastTs: now, lastConf: a.conf || null };
   S.stats.set(it.id, st);
   await DB.put('attempts', { itemId: it.id, ts: now, mode, picked: a.picked.slice(), fautes: f, score: sc, conf: a.conf || null, ms, sid: S.session && S.session.id || null });
   await DB.put('state', st);
@@ -696,21 +721,28 @@ function viewResult() {
 }
 function startReview(it, a, done = true, back = 'result') {
   const parent = S.session;
-  S.session = { mode: 'review', tab: back === 'result' ? (parent ? parent.tab : 'train') : back === 'stats' ? 'stats' : 'errors', back, parent, list: [it], i: 0, startTs: Date.now(),
+  S.session = { mode: 'review', tab: back === 'result' ? (parent ? parent.tab : 'train') : back === 'stats' ? 'stats' : /^(tf|search)/.test(back) ? 'train' : 'errors', back, parent, list: [it], i: 0, startTs: Date.now(),
     ans: [{ ...a, picked: a.picked.slice(), done }] };
   go('q');
 }
 
 /* ---------- CARNET D'ERREURS ---------- */
+const errTabs = t => seg('ctab', [['err', 'Erreurs'], ['traps', 'Pièges'], ['mine', 'Mes QCM']], t, '', 'Section du carnet');
 function viewErrors() {
   const v = $('#view');
   if (!S.items.length) return go('home');
+  const tab = S.errTab || 'err';
+  if (tab !== 'err') {
+    v.innerHTML = `<div class="page"><h1>Carnet</h1><div class="sthead">${errTabs(tab)}</div><div id="cbody"></div></div>`;
+    bindSeg($('#ctab'), t => { S.errTab = t; viewErrors(); });
+    return tab === 'traps' ? Learn.renderTraps($('#cbody')) : Learn.renderMine($('#cbody'));
+  }
   let errs = S.items.filter(it => { const s = S.stats.get(it.id); return s && s.last < 1; });
   const all = errs.length;
   if (S.sureOnly) errs = errs.filter(it => S.stats.get(it.id).lastConf === 'sure');
   const groups = {};
   errs.forEach(it => { const g = it.tut && it.tut.ch ? 'Ch' + String(it.tut.ch).padStart(2, '0') + ', ' + it.tut.name : (it.tut ? it.tut.name : 'Non classé'); (groups[g] ||= []).push(it); });
-  v.innerHTML = `<div class="page"><h1>Carnet d'erreurs</h1><p class="sub num">${all} erreur${plural(all, '', 's')} en cours</p>
+  v.innerHTML = `<div class="page"><h1>Carnet</h1><div class="sthead">${errTabs('err')}</div><p class="sub num" style="margin-top:0">${all} erreur${plural(all, '', 's')} en cours</p>
     <div class="row wrap" style="margin:18px 0 4px"><button type="button" class="btn brk" id="fs" aria-pressed="${S.sureOnly}" style="${S.sureOnly ? 'border-color:var(--acc);color:var(--acc)' : ''}">Sûr de moi</button>
       <span class="grow"></span><button type="button" class="btn pri brk" id="rev" ${errs.length ? '' : 'disabled'}>Réviser (${errs.length})</button></div>
     ${!errs.length ? '<section class="grp"><div class="pad2"><p class="mut">Rien à revoir pour le moment. Les QCM ratés apparaîtront ici avec leur chapitre et leurs pages dans le TutAnat.</p></div></section>' : ''}
@@ -719,6 +751,7 @@ function viewErrors() {
       return `<button type="button" class="item spot" data-id="${esc(it.id)}"><div class="row between"><span>${esc(it.q.slice(0, 80))}…</span><span class="badge ${st.last === 0 ? 'ko' : 'wa'}">${fmt(st.last)}</span></div>
         <small>${esc(examName(it))}, Q${esc(it.n)}, ${esc(tutLabel(it))}${nt && nt.page ? ' · <b>ma page : ' + esc(nt.page) + '</b>' : ''}${st.lastConf === 'sure' ? ' · <b style="color:var(--ko)">sûr de toi</b>' : ''}</small></button>`;
     }).join('')}</div>`).join('')}</div>`;
+  bindSeg($('#ctab'), t => { S.errTab = t; viewErrors(); });
   $('#fs').onclick = () => { S.sureOnly = !S.sureOnly; viewErrors(); };
   $('#rev').onclick = () => startSession('errors', errs.slice().sort(() => Math.random() - .5), 'errors');
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { S.session = null; startReview(S.byId.get(b.dataset.id), { picked: [], conf: null }, false, 'errors'); });
@@ -752,7 +785,8 @@ function viewSettings() {
       <div class="setrow idep"><span class="lb">Écran « Toucher pour majorer »</span><p class="desc">Un écran d'attente avant l'intro : ton toucher lance l'intro avec le son dès la première seconde.</p>${seg('pig', [['on', 'Activé'], ['off', 'Désactivé']], P.introGate, '', 'Écran Toucher pour majorer')}</div>
       <div class="setrow idep"><span class="lb">Son de l'intro (hybride)</span><p class="desc">Sans l'écran d'attente, l'intro démarre muette : un premier toucher allume le son, qui arrive pile sur l'impact du logo ; un second toucher passe l'intro. Avec l'écran d'attente, le son joue dès le début. Coupé si Sons est désactivé ou si l'iPad est en mode silencieux.</p>${seg('pis', [['on', 'Activé'], ['off', 'Désactivé']], P.introSound, '', 'Son de l’intro')}</div>
       <div class="setrow"><button type="button" class="btn block big" id="iprev">${ic('bolt')}Aperçu de l'intro</button></div></section>
-    <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div></section>
+    <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div>
+      <div class="setrow"><span class="lb">Rétention visée</span><p class="desc">La répétition espacée (FSRS) te refait voir un QCM quand ta probabilité de t'en souvenir tombe à ce niveau. Plus haut = plus de révisions, mémoire plus solide.</p>${seg('pret', [['0.8', '80 %'], ['0.85', '85 %'], ['0.9', '90 %'], ['0.95', '95 %']], String(S.settings.retention || 0.9), '', 'Rétention visée')}</div></section>
     <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} sur schéma exclus, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
       <div style="display:grid;gap:12px">${fileBtn('fbase', 'Importer ou mettre à jour la base', '.json,application/json', 'upload')}${fileBtn('fcor', 'Importer des corrections (JSON ou JSONL)', '.json,.jsonl,.txt', 'upload')}</div><div id="prev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Sauvegarde de ta progression</span><p class="desc num">${S.attempts} réponse${plural(S.attempts, '', 's')} enregistrée${plural(S.attempts, '', 's')} sur cet appareil${S.lastBackup ? ', dernière sauvegarde le ' + new Date(S.lastBackup).toLocaleDateString('fr-FR') : ''}. La sauvegarde contient tes réponses, ta répétition espacée, tes notes, ton historique de sessions et (si tu veux) la base de QCM. L'iPad et le PC ne partagent rien : exporte d'un côté, puis importe en « Fusionner » de l'autre. Supprimer l'icône ou vider Safari efface tout.</p>
@@ -771,6 +805,12 @@ function viewSettings() {
   const sw = v.querySelector('.swatches');
   sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b || !Shop.isClassic()) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
   sw.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...sw.querySelectorAll('.swa')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nx = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nx.focus(); nx.click(); });
+  bindSeg($('#pret'), async x => {
+    S.settings.retention = +x; await DB.kvSet('settings', S.settings);
+    const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention);
+    await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); S.stats = new Map(states.map(st => [st.id, st])); MASTERY = null;
+    toast(`Rétention visée : ${Math.round(+x * 100)} %. Dates de révision recalculées.`);
+  });
   $('#ed').onchange = async e => { if (!e.target.value) return; S.settings.examDate = e.target.value; await DB.kvSet('settings', S.settings); updateFoot(); toast('Date enregistrée'); };
   bindFile('fbase', previewBase); bindFile('fcor', applyCorrections); bindFile('fbk', previewBackup);
   $('#exp').onclick = () => exportBackup(true); $('#expl').onclick = () => exportBackup(false);
@@ -856,7 +896,7 @@ async function previewBackup(file) {
     bindSeg($('#bkm'), x => { mode = x; armed = false; draw(); });
     $('#dobk').onclick = async () => {
       if (mode === 'replace' && !armed) { armed = true; return draw(); }
-      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, ...Shop.localData() };
+      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, retention: S.settings.retention, ...Shop.localData() };
       const plan = planImport(doc, local, mode);
       // Tout est écrit en UNE transaction : si ça échoue, la progression actuelle reste intacte.
       try { await DB.transact(plan.ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
@@ -896,6 +936,7 @@ function commands() {
   INTRO_OPTS.forEach(([v, l]) => c.push({ label: `Intro à l'ouverture : ${l}`, icon: 'settings', words: 'animation ouverture opening', run: () => { setPref('intro', v); if (currentRoute() === 'settings') viewSettings(); } }));
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
+  if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
   c.push(...Shop.commands());
   return c;
 }
@@ -950,6 +991,7 @@ document.addEventListener('keydown', e => {
   if (ov.isOpen()) return;
   const t = e.target, typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   const mod = e.metaKey || e.ctrlKey, key = e.key || '';
+  if (!typing && !mod && Learn.tfKey(e)) return;
   if (mod && !e.altKey && key.toLowerCase() === 'k') { e.preventDefault(); ov.openPalette(); return; }
   if (mod && !e.altKey && /^[1-7]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
   if (typing || mod || e.altKey || e.repeat) return;
@@ -1013,6 +1055,8 @@ window.addEventListener('hashchange', route);
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz });
+  Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download,
+    reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } } });
   Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight,
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
@@ -1025,7 +1069,7 @@ window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) Cloud.scheduleSync(800); });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
-  appReady();
+  appReady(); Learn.warmIndex();
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

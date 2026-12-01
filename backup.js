@@ -62,11 +62,11 @@ export function planImport(doc, local, mode, now = Date.now()) {
     for (const a of doc.attempts) { const k = akey(a); if (!seen.has(k)) { seen.add(k); add.push(a); } }
     add.forEach(a => ops.push({ store: 'attempts', put: a })); sum.attempts = add.length;
     attempts = local.attempts.concat(add);
-    ops.push({ store: 'state', clear: true }); replayState(attempts, local.examDate).forEach(s => ops.push({ store: 'state', put: s }));
+    ops.push({ store: 'state', clear: true }); replayState(attempts, local.examDate, local.retention).forEach(s => ops.push({ store: 'state', put: s }));
   } else {
     ops.push({ store: 'attempts', clear: true }); doc.attempts.forEach(a => ops.push({ store: 'attempts', put: a })); sum.attempts = doc.attempts.length;
     ops.push({ store: 'state', clear: true });
-    (doc.state && doc.state.length ? doc.state : replayState(doc.attempts, local.examDate)).forEach(s => ops.push({ store: 'state', put: s }));
+    (doc.state && doc.state.length && doc.state.every(x => x && x.s > 0) ? doc.state : replayState(doc.attempts, local.examDate, local.retention)).forEach(s => ops.push({ store: 'state', put: s }));
   }
 
   // 3. Notes de page.
