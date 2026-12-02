@@ -1,6 +1,7 @@
 // Profil : photo (image, GIF, dessin ou Doudou), bannière (image, GIF ou dégradé), couleur, statut (texte + emoji, GIF ou dessin).
 // Gardé sur l'appareil (synchro chiffrée, sauvegarde) et, dans un groupe, partagé avec ses membres (images réduites, mises en cache).
 import * as Cloud from './cloud.js';
+import { find as catFind } from './catalog.js';
 import * as Doudou from './doudou.js';
 
 let C = null;
@@ -8,7 +9,7 @@ export const init = ctx => { C = ctx; };
 const P = { me: null, cache: null, edit: null };
 const DATA = /^data:image\/(png|jpeg|gif|webp);base64,/;
 export const LIMITS = { pfp: 450e3, banner: 1.1e6, statusImg: 550e3 }; // en caractères (data URL)
-export const DEFAULT = { name: '', color: '#6FD3FF', pfp: null, banner: null, grad: ['#6FD3FF', '#B9A4FF'], status: { kind: 'text', text: '', emoji: '', img: null }, ts: 0 };
+export const DEFAULT = { name: '', color: '#6FD3FF', pfp: null, banner: null, grad: ['#6FD3FF', '#B9A4FF'], status: { kind: 'text', text: '', emoji: '', img: null }, frame: null, title: null, ts: 0 };
 // Nettoyage : jamais de valeur inattendue (venue d'un fichier ou du serveur) affichée.
 export function clean(p) {
   p = p || {}; const hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : null), img = (v, max) => (typeof v === 'string' && DATA.test(v) && v.length <= max ? v : null);
@@ -16,8 +17,10 @@ export function clean(p) {
   return { name: String(p.name || '').slice(0, 24), color: hex(p.color) || DEFAULT.color, pfp: img(p.pfp, LIMITS.pfp), banner: img(p.banner, LIMITS.banner),
     grad: Array.isArray(p.grad) && hex(p.grad[0]) && hex(p.grad[1]) ? [p.grad[0], p.grad[1]] : DEFAULT.grad.slice(),
     status: { kind: ['text', 'gif', 'draw'].includes(st.kind) ? st.kind : 'text', text: String(st.text || '').slice(0, 80), emoji: String(st.emoji || '').slice(0, 8), img: img(st.img, LIMITS.statusImg) },
-    pfpDoudou: !!p.pfpDoudou, ts: +p.ts || 0 };
+    pfpDoudou: !!p.pfpDoudou, frame: cosm(p.frame, 'frame'), title: cosm(p.title, 'title'), ts: +p.ts || 0 };
 }
+// Cadre et titre : seulement des objets connus du catalogue (jamais du texte libre venu du serveur).
+const cosm = (id, kind) => { const it = typeof id === 'string' && /^(fr|ti)-[a-z]{2,12}$/.test(id) ? catFind(id) : null; return it && it.kind === kind ? id : null; };
 export async function load() { P.me = clean((await C.DB.kvGet('profile')) || DEFAULT); P.cache = (await C.DB.kvGet('profileCache')) || {}; return P.me; }
 export const local = () => P.me || clean(DEFAULT);
 export async function save(patch) { P.me = clean({ ...local(), ...patch, ts: Date.now() }); await C.DB.kvSet('profile', P.me); C.onChange && C.onChange(); push(); return P.me; }
@@ -26,18 +29,19 @@ export async function save(patch) { P.me = clean({ ...local(), ...patch, ts: Dat
 const escA = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const initials = n => (String(n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase();
 export function avatarHTML(p, size = 40, name) {
-  p = p || local(); const nm = name || p.name || 'Moi';
-  if (p.pfp) return `<span class="pfp" style="--s:${size}px;--c:${p.color}"><img src="${p.pfp}" alt="" draggable="false"></span>`;
-  return `<span class="pfp ini" style="--s:${size}px;--c:${p.color}">${escA(initials(nm))}</span>`;
+  p = p || local(); const nm = name || p.name || 'Moi', fr = cosm(p.frame, 'frame') ? ' frm-' + p.frame.slice(3) : '';
+  if (p.pfp) return `<span class="pfp${fr}" style="--s:${size}px;--c:${p.color}"><img src="${p.pfp}" alt="" draggable="false"></span>`;
+  return `<span class="pfp ini${fr}" style="--s:${size}px;--c:${p.color}">${escA(initials(nm))}</span>`;
 }
 export function bannerStyle(p) { p = p || local(); return p.banner ? `background-image:url('${p.banner}')` : `background:linear-gradient(120deg, ${p.grad[0]}, ${p.grad[1]})`; }
+export function titleHTML(p) { const id = cosm((p || local()).title, 'title'); return id ? `<span class="ptitle">${escA(catFind(id).name)}</span>` : ''; }
 export function statusHTML(p) {
   const st = (p || local()).status;
   if (st.kind !== 'text' && st.img) return `<span class="pst img"><img src="${st.img}" alt="Statut"></span>`;
   return st.text || st.emoji ? `<span class="pst">${escA(st.emoji)} ${escA(st.text)}</span>` : '';
 }
 export function cardHTML(p, name, extra = '') {
-  return `<div class="pcard" style="--c:${p.color}"><div class="pban" style="${bannerStyle(p)}"></div><div class="pbody">${avatarHTML(p, 72, name)}<div class="pname"><b>${escA(name || p.name || 'Moi')}</b>${extra}</div>${statusHTML(p)}</div></div>`;
+  return `<div class="pcard" style="--c:${p.color}"><div class="pban" style="${bannerStyle(p)}"></div><div class="pbody">${avatarHTML(p, 72, name)}<div class="pname"><b>${escA(name || p.name || 'Moi')}</b>${extra}</div>${titleHTML(p)}${statusHTML(p)}</div></div>`;
 }
 
 /* ---------- images : réduction, GIF gardé s'il est léger ---------- */
@@ -138,7 +142,7 @@ export async function pushNow() {
   if (!Cloud.me() || !(await Cloud.serverV6())) return false;
   const p = local(), sent = await C.DB.kvGet('profileSentTs');
   if (sent && sent >= p.ts) return true;
-  try { await Cloud.call('qcm_profile_set', { p_card: { name: p.name, color: p.color, pfp: p.pfp, banner: p.banner, grad: p.grad, status: p.status } }, 20000); await C.DB.kvSet('profileSentTs', p.ts || Date.now()); return true; }
+  try { await Cloud.call('qcm_profile_set', { p_card: { name: p.name, color: p.color, pfp: p.pfp, banner: p.banner, grad: p.grad, status: p.status, frame: p.frame, title: p.title } }, 20000); await C.DB.kvSet('profileSentTs', p.ts || Date.now()); return true; }
   catch (e) { return false; }
 }
 // Cartes des membres : on ne télécharge que celles qui ont changé (numéro de version).

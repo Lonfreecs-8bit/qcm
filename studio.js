@@ -9,6 +9,7 @@ export const init = ctx => { C = ctx; };
 export const setMarket = m => { if (C) C.market = m; };
 export const TABS = [['base', 'Fond'], ['palette', 'Palette'], ['style', 'Style'], ['layers', 'Couches'], ['pixel', 'Pixel art'], ['price', 'Prix et vente']];
 const ST = { layer: 0, tool: 'pen', color: 1, mirror: 0, frame: 0, onion: true, zoom: 0, history: [], redo: [], playing: 0, grid: true, sel: null, tab: 'base' };
+export const setMode = m => { ST.pmode = m; };
 export const resetState = () => Object.assign(ST, { layer: 0, tool: 'pen', color: 1, mirror: 0, frame: 0, history: [], redo: [], playing: 0, sel: null });
 let liveT = 0;
 const liveSoon = (hooks, ms = 140) => { clearTimeout(liveT); liveT = setTimeout(() => hooks.live(), ms); };
@@ -28,7 +29,7 @@ function paletteTab(pane, e, hooks) {
       <div class="row" style="gap:10px;margin-top:12px"><button type="button" class="btn" id="pe-reset">Tout rétablir (${mode === 'dark' ? 'sombre' : 'clair'})</button></div></div>
     <div class="setrow"><span class="lb">Aperçu</span><div class="palprev" id="pe-prev" style="${prevVars(pp)}"><div class="pp-card"><b>Titre de carte</b><p>Texte courant, <span class="pp-mut">texte discret</span> et <span class="pp-dim">très discret</span>.</p><div class="row" style="gap:8px"><span class="pp-btn">Bouton</span><span class="pp-acc">Principal</span><span class="pp-ok">Réussi</span><span class="pp-wa">Alerte</span><span class="pp-ko">Erreur</span></div></div></div></div>
     <div class="setrow"><span class="lb">Lisibilité (${mode === 'dark' ? 'sombre' : 'clair'})</span>${issues.length ? `<ul class="issues">${issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul><button type="button" class="btn" id="pe-fix">${ic('bolt', { size: 18 })}Corriger automatiquement</button>` : '<p class="okc" style="margin:0">Tout est lisible.</p>'}</div></section>`;
-  C.bindSeg(pane.querySelector('#pe-mode'), m => { ST.pmode = m; paletteTab(pane, e, hooks); });
+  C.bindSeg(pane.querySelector('#pe-mode'), m => { ST.pmode = m; if (hooks.previewMode) hooks.previewMode(m); else paletteTab(pane, e, hooks); });
   pane.querySelectorAll('input[type=color][data-k]').forEach(inp => { inp.oninput = () => { e.ov = e.ov || {}; (e.ov[mode] ||= {})[inp.dataset.k] = inp.value.toUpperCase(); liveSoon(hooks); const pv = pane.querySelector('#pe-prev'); if (pv) pv.style.cssText = prevVars2(C.T.paletteOf(e)[mode], mode); }; inp.onchange = () => paletteTab(pane, e, hooks); });
   pane.querySelectorAll('[data-reset]').forEach(b => b.onclick = e2 => { e2.preventDefault(); delete e.ov[mode][b.dataset.reset]; if (!Object.keys(e.ov[mode]).length) delete e.ov[mode]; if (!Object.keys(e.ov).length) e.ov = null; hooks.live(); paletteTab(pane, e, hooks); });
   pane.querySelector('#pe-reset').onclick = () => { if (e.ov) { delete e.ov[mode]; if (!Object.keys(e.ov).length) e.ov = null; } hooks.live(); paletteTab(pane, e, hooks); };
@@ -291,4 +292,4 @@ export function renderTab(pane, e, tab, hooks) {
   if (tab === 'price') return priceTab(pane, e, hooks);
 }
 // Nettoie l'état temporaire (images décodées) avant d'enregistrer : seuls les champs du format v2 restent.
-export function strip(e) { const o = { ...e }; if (o.layers) o.layers = o.layers.map(l => { const { _fr, ...r } = l; return r; }); delete o.suggest; delete o._tab; return o; }
+export function strip(e) { const o = { ...e }; if (o.layers) o.layers = o.layers.map(l => { const { _fr, ...r } = l; return r; }); delete o.suggest; delete o._tab; delete o._dirty; delete o._restored; delete o._sugBusy; delete o._draftTs; return o; }

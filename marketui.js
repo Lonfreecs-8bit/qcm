@@ -48,7 +48,11 @@ export async function publish(theme, review) {
   el.querySelector('#mk-go').onclick = async () => {
     const b = el.querySelector('#mk-go'), er = el.querySelector('#mk-err'); b.disabled = true; er.hidden = true;
     try {
-      const name = el.querySelector('#mk-n').value.trim() || theme.name, thumb = await thumbOf(theme), r = await Market.api.publish(name, theme, thumb);
+      const name = el.querySelector('#mk-n').value.trim() || theme.name, thumb = await thumbOf(theme); let r;
+      try { r = await Market.api.publish(name, theme, thumb); }
+      catch (e1) { // serveur pas encore mis à jour (palette claire propre) : on retente sans elle, le mode clair sera calculé automatiquement
+        if (theme.lt && /bad_theme/.test(String((e1 && (e1.message || e1.code)) || e1))) { const { lt, ...rest } = theme; r = await Market.api.publish(name, rest, thumb); C.toast('Serveur pas à jour : le mode clair sera calculé automatiquement (voir la documentation, mise à jour v9).'); } else throw e1;
+      }
       close(); C.toast(`Thème mis en vente à ${r.price} pièces : visible dans le groupe le ${fmtD(r.live_ms)}.`);
     } catch (e) { b.disabled = false; er.textContent = errMsg(e); er.hidden = false; }
   };

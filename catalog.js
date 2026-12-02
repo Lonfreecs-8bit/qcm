@@ -80,7 +80,7 @@ export const ACC_ITEMS = [
   A('antennes', 'Antennes', 'head', 'common', 120, 'retro', ['a...a', '.a.a.', '.b.b.', '.b.b.'], { a: '#FFD23F', b: '#4A4A5A' }),
   A('chat', 'Oreilles de chat', 'head', 'rare', 340, 'kawaii', ['a...a', 'aa.aa', 'abaab', 'aaaaa'], { a: '#3A3A4A', b: '#FFB3D1' }),
   A('lapin', 'Oreilles de lapin', 'head', 'rare', 360, 'kawaii', ['.a...a.', 'aba.aba', 'aba.aba', 'aba.aba', 'aaa.aaa'], { a: '#FFFFFF', b: '#FFC1DA' }),
-  A('cornes', 'Cornes de petit diable', 'head', 'rare', 340, 'magie', ['a...a', 'aa.aa', '.a.a.'], { a: '#E5484D', b: '#9A1F28' }, { ox: 2 }),
+  A('cornes', 'Cornes de petit diable', 'head', 'rare', 340, 'magie', ['a...a', 'aa.aa', '.a.a.'], { a: '#E5484D', b: '#9A1F28' }),
   A('lauriers', 'Couronne de lauriers', 'head', 'rare', 420, 'classe', ['a.....a', 'aa...aa', '.aaaaa.'], { a: '#5FB35A', b: '#3E8A3A' }),
   A('fleurs', 'Couronne de fleurs', 'head', 'rare', 380, 'pastel', ['p.y.p.w', 'ggggggg'], { p: '#FF8FC0', y: '#FFD23F', w: '#FFFFFF', g: '#5FB35A' }),
   A('frontale', 'Lampe frontale', 'head', 'rare', 360, 'hopital', ['.yyy.', 'bbbbb', 'bbbbb'], { y: '#FFF3A0', b: '#4A5568' }),
@@ -88,10 +88,10 @@ export const ACC_ITEMS = [
   A('aureole', 'Auréole', 'head', 'epic', 900, 'magie', ['.aaaaa.', 'a.....a', '.aaaaa.'], { a: '#FFE680' }, { oy: 1, glow: '#FFE680' }),
   A('pompom', 'Bonnet à pompon rayé', 'head', 'common', 150, 'classe', ['...w...', '.aaaaa.', 'aabbaab', 'aaaaaaa'], { a: '#E5484D', b: '#FFFFFF', w: '#FFFFFF' }),
   // yeux
-  A('dodo', 'Masque de sommeil', 'eyes', 'common', 110, 'pastel', ['aaaaaaaaa', 'aabaaabaa'], { a: '#6C7BFF', b: '#FFFFFF' }, { h: 2 }),
-  A('troisd', 'Lunettes 3D', 'eyes', 'common', 130, 'retro', ['rrr.ccc'], { r: '#FF4D5E', c: '#4DD8FF' }, { h: 1 }),
-  A('coeur', 'Lunettes cœur', 'eyes', 'rare', 380, 'kawaii', ['pp.pp', 'ppppp', '.p.p.'], { p: '#FF4D8F' }, { h: 3 }),
-  A('etoiles', 'Lunettes étoiles', 'eyes', 'epic', 800, 'magie', ['.y.y.', 'yyyyy', '.yyy.'], { y: '#FFD23F' }, { h: 3 }),
+  A('dodo', 'Masque de sommeil', 'eyes', 'common', 110, 'pastel', ['aaaaaaaaaa', 'aabaaaabaa'], { a: '#6C7BFF', b: '#FFFFFF' }),
+  A('troisd', 'Lunettes 3D', 'eyes', 'common', 130, 'retro', ['rrr....ccc', 'rrr....ccc'], { r: '#FF4D5E', c: '#4DD8FF' }),
+  A('coeur', 'Lunettes cœur', 'eyes', 'rare', 380, 'kawaii', ['p.p', 'ppp', '.p.'], { p: '#FF4D8F' }, { perEye: 1 }),
+  A('etoiles', 'Lunettes étoiles', 'eyes', 'epic', 800, 'magie', ['.y.', 'yyy', '.y.'], { y: '#FFD23F' }, { perEye: 1 }),
   // cou
   A('foulard', 'Foulard rose', 'neck', 'common', 110, 'kawaii', ['aaaaaaa', '.aaaaa.', '...a...'], { a: '#FF8FC0' }),
   A('cravate', 'Cravate', 'neck', 'common', 120, 'classe', ['.a.', 'aba', '.b.', '.b.', '.a.'], { a: '#3E8EF7', b: '#2B6CD0' }),

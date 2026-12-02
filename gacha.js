@@ -5,7 +5,7 @@
 //  - garanties : un épique au moins tous les 10 tirages, un légendaire au plus tard au 60e (chances croissantes dès le 46e), un mythique au 200e ;
 //  - un doublon n'est jamais perdu : il donne des éclats, échangeables contre l'objet de ton choix ;
 //  - un tirage gratuit par jour, après 10 QCM répondus ce jour-là.
-import { gachaPool, find, rankOf, SHARDS_GAIN, SHARDS_COST } from './catalog.js';
+import { ITEMS, gachaPool, find, rankOf, SHARDS_GAIN, SHARDS_COST } from './catalog.js';
 import { rng, hash, dayKey } from './loot.js';
 import { weekKey } from './quests.js';
 
@@ -92,3 +92,14 @@ export function planRedeem({ item, history = [], owned = new Set(), now = Date.n
 export function untilPity(list) { const c = counters(list); return { epic: Math.max(1, PITY.epic - c.epic), legend: Math.max(1, PITY.legend - c.legend), mythic: Math.max(1, PITY.mythic - c.mythic), c }; }
 export const newPullId = (now = Date.now(), r = Math.random) => 'p' + now.toString(36) + Math.floor(r() * 46656).toString(36).padStart(3, '0');
 export const pullPurchaseId = id => 'pull-' + String(id).replace(/[^a-z0-9]/g, '').slice(0, 16).padEnd(4, '0');
+
+/* ---------- boutique du jour : 6 objets en promotion, les mêmes pour tout le monde, renouvelés à minuit ---------- */
+export const DEAL = { n: 6, off: { common: 0.3, rare: 0.3, epic: 0.2 } };
+export function dailyDeals(now = Date.now()) {
+  const pool = ITEMS.filter(x => x.src === 'shop' && x.price > 0 && DEAL.off[x.tier]).sort((a, b) => (a.id < b.id ? -1 : 1)), r = rng(hash('deal:' + dayKey(now)));
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const out = [], kinds = {};
+  for (const x of pool) { if (out.length >= DEAL.n) break; if ((kinds[x.kind] || 0) >= 2) continue; kinds[x.kind] = (kinds[x.kind] || 0) + 1; out.push(x); } // au plus 2 par type : de la variété
+  return out.map(x => ({ id: x.id, was: x.price, price: Math.max(5, Math.round(x.price * (1 - DEAL.off[x.tier]) / 5) * 5) }));
+}
+export const msToMidnight = (now = Date.now()) => { const d = new Date(now); d.setHours(24, 0, 0, 0); return d.getTime() - now; };

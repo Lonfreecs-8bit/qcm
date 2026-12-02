@@ -102,6 +102,17 @@ test('administration + marché de bout en bout', { skip: !RUN }, () => {
   assert.equal(call('qcm_market_get', T.D, pub2.id).owned, true, 'l\'acheteur garde son thème même si le vendeur est exclu');
   // retrait volontaire
   assert.equal(call('qcm_market_unpublish', T.D, pub2.id).err, 'not_found');
+  // ---- administrateur du groupe : pas de limite de quantité (un thème par jour, éligibilité, 5 en vente) ; le format reste contrôlé pour tous
+  assert.equal(call('qcm_admin_state', T.A).role, 'owner');
+  const ta1 = call('qcm_market_publish', T.A, 'Admin 1', theme(21), null), ta2 = call('qcm_market_publish', T.A, 'Admin 2', theme(22), null);
+  assert.ok(ta1.id && ta2.id, "un administrateur publie plusieurs thèmes le même jour");
+  assert.equal(call('qcm_market_publish', T.A, 'Format', { ...theme(23), script: 1 }, null).err, 'bad_theme', 'le format reste contrôlé pour les administrateurs aussi');
+  assert.ok(call('qcm_market_publish', T.E, 'Membre 1', theme(24), null).id); assert.equal(call('qcm_market_publish', T.E, 'Membre 2', theme(29), null).err, 'rate_limited', "un simple membre garde la limite d'un thème par jour");
+  // palette claire propre (lt) : acceptée si valide, refusée sinon
+  assert.ok(call('qcm_market_publish', T.A, 'Avec clair', { ...theme(25), lt: { bg: '#FFF1E0', acc: '#B04A00' } }, null).id, 'palette claire propre acceptée');
+  assert.equal(call('qcm_market_publish', T.A, 'lt mauvais', { ...theme(26), lt: { bg: 'rouge', acc: '#B04A00' } }, null).err, 'bad_theme');
+  assert.equal(call('qcm_market_publish', T.A, 'lt extra', { ...theme(27), lt: { bg: '#FFF1E0', acc: '#B04A00', x: 1 } }, null).err, 'bad_theme');
+  assert.equal(call('qcm_market_publish', T.A, 'lt type', { ...theme(28), lt: 'clair' }, null).err, 'bad_theme');
 });
 
 test('le schéma peut être relancé sans risque', { skip: !RUN }, () => {

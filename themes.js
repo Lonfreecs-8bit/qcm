@@ -167,18 +167,19 @@ export const balance = (earned, purchases) => Math.max(0, earned - spent(purchas
 /* ---------- possession et achat ---------- */
 export const owns = (id, purchases, unlockAll = false) => id === 'classic' || !!unlockAll || (purchases || []).some(p => p.id === id);
 // Renvoie { ok, reason } : reason = 'owned' | 'unknown' | 'badge' | 'coins'.
-export function canBuy(id, { purchases = [], earned = 0, badges = [], unlimited = false } = {}) {
+export function canBuy(id, { purchases = [], earned = 0, badges = [], unlimited = false, price = null } = {}) {
   const t = byId(id);
   if (!t || (!t.price && t.src !== 'gacha' && t.src !== 'event')) return { ok: false, reason: 'unknown' };
   if (owns(id, purchases)) return { ok: false, reason: 'owned' };
   if (t.src === 'event' || t.src === 'gacha') return { ok: false, reason: t.src }; // objets non vendus : capsules ou événement
   if (unlimited) return { ok: true };
   if (t.badge && !badges.some(b => b.id === t.badge && b.got)) return { ok: false, reason: 'badge' };
-  if (balance(earned, purchases) < t.price) return { ok: false, reason: 'coins', missing: t.price - balance(earned, purchases) };
+  const cost = price != null ? Math.max(0, price) : t.price; // price : prix du jour (promotion)
+  if (balance(earned, purchases) < cost) return { ok: false, reason: 'coins', missing: cost - balance(earned, purchases) };
   return { ok: true };
 }
 // Achat : le prix est figé au moment de l'achat (changer un prix plus tard ne touche pas aux achats déjà faits).
-export const buy = (id, purchases, now = Date.now()) => [...(purchases || []), { id, price: byId(id).price, ts: now }];
+export const buy = (id, purchases, now = Date.now(), price = null) => [...(purchases || []), { id, price: price != null ? Math.max(0, price) : byId(id).price, ts: now }];
 // Fusion de deux appareils : union par thème, sans double débit (on garde l'achat le plus ancien).
 export function mergePurchases(a = [], b = []) {
   const m = new Map();

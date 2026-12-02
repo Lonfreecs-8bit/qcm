@@ -18,6 +18,11 @@ import * as Cloud from './cloud.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
 import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 import * as Shop from './shop.js';
+import * as GachaUI from './gachaui.js';
+import * as GuideUI from './guideui.js';
+import * as Guide from './guide.js';
+import * as Gacha from './gacha.js';
+import * as GameEvents from './events.js';
 import * as BG from './bgfx.js';
 import * as Study from './study.js';
 import * as Learn from './learn.js';
@@ -65,14 +70,16 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'], ddTalk: ['normal', 'chatty', 'quiet', 'mute'], ddAct: ['on', 'off'], ddSayHome: ['on', 'off'], ddSayResult: ['on', 'off'], ddSayQ: ['on', 'off'], ddSayElse: ['on', 'off'],
   animFps: ['auto', '120', '60', '30', 'off'], animStyle: ['balanced', 'rich', 'sober'], animQ: ['sober', 'same', 'none'], animTrans: ['on', 'off'], animSpeed: ['normal', 'fast', 'slow'], animMicro: ['on', 'off'],
   animSpring: ['normal', 'soft', 'vivid'], animBg: ['100', '75', '50', '25', '0'], animBattery: ['on', 'off'], animAdapt: ['on', 'off'], animHud: ['off', 'on'],
-  fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'] };
+  fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'], tips: ['on', 'off'] };
 const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
   ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on', ddTalk: 'normal', ddAct: 'on', ddSayHome: 'on', ddSayResult: 'on', ddSayQ: 'on', ddSayElse: 'on',
   animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
-  fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
+  fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show', fxStyle: 'default', soundPack: 'default', tips: 'on' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
-const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40}|m-[0-9a-f]{8})$/;
-const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
+const SKIN_RE = /^(classic|[a-z]{2,20}|th-[a-z0-9]{2,20}|c-[a-z0-9-]{4,40}|m-[0-9a-f]{8})$/;
+// Effet de célébration et pack de sons : « default » ou l'identifiant d'un objet du catalogue (la possession est vérifiée à l'équipement).
+const COSM_RE = { fxStyle: /^(default|fx-[a-z]{2,12})$/, soundPack: /^(default|so-[a-z0-9]{2,12})$/ };
+const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; for (const k in COSM_RE) if (p && COSM_RE[k].test(p[k] || '')) o[k] = p[k]; return o; };
 
 const S = {
   items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [], examBlocks: EXAM_BLOCKS,
@@ -107,7 +114,7 @@ function applyPrefs() {
   d.toggleAttribute('data-navhide', p.navHide === 'on'); syncNavShow();
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
-  M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
+  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); Shop.applyCosmetics();
   applyAnim();
   const light = isLight(), bg = Shop.apply(p, light, M.reduced());
   const m = document.querySelector('meta[name=theme-color]');
@@ -115,7 +122,7 @@ function applyPrefs() {
 }
 const isLight = () => S.prefs.theme === 'light' || (S.prefs.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
 async function setPref(k, v) {
-  if (k === 'skin' ? !SKIN_RE.test(v || '') : (!PREF_OPTS[k] || !PREF_OPTS[k].includes(v))) return;
+  if (k === 'skin' ? !SKIN_RE.test(v || '') : COSM_RE[k] ? !COSM_RE[k].test(v || '') : (!PREF_OPTS[k] || !PREF_OPTS[k].includes(v))) return;
   S.prefs[k] = v; applyPrefs();
   try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* stockage local indisponible : on garde la valeur en mémoire */ }
   try { await DB.kvSet('prefs', S.prefs); } catch (e) { console.error(e); }
@@ -239,7 +246,29 @@ async function questsState() {
   return { g, prog, done };
 }
 let questT = 0;
-const checkQuests = () => { clearTimeout(questT); questT = setTimeout(checkQuestsNow, 1200); };
+const checkQuests = () => { clearTimeout(questT); questT = setTimeout(async () => { await checkQuestsNow(); checkEventsNow(); refreshTipCtx(); }, 1200); };
+/* ---------- événements limités (Noël) : les étapes se réclament toutes seules, l'objet est offert puis l'étape enregistrée ---------- */
+async function answeredToday() { const d0 = new Date().setHours(0, 0, 0, 0); return (await DB.getAll('attempts')).filter(a => a.ts >= d0).length; }
+async function eventData() { return { attempts: await DB.getAll('attempts'), tfs: await DB.getAll('tf'), questsDone: S.questsDone || [] }; }
+let evBusy = false;
+async function checkEventsNow() {
+  if (evBusy) return; evBusy = true;
+  try {
+    const data = await eventData(), now = Date.now();
+    for (const ev of GameEvents.list()) for (const c of GameEvents.claimable(ev, GameEvents.state(ev, data, S.chests, now))) {
+      await Shop.grantMany(c.items); await saveChests([GameEvents.record(ev, c.step, now)]); // l'objet d'abord : si l'app s'arrête entre les deux, rien n'est perdu
+      const names = c.items.map(id => (Themes.byId(id) || {}).name).filter(Boolean).join(', ');
+      celebrate(c.step === 'done' ? `${ev.name} : lot complet !` : `${ev.name} : étape réussie`, names, c.step === 'done' ? 'level' : 'quest'); Doudou.react('party');
+    }
+    if (currentRoute() === 'shop') Shop.refresh();
+  } catch (e) { console.error(e); } finally { evBusy = false; }
+}
+const TIPC = {};
+async function refreshTipCtx() { try { TIPC.focus = ((await DB.kvGet('focusLog')) || []).length; TIPC.tf = (await DB.getAll('tf')).length; TIPC.today = await answeredToday(); TIPC.sync = !!((await DB.kvGet('syncState')) || {}).on; } catch (e) { /* astuces moins précises */ } }
+function tipCtx() {
+  return { focus: TIPC.focus || 0, tf: TIPC.tf || 0, boss: Loot.bossRecords(S.chests).length, errors: 1, streak: streak(S.days), freeReady: Gacha.freeReady(S.chests, TIPC.today || 0).ok, editor: Shop.ownsItem('editor'),
+    customThemes: 0, sync: !!TIPC.sync, pulls: Gacha.pullCount(S.chests), event: GameEvents.list().some(e => GameEvents.isOpen(e)) };
+}
 async function checkQuestsNow() {
   if (!S.items.length) return;
   try {
@@ -254,6 +283,23 @@ async function checkQuestsNow() {
     Doudou.react('party'); checkBadges();
     const hq = $('#hquests'); if (hq && currentRoute() === 'home') homeQuests(hq);
   } catch (e) { console.error(e); }
+}
+// Pastille de l'événement en cours (progression) et astuce du jour (masquable : Réglages → Avancé).
+async function homeExtras(v) {
+  try {
+    await refreshTipCtx(); const pills = v.querySelector('.pills'); if (!pills || currentRoute() !== 'home') return;
+    for (const ev of GameEvents.list()) { const st = GameEvents.state(ev, await eventData(), S.chests, Date.now()); if (st.open && !st.finaleClaimed) pills.insertAdjacentHTML('afterbegin', `<a class="pill" href="#/shop">${ic('gift', { size: 18 })}${esc(ev.name)} : ${st.steps.filter(x => x.done).length}/${st.steps.length} · ${st.left} j</a>`); }
+    if (S.prefs.tips === 'off') return; const tip = Guide.pickTip(tipCtx(), Math.floor(Date.now() / 864e5), []), host = v.querySelector('.fit-head'); if (!tip || !host || v.querySelector('#htip')) return;
+    host.insertAdjacentHTML('afterend', `<div class="htip" id="htip">${ic('sparkle', { size: 18 })}<span class="grow">${esc(tip.text)}</span><a class="mut" href="#/${tip.go}">En savoir plus</a><button type="button" class="chip2" id="htipx" aria-label="Masquer les astuces">×</button></div>`);
+    $('#htipx').onclick = () => { setPref('tips', 'off'); $('#htip').remove(); toast('Astuces masquées (Réglages → Avancé pour les remettre)'); };
+    maybeDoudouTip();
+  } catch (e) { console.error(e); }
+}
+// De temps en temps (une fois par jour au plus, jamais s'il est réglé sur « silencieux »), Doudou glisse une astuce.
+function maybeDoudouTip() {
+  if (S.prefs.tips === 'off' || ['mute', 'quiet'].includes(S.prefs.ddTalk) || S.prefs.doudou === 'off' || Math.random() > 0.35) return;
+  const day = String(Math.floor(Date.now() / 864e5)); try { if (localStorage.getItem('qcm-tip-day') === day) return; localStorage.setItem('qcm-tip-day', day); } catch (e) { return; }
+  const t = Guide.pickTip(tipCtx(), Math.floor(Math.random() * 1000), []); if (t) setTimeout(() => { if (currentRoute() === 'home') Doudou.say('Astuce : ' + t.text, 6500); }, 6000);
 }
 async function homeQuests(box) {
   if (!box || !S.items.length) return;
@@ -335,8 +381,8 @@ async function load() {
 
 /* ---------- navigation ---------- */
 const NAV = [['home', 'Accueil', 'home', '1', 'h', 'rev'], ['train', 'Entraîner', 'train', '2', 't', 'rev'], ['exam', 'Examen', 'exam', '3', 'e', 'rev'], ['errors', 'Carnet', 'errors', '4', 'c', 'rev'], ['stats', 'Stats', 'stats', '5', 's', 'rev'],
-  ['rewards', 'Récompenses', 'trophy', '8', 'm', 'me'], ['shop', 'Boutique', 'coin', '9', 'b', 'me'], ['doudou', 'Doudou', 'heart', '0', 'd', 'me'], ['profile', 'Profil', 'user', '', 'p', 'me'], ['group', 'Groupe', 'group', '6', 'g', 'me'],
-  ['settings', 'Réglages', 'settings', '7', 'r', 'set']];
+  ['rewards', 'Récompenses', 'trophy', '8', 'm', 'me'], ['shop', 'Boutique', 'coin', '9', 'b', 'me'], ['doudou', 'Doudou', 'heart', '0', 'd', 'me'], ['profile', 'Profil', 'user', '', 'p', 'me'], ['gacha', 'Gacha', 'capsule', '', 'x', 'me'], ['group', 'Groupe', 'group', '6', 'g', 'me'],
+  ['guide', 'Guide', 'help', '', 'i', 'set'], ['settings', 'Réglages', 'settings', '7', 'r', 'set']];
 const NAV_GROUPS = { rev: 'Réviser', me: 'Moi', set: '' };
 const TAB_MAIN = ['home', 'train', 'exam', 'errors']; // le bandeau du bas : ces 4 écrans + « Plus »
 const navKbd = k => (k ? `<kbd>${MOD} ${k}</kbd>` : '');
@@ -392,7 +438,7 @@ function route() {
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou'), gacha: () => GachaUI.view(), guide: a => GuideUI.view(a) };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
@@ -402,13 +448,18 @@ function route() {
   setTimeout(() => Doudou.place(view, S.session), 0); Focus.render();
   if (view !== 'q') { Study.padUnmount(); Study.padReset(); if (Study.hlOn()) Study.setHl(false); if (document.body.classList.contains('sim')) { document.body.classList.remove('sim'); FX.setSound(S.prefs.sound !== 'off'); } }
   V[view](arg);
-  window.scrollTo(0, 0);
+  window.scrollTo(0, 0); helpButton(view);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
   screenIn(main, view);
   Anim.configure({ freeze: view === 'q' && S.prefs.animQ === 'none' });
   swipeDir = 0;
 }
 const go = h => { if (location.hash === '#/' + h) route(); else location.hash = '#/' + h; };
+// Bouton « ? » en haut de chaque écran : ouvre la bonne page du guide.
+function helpButton(view) {
+  const pg = Guide.ROUTE_PAGE[view]; if (!pg) return; const h = document.querySelector('#view h1'); if (!h || h.querySelector('.helpbtn')) return;
+  h.insertAdjacentHTML('beforeend', `<a class="helpbtn" href="#/guide/${pg}" aria-label="Aide sur cet écran" title="Aide sur cet écran">?</a>`);
+}
 
 /* ---------- ACCUEIL ---------- */
 function blockStats() {
@@ -538,7 +589,7 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills'));
+  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
   Plan.current().then(pl => { S.planToday = pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
@@ -1043,6 +1094,7 @@ function doudouAction(act) {
 
 /* ---------- COFFRES, GELS DE SÉRIE, BOSS ---------- */
 const bestNow = () => Math.max(S.best || 0, streak(S.days));
+const unlimited = () => Shop.adminLevel() === 2; // ADMIN200 : limites de quantité levées sur cet appareil
 const freezeStock = () => Loot.freezeInventory({ chests: S.chests, best: bestNow(), bought: Shop.freezesBought() });
 async function saveChests(recs) { S.chests = Loot.mergeChests(S.chests, recs); await DB.kvSet('chests', S.chests); Sync.schedule(8000); }
 // Un gel se consomme tout seul quand 1 ou 2 jours ont été manqués après une série d'au moins 3 jours ; sinon la série se casse comme avant.
@@ -1084,7 +1136,7 @@ function showChestOpening(c, got) {
 // Carte du coffre dans le bilan : le coffre de cette séance (créé une seule fois, même si le bilan est redessiné), ou la raison de son absence.
 async function createChest(s) {
   const done = s.ans.filter(a => a.done), n = done.length, win = s.boss && s.boss.over === 'win', quality = n ? done.reduce((t, a) => t + a.score, 0) / n : 0;
-  const c = Loot.planChest({ sid: s.id, quality, n: win ? Math.max(n, Loot.CHEST_MIN) : n, history: S.chests, now: Date.now(), src: win ? 'boss' : 'session', minTier: win ? (s.boss.first ? 'gold' : 'silver') : 'bronze', bypassCap: !!win });
+  const c = Loot.planChest({ sid: s.id, quality, n: win || unlimited() ? Math.max(n, Loot.CHEST_MIN) : n, history: S.chests, now: Date.now(), src: win ? 'boss' : 'session', minTier: win ? (s.boss.first ? 'gold' : 'silver') : 'bronze', bypassCap: !!win || unlimited() });
   if (c) await saveChests([c]); else if (n >= Loot.CHEST_MIN) s.chestCapped = true;
 }
 async function mountChest() {
@@ -1105,12 +1157,12 @@ function renderLootSection(box) {
     <section class="grp"><div class="pad2">${open.length ? open.map(chestCardHTML).join('') : `<p class="mut" style="margin:0">Aucun coffre à ouvrir. Il en tombe un après une séance d'au moins ${Loot.CHEST_MIN} QCM (${Loot.DAILY_CAP} par jour au plus), et un or à ta première victoire contre chaque boss.</p>`}</div></section>
     <section class="grp"><div class="pad2 freezerow"><span class="fzic">${ic('snow', { size: 30 })}</span><div class="grow"><b class="num">${stock} gel${plural(stock, '', 's')} de série</b>
       <p class="mut" style="margin:2px 0 0">${risk ? `<b style="color:var(--wa)">Ta série de ${risk.n} jours se joue ce soir : 1 QCM suffit.</b> ` : ''}Un gel se consomme tout seul si tu manques 1 ou 2 jours : ta série continue. Offerts à 7, 14, 30, 60 et 100 jours de série, ou dans les coffres.</p></div>
-      <button type="button" class="btn brk" id="buyfz" ${stock >= Loot.FREEZE_MAX_STOCK || bal < Loot.FREEZE_PRICE ? 'disabled' : ''}>${stock >= Loot.FREEZE_MAX_STOCK ? 'Réserve pleine' : `Acheter · ${Loot.FREEZE_PRICE} ${ic('coin', { size: 16 })}`}</button></div></section>
+      <button type="button" class="btn brk" id="buyfz" ${(stock >= Loot.FREEZE_MAX_STOCK && !unlimited()) || (bal < Loot.FREEZE_PRICE && !unlimited()) ? 'disabled' : ''}>${stock >= Loot.FREEZE_MAX_STOCK ? 'Réserve pleine' : `Acheter · ${Loot.FREEZE_PRICE} ${ic('coin', { size: 16 })}`}</button></div></section>
     <div class="sech"><h2>Boss de chapitre</h2><span class="mut num">${Loot.bossRecords(S.chests).length} vaincu${plural(Loot.bossRecords(S.chests).length, '', 's')}</span></div>
     <section class="grp"><div class="pad2"><p class="mut" style="margin-top:0">Dix QCM du plus simple au plus redoutable, trois cœurs, sept points de vie à retirer au boss.</p><button type="button" class="btn pri big brk" id="goboss">${ic('boss', { size: 20 })}Affronter un boss</button></div></section>`;
   const first = box.firstElementChild; if (first) first.after(sec); else box.appendChild(sec);
   sec.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { b.disabled = true; openChest(b.dataset.open); });
-  const bf = sec.querySelector('#buyfz'); if (bf) bf.onclick = async () => { if (freezeStock() >= Loot.FREEZE_MAX_STOCK) return toast('Réserve pleine : 3 gels au plus.'); if (await Shop.buyFreeze()) { toast('Gel de série acheté'); updateFoot(); viewSection('rewards'); } };
+  const bf = sec.querySelector('#buyfz'); if (bf) bf.onclick = async () => { if (freezeStock() >= Loot.FREEZE_MAX_STOCK && !unlimited()) return toast('Réserve pleine : 3 gels au plus. Pourquoi ? Guide → Qu\'est-ce que la série.'); if (await Shop.buyFreeze()) { toast('Gel de série acheté'); updateFoot(); viewSection('rewards'); } };
   sec.querySelector('#goboss').onclick = () => go('boss');
 }
 function startBoss(ch) {
@@ -1386,10 +1438,12 @@ function viewSettings(arg) {
     ${pane('signal', `${reportsSetHTML()}`)}
     ${pane('avance', `<section class="grp">${setHead('Accès', '')}
       ${Shop.codeHTML()}</section>
+    <section class="grp"><div class="setrow"><span class="lb">Astuces</span><p class="desc">Une petite astuce sur l'accueil, et de temps en temps dans la bouche de Doudou.</p>${seg('p-tips', [['on', 'Afficher'], ['off', 'Masquer']], S.prefs.tips, '', 'Astuces')}</div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
         <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
     </div></div></div>`;
   bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v);
+  bindSeg($('#p-tips'), x => setPref('tips', x));
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
@@ -1540,6 +1594,9 @@ function commands() {
   c.push({ label: 'Exporter mes réponses (CSV)', icon: 'download', words: 'tableur excel donnees', run: exportCSV });
   c.push({ label: 'Importer une base de QCM', icon: 'upload', words: 'fichier json', run: () => { go('settings/donnees'); setTimeout(() => { const b = $('#p-fbase'); if (b) b.focus(); }, 30); } });
   c.push({ label: 'Voir les raccourcis clavier', icon: 'keyboard', keys: ['?'], words: 'aide', run: () => ov.openHelp() });
+  c.push({ label: 'Ouvrir le guide et la FAQ', icon: 'help', words: 'aide faq guide question comprendre astuce tuto', run: () => go('guide') });
+  c.push({ label: 'Ouvrir le gacha', icon: 'capsule', words: 'capsule tirage loot eclats', run: () => go('gacha') });
+  for (const pg of Guide.PAGES) c.push({ label: `Guide : ${pg.title}`, icon: pg.icon, words: 'aide faq ' + pg.blurb, run: () => go('guide/' + pg.id) });
   [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']].forEach(([v, l]) => c.push({ label: `Thème : ${l}`, icon: 'settings', words: 'apparence couleur', run: () => { setPref('theme', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']].forEach(([v, l]) => c.push({ label: `Navigation : ${l}`, icon: 'settings', words: 'menu barre', run: () => { setPref('nav', v); if (currentRoute() === 'settings') viewSettings(); } }));
   ACCENTS.forEach(([id, l]) => c.push({ label: `Accent : ${l}`, icon: 'settings', words: 'couleur theme', run: () => { setPref('accent', id); if (currentRoute() === 'settings') viewSettings(); } }));
@@ -1727,8 +1784,10 @@ window.addEventListener('hashchange', route);
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
     onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
-  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests), ...Shop.marketGains()], cloud: { enabled: Cloud.enabled, me: Cloud.me, call: Cloud.call }, onPurchase: () => {},
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests), ...Shop.marketGains(), ...Shop.seriesBonus()], level, reduced: M.reduced, answeredToday, eventData, tour: (n, f) => GuideUI.runTour(n, f), cloud: { enabled: Cloud.enabled, me: Cloud.me, call: Cloud.call }, onPurchase: () => {},
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
+  const gctx = { S, esc, ic, toast, go, seg, bindSeg, celebrate, currentRoute, level, reduced: M.reduced, answeredToday, saveChests, tour: (n, f) => GuideUI.runTour(n, f), tipCtx, openKeys: () => ov.openHelp() };
+  GachaUI.init(gctx, Shop); GuideUI.init(gctx);
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
@@ -1749,7 +1808,7 @@ window.addEventListener('hashchange', route);
   addEventListener('online', () => { Sync.schedule(1000); Duel.flush(); });
   Duel.flush();
   try { await Focus.load(); } catch (e) { console.error(e); }
-  checkQuests();
+  checkQuests(); refreshTipCtx();
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

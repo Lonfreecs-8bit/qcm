@@ -380,6 +380,98 @@ function goldDraw(g, st, t, dt) {
 }
 function goldEv(st, kind) { if (kind !== 'bad') st.rain = kind === 'perfect' ? 1 : 0.4; }
 
+
+/* ---------- Noël kawaii : village enneigé pastel, sapin à guirlande, cadeaux, bonhomme de neige, Doudou en bonnet ---------- */
+const XMAS = {
+  day: { sky: ['#F7C1DC', '#FFF1F7'], cloud: ['#FFFFFF', '#FFE6F1', '#F2C6DD'], far: '#D8C6F2', farHi: '#EDE2FC', near: '#BDE7D8', nearHi: '#E0F6EC', snow: ['#FFFFFF', '#E9F1FB', '#D2E2F4'], spark: '#FFFFFF',
+    wall: ['#FFD3E6', '#F4A3C4'], roof: '#FFFFFF', roof2: '#DCCCF0', win: '#FFF0B8', door: '#C9638F', trunk: '#8A5A3C', tree: ['#3FAF82', '#63CFA0', '#2B8A62'], star: '#FFE680',
+    bulbs: ['#FF5A7E', '#FFD23F', '#4DB3FF', '#FF8EDB'], off: '#8FBFA8', gifts: [['#FF5A7E', '#FFFFFF'], ['#4DB3FF', '#FFD23F'], ['#7BD672', '#FF5A7E'], ['#B77BFF', '#FFFFFF'], ['#FFB84A', '#4DB3FF'], ['#FF8EDB', '#FFFFFF']],
+    man: ['#FFFFFF', '#DCE8F6'], scarf: '#FF5A7E', hat: '#4A3A6A', nose: '#FF9A3C', coal: '#3A3048', twig: '#8A5A3C', heart: ['#FF6F9F', '#FFB8D0', '#B03A66'], hatc: '#E5484D', flake: '#FFFFFF' },
+  night: { sky: ['#190F40', '#6B3B7C'], cloud: ['#6A4A8C', '#8C6AAE', '#4A3470'], far: '#3A2E6E', farHi: '#5A4A94', near: '#2E3A66', nearHi: '#4A5C94', snow: ['#C9D6F2', '#A8B8E0', '#8A9CCC'], spark: '#FFFFFF',
+    wall: ['#6E4A8E', '#4E3470'], roof: '#E6EEFF', roof2: '#AEBCE6', win: '#FFD873', door: '#3A2658', trunk: '#4A3326', tree: ['#1F7A5A', '#2F9A74', '#145A42'], star: '#FFF0A0',
+    bulbs: ['#FF5A7E', '#FFD23F', '#4DB3FF', '#FF8EDB'], off: '#2A5A4A', gifts: [['#E04A74', '#FFE6F0'], ['#3A8AD6', '#FFD23F'], ['#5AB35A', '#FF8A9A'], ['#8A5AD6', '#FFE6F0'], ['#E0963A', '#7ACBFF'], ['#D06AB8', '#FFE6F0']],
+    man: ['#E6EEFF', '#B4C2E6'], scarf: '#FF5A7E', hat: '#241A3A', nose: '#FF9A3C', coal: '#1A1426', twig: '#6A4A30', heart: ['#FF6F9F', '#FFB8D0', '#B03A66'], hatc: '#E5484D', flake: '#FFFFFF' },
+};
+const disk = (g, cx, cy, r, c1, c2) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { if (x * x + y * y > r * r + r * 0.4) continue; g.fillStyle = (x + y * 0.6 > r * 0.45) ? c2 : c1; g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1); } };
+function xmasInit(W, H, mode, rand) {
+  const c = XMAS[mode], hz = Math.round(H * 0.56), st = { W, H, c, mode, hz, lit: 6, litAt: 0, gifts: 2, flakes: [], clouds: [], sp: [], jump: -9, gust: -9 };
+  const bg = off(W, H), g = bg.getContext('2d');
+  bands(g, W, 0, hz, c.sky[0], c.sky[1], 9);
+  if (mode === 'night') { g.fillStyle = '#FFF4E0'; for (let i = 0; i < W * H / 260; i++) g.fillRect(rand() * W | 0, rand() * hz * 0.7 | 0, 1, 1); g.fillStyle = '#FFF6D8'; g.fillRect(Math.round(W * 0.14), Math.round(H * 0.1), 4, 4); g.fillStyle = '#FFE9A8'; g.fillRect(Math.round(W * 0.14) + 1, Math.round(H * 0.1) + 1, 2, 2); }
+  // collines pastel (loin, puis près) avec un liseré de neige
+  const hill = (base, amp, k, ph, col, hi) => { for (let x = 0; x < W; x++) { const y = Math.round(base - amp * (0.5 + 0.5 * Math.sin(x * k + ph))); g.fillStyle = col; g.fillRect(x, y, 1, hz + 6 - y); g.fillStyle = hi; g.fillRect(x, y, 1, 2); } };
+  hill(hz - H * 0.015, H * 0.09, 0.034, 0.7, c.far, c.farHi); hill(hz + H * 0.02, H * 0.05, 0.06, 2.1, c.near, c.nearHi);
+  // petites maisons aux fenêtres chaudes, toit enneigé
+  const house = (x, base, w) => {
+    const h = Math.round(w * 0.62); g.fillStyle = c.wall[0]; g.fillRect(x, base - h, w, h); g.fillStyle = c.wall[1]; g.fillRect(x + w - 2, base - h, 2, h);
+    for (let i = 0; i < Math.ceil(w / 2) + 1; i++) { const rw = w + 4 - i * 2; if (rw <= 0) break; g.fillStyle = i === 0 ? c.roof : c.roof2; g.fillRect(x - 2 + i, base - h - 1 - i, rw, 1); if (i < 2) { g.fillStyle = c.roof; g.fillRect(x - 2 + i, base - h - 1 - i, rw, 1); } }
+    g.fillStyle = c.win; g.fillRect(x + 2, base - h + 3, 3, 3); if (w > 14) g.fillRect(x + w - 6, base - h + 3, 3, 3);
+    g.fillStyle = c.door; g.fillRect(x + Math.floor(w / 2) - 1, base - 5, 3, 5);
+  };
+  house(Math.round(W * 0.27), hz + 2, Math.round(W * 0.08)); house(Math.round(W * 0.4), hz + 3, Math.round(W * 0.1)); house(Math.round(W * 0.55), hz + 1, Math.round(W * 0.07));
+  // sol enneigé
+  bands(g, W, hz + 3, H, c.snow[0], c.snow[2], 6);
+  for (let i = 0; i < W * (H - hz) / 26; i++) { g.fillStyle = rand() < 0.5 ? c.snow[1] : c.snow[0]; g.fillRect(rand() * W | 0, hz + 5 + rand() * (H - hz - 5) | 0, 2, 1); }
+  // bonhomme de neige
+  const sx = Math.round(W * 0.17), sy = hz + Math.round((H - hz) * 0.5), r1 = Math.max(4, Math.min(Math.round(H * 0.05), Math.round(W * 0.06))), r2 = Math.round(r1 * 0.76), r3 = Math.round(r1 * 0.56);
+  g.fillStyle = 'rgba(40,60,110,.16)'; g.fillRect(sx - r1, sy + r1 - 1, r1 * 2, 2);
+  disk(g, sx, sy, r1, c.man[0], c.man[1]); disk(g, sx, sy - r1 - r2 + 2, r2, c.man[0], c.man[1]); const hy = sy - r1 - r2 * 2 - r3 + 4; disk(g, sx, hy, r3, c.man[0], c.man[1]);
+  g.fillStyle = c.coal; g.fillRect(sx - 2, hy - 1, 1, 1); g.fillRect(sx + 1, hy - 1, 1, 1); g.fillRect(sx - 1, hy + 2, 1, 1); g.fillRect(sx, hy + 2, 1, 1); g.fillRect(sx, sy - r1 - 1, 1, 1); g.fillRect(sx, sy - r1 + 2, 1, 1);
+  g.fillStyle = c.nose; g.fillRect(sx, hy, 3, 1); g.fillStyle = c.scarf; g.fillRect(sx - r3, hy + r3 - 1, r3 * 2 + 1, 2); g.fillRect(sx + r3 - 2, hy + r3, 2, 4);
+  g.fillStyle = c.hat; g.fillRect(sx - r3 - 1, hy - r3 + 1, r3 * 2 + 3, 1); g.fillRect(sx - r3 + 1, hy - r3 - 3, r3 * 2 - 1, 4); g.fillStyle = c.scarf; g.fillRect(sx - r3 + 1, hy - r3 - 1, r3 * 2 - 1, 1);
+  st.man = { x: sx, y: sy - r1 - Math.round(r2 * 0.4), r: r1 };
+  // sapin
+  const cx = Math.round(W * 0.76), gy = hz + Math.round((H - hz) * 0.5), tH = Math.min(Math.round(H * 0.34), Math.round(W * 0.56)), tW = Math.round(tH * 0.62), ty = gy - tH;
+  g.fillStyle = c.trunk; g.fillRect(cx - 2, gy - 4, 5, 5); g.fillStyle = 'rgba(40,60,110,.16)'; g.fillRect(cx - tW / 2, gy + 1, tW, 2);
+  const tiers = 4, step = tH / (tiers + 0.4);
+  for (let i = 0; i < tiers; i++) { const y0 = Math.round(ty + 3 + i * step), hgt = Math.round(step * 1.5), wmax = Math.round(tW * (0.38 + 0.2 * i) / 2 + 3); for (let y = 0; y < hgt; y++) { const w = Math.round((y / hgt) * wmax) + 1; g.fillStyle = c.tree[0]; g.fillRect(cx - w, y0 + y, w * 2 + 1, 1); g.fillStyle = c.tree[1]; g.fillRect(cx - w, y0 + y, Math.max(1, Math.round(w * 0.45)), 1); g.fillStyle = c.tree[2]; g.fillRect(cx + Math.round(w * 0.45), y0 + y, Math.max(1, w - Math.round(w * 0.45) + 1), 1); if (y === hgt - 1) { g.fillStyle = c.roof; for (let x = -w; x <= w; x += 3) g.fillRect(cx + x, y0 + y, 1, 1); } } }
+  st.tree = { cx, gy, ty, tW };
+  st.bulbs = []; for (let k = 0; k < 12; k++) { const tier = Math.floor(k / 3), u = ((k % 3) + 0.5) / 3, y = Math.round(ty + 3 + tier * step + step * 0.95), w = Math.round(tW * (0.38 + 0.2 * tier) / 2 + 3) * 0.86; st.bulbs.push({ x: Math.round(cx - w + u * 2 * w + (tier % 2 ? 1 : -1)), y, c: c.bulbs[k % 4], p: rand() * 6.28 }); }
+  st.bg = bg;
+  for (let i = 0; i < 4; i++) { const w = Math.round(W * (0.12 + rand() * 0.14)), h = Math.round(w * 0.34); st.clouds.push({ spr: blobSprite(rand, w, h, c.cloud[0], c.cloud[1], c.cloud[2], 5), x: rand() * W, y: Math.round(hz * (0.06 + rand() * 0.4)), v: 0.6 + rand() * 0.8 }); }
+  const nF = Math.min(140, Math.round(W * H / 420)); for (let i = 0; i < nF; i++) st.flakes.push({ x: rand() * W, y: rand() * H, v: 6 + rand() * 9, p: rand() * 6.28, big: rand() < 0.25 });
+  // Doudou en bonnet de Père Noël, au pied du sapin
+  st.dd = { x: Math.round(W * 0.5), y: hz + Math.round((H - hz) * 0.7) };
+  return st;
+}
+const DD_HEART = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+function xmasDraw(g, st, t) {
+  const { c, W, H } = st; g.drawImage(st.bg, 0, 0);
+  for (const cl of st.clouds) { const w = cl.spr.width, span = W + w; g.drawImage(cl.spr, Math.round(((cl.x + t * cl.v) % span + span) % span - w), cl.y); }
+  const tr = st.tree;
+  // étoile du sommet
+  const tw = 0.6 + 0.4 * Math.sin(t * 3); g.fillStyle = c.star; g.fillRect(tr.cx, tr.ty - 2, 1, 5); g.fillRect(tr.cx - 2, tr.ty, 5, 1); g.globalAlpha = 0.5 + 0.5 * tw; g.fillRect(tr.cx - 1, tr.ty - 1, 3, 3); g.globalAlpha = 1;
+  // guirlande : une ampoule de plus s'allume à chaque bonne réponse (et s'éteint lentement si tu t'arrêtes)
+  const lit = Math.max(3, st.lit - Math.floor((t - st.litAt) / 45)); if (lit < st.lit) { st.lit = lit; st.litAt = t; }
+  st.bulbs.forEach((b, i) => { const on = i < lit; g.fillStyle = on ? b.c : c.off; g.fillRect(b.x, b.y, 2, 2); if (on) { const a = 0.35 + 0.35 * Math.sin(t * 2.4 + b.p); g.globalAlpha = a; g.fillStyle = b.c; g.fillRect(b.x - 1, b.y - 1, 4, 4); g.globalAlpha = 1; } });
+  // cadeaux au pied (un de plus à chaque réponse parfaite)
+  const gpos = [[-9, 0], [7, 0], [-3, 1], [11, 1], [-14, 1], [3, 2]];
+  for (let i = 0; i < Math.min(6, st.gifts); i++) { const [dx, dy] = gpos[i], [a, b] = c.gifts[i % c.gifts.length], x = tr.cx + dx - 2, y = tr.gy - 5 + dy + 2; g.fillStyle = a; g.fillRect(x, y, 6, 5); g.fillStyle = b; g.fillRect(x + 2, y, 2, 5); g.fillRect(x, y + 2, 6, 1); g.fillRect(x + 1, y - 1, 1, 1); g.fillRect(x + 4, y - 1, 1, 1); }
+  // bonhomme de neige : il fait coucou
+  const m = st.man, wv = Math.sin(t * 3.2); g.fillStyle = c.twig; const ex = m.x + m.r + 4, ey = m.y - 2 - Math.round(wv * 2 + 2);
+  for (let k = 0; k <= 5; k++) g.fillRect(m.x + m.r - 1 + k, m.y - Math.round(k * (m.y - ey) / 5), 1, 1); g.fillRect(ex + 1, ey - 1, 1, 1); g.fillRect(ex + 1, ey + 1, 1, 1);
+  g.fillRect(m.x - m.r + 1, m.y, -4, 1);
+  // Doudou
+  const dd = st.dd, jt = t - st.jump, jump = jt >= 0 && jt < 0.6 ? Math.round(Math.sin(jt / 0.6 * Math.PI) * 6) : 0, bob = Math.round(Math.sin(t * 2.2)), by = dd.y - 8 - jump + bob;
+  g.fillStyle = 'rgba(40,60,110,.18)'; g.fillRect(dd.x - 3, dd.y, 7, 1);
+  DD_HEART.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '#') return; const edge = !row[x - 1] || row[x - 1] === '.' || !row[x + 1] || row[x + 1] === '.' || y === 0 || (DD_HEART[y + 1] && DD_HEART[y + 1][x] === '.') || !DD_HEART[y + 1]; g.fillStyle = edge ? c.heart[2] : (x < 3 && y < 3) ? c.heart[1] : c.heart[0]; g.fillRect(dd.x - 3 + x, by + y, 1, 1); }));
+  const blink = (t % 4.1) < 0.12; g.fillStyle = '#3A1A2A'; if (blink) { g.fillRect(dd.x - 2, by + 2, 1, 1); g.fillRect(dd.x + 1, by + 2, 1, 1); } else { g.fillRect(dd.x - 2, by + 2, 1, 2); g.fillRect(dd.x + 1, by + 2, 1, 2); }
+  g.fillStyle = '#FFB8D0'; g.fillRect(dd.x - 3, by + 3, 1, 1); g.fillRect(dd.x + 3, by + 3, 1, 1);
+  g.fillStyle = c.hatc; g.fillRect(dd.x - 2, by - 3, 4, 1); g.fillRect(dd.x - 3, by - 2, 6, 1); g.fillRect(dd.x + 1, by - 4, 2, 1); g.fillStyle = '#FFFFFF'; g.fillRect(dd.x - 3, by - 1, 7, 1); g.fillRect(dd.x + 3, by - 4, 1, 1); g.fillRect(dd.x + 4, by - 3, 1, 1);
+  // flocons (une rafale quand on se trompe)
+  const gust = t - st.gust < 1.5 ? (1 - (t - st.gust) / 1.5) * 18 : 0;
+  g.fillStyle = c.flake; for (const f of st.flakes) { const y = (f.y + t * f.v) % (H + 4), x = (f.x + Math.sin(t * 0.8 + f.p) * 3 + gust * (y / H) + W) % W; g.fillRect(Math.round(x), Math.round(y) - 2, f.big ? 2 : 1, f.big ? 2 : 1); }
+  // étincelles des réussites
+  st.sp = st.sp.filter(p => t - p.t0 < 0.9); for (const p of st.sp) { const a = 1 - (t - p.t0) / 0.9; g.globalAlpha = a; g.fillStyle = p.c; g.fillRect(Math.round(p.x + p.vx * (t - p.t0)), Math.round(p.y + p.vy * (t - p.t0) + 12 * (t - p.t0) ** 2), 1, 1); } g.globalAlpha = 1;
+}
+function xmasEv(st, kind, t) {
+  if (kind === 'bad') { st.gust = t; return; }
+  st.lit = Math.min(st.bulbs.length, st.lit + 1); st.litAt = t;
+  if (kind === 'perfect') { st.gifts = Math.min(6, st.gifts + 1); st.jump = t; }
+  const b = st.bulbs[Math.min(st.bulbs.length - 1, st.lit - 1)], n = kind === 'perfect' ? 14 : 6;
+  for (let i = 0; i < n; i++) { const a = (i / n) * 6.28; st.sp.push({ x: b.x, y: b.y, vx: Math.cos(a) * (8 + (i % 3) * 4), vy: Math.sin(a) * (8 + (i % 3) * 4) - 8, t0: t, c: st.c.bulbs[i % 4] }); }
+}
+
 export const SCENE_DEFS = {
   sky: { kind: 'pixel', init: skyInit, draw: skyDraw },
   doudou: { kind: 'pixel', init: doudouInit, draw: doudouDraw, ev: doudouEv },
@@ -392,6 +484,7 @@ export const SCENE_DEFS = {
   abyss: { kind: 'hd', init: abyssInit, draw: abyssDraw },
   anatomy: { kind: 'hd', init: anatomyInit, draw: anatomyDraw, ev: anatomyEv },
   gold: { kind: 'hd', init: goldInit, draw: goldDraw, ev: goldEv },
+  xmas: { kind: 'pixel', init: xmasInit, draw: xmasDraw, ev: xmasEv },
 };
 
 /* ---------- moteur ---------- */
@@ -461,10 +554,11 @@ export function setDim(on) { E.dim = !!on; }
 // Réactions aux réponses : 'perfect' | 'good' | 'bad'.
 export function event(kind) { if (E.def && E.def.ev && E.st && E.cfg && !E.cfg.reduced) E.def.ev(E.st, kind, E.t); }
 // Miniature : une image fixe de la scène, pour la boutique.
-export function thumb(canvas, scene, mode, pal) {
+// o (facultatif) : { cw, ch } proportions à dessiner (au lieu de celles de l'élément), { w } finesse du pixel art. Le CSS recadre (object-fit).
+export function thumb(canvas, scene, mode, pal, o = {}) {
   const def = SCENE_DEFS[scene]; if (!def || !canvas) return;
-  const cw = canvas.clientWidth || 160, ch = canvas.clientHeight || 100;
-  const r = def.kind === 'pixel' ? { W: 96, H: Math.round(96 * ch / cw), s: 1 } : def.kind === 'soft' ? { W: 80, H: Math.round(80 * ch / cw), s: 1 } : { W: cw, H: ch, s: Math.min(2, window.devicePixelRatio || 1) };
+  const cw = o.cw || canvas.clientWidth || 160, ch = o.ch || canvas.clientHeight || 100, pw = o.w || 96;
+  const r = def.kind === 'pixel' ? { W: pw, H: Math.round(pw * ch / cw), s: 1 } : def.kind === 'soft' ? { W: 80, H: Math.round(80 * ch / cw), s: 1 } : { W: cw, H: ch, s: Math.min(2, window.devicePixelRatio || 1) };
   canvas.width = Math.round(r.W * r.s); canvas.height = Math.round(r.H * r.s);
   const g = canvas.getContext('2d'); g.imageSmoothingEnabled = def.kind !== 'pixel'; g.setTransform(r.s, 0, 0, r.s, 0, 0);
   canvas.classList.toggle('pixel', def.kind === 'pixel');
