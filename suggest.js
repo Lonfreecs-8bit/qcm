@@ -113,7 +113,7 @@ export const PRESETS = SEEDS.map(([id, name, bg, hue]) => ({ id, name, hue, ...b
 /* ---------- réglages de couleurs enregistrés (barres de progression, couleurs d'état) ---------- */
 export const COLOR_ROLES = [
   { id: 'bar', name: 'Barre de progression', vars: ['--bar'] }, { id: 'barTrack', name: 'Piste de la barre', vars: ['--bar-track'] },
-  { id: 'ok', name: 'Bonne réponse', vars: ['--ok', '--ok-bg', '--ok-line'] }, { id: 'ko', name: 'Mauvaise réponse', vars: ['--ko', '--ko-bg', '--ko-line'] }, { id: 'wa', name: 'Attention', vars: ['--wa', '--wa-bg', '--wa-line'] },
+  { id: 'combo', name: 'Combo', vars: ['--combo'] }, { id: 'ok', name: 'Bonne réponse', vars: ['--ok', '--ok-bg', '--ok-line'] }, { id: 'ko', name: 'Mauvaise réponse', vars: ['--ko', '--ko-bg', '--ko-line'] }, { id: 'wa', name: 'Attention', vars: ['--wa', '--wa-bg', '--wa-line'] },
 ];
 const ROLE_IDS = COLOR_ROLES.map(r => r.id);
 export const ALL_VARS = COLOR_ROLES.flatMap(r => r.vars);
@@ -148,6 +148,7 @@ export function colorVars(c, bgIn, cardIn, accIn) {
     if (bar !== palette.bar || track !== palette.barTrack) warn.push('bar');
     vars['--bar'] = bar; vars['--bar-track'] = track;
   }
+  if (c.hue != null || r.combo) vars['--combo'] = isHex(r.combo) ? ensureContrast(r.combo.toUpperCase(), card, 3, dark ? '#FFFFFF' : '#000000') : palette.combo;
   for (const k of ['ok', 'ko', 'wa']) if (isHex(r[k])) {
     const col = ensureContrast(r[k].toUpperCase(), card, 3, dark ? '#FFFFFF' : '#000000'); if (col !== r[k].toUpperCase()) warn.push(k);
     vars['--' + k] = col; vars['--' + k + '-bg'] = mix(card, col, dark ? 0.16 : 0.12); vars['--' + k + '-line'] = mix(card, col, dark ? 0.45 : 0.4);

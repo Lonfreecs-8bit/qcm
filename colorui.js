@@ -36,7 +36,7 @@ export async function load(toast) {
 }
 export const state = () => ({ colors: C, mine: MINE });
 
-const roleVal = id => { const p = compute(); const k = { bar: '--bar', barTrack: '--bar-track', ok: '--ok', ko: '--ko', wa: '--wa' }[id]; return (colorsActive(C) && p.vars[k]) || cssHex(k) || p.palette[id] || '#808080'; };
+const roleVal = id => { const p = compute(); const k = { bar: '--bar', barTrack: '--bar-track', combo: '--combo', ok: '--ok', ko: '--ko', wa: '--wa' }[id]; return (colorsActive(C) && p.vars[k]) || cssHex(k) || p.palette[id] || '#808080'; };
 const label = () => Object.keys(C.roles).length ? 'Couleurs personnalisées' : C.preset ? 'Préréglage : ' + (PRESETS.find(y => y.id === C.preset) || {}).name : C.hue != null ? 'Suggestion : ' + HARMONIES[C.step].name : "Automatique (couleurs du thème)";
 const swatch = (hue, bg, card) => { const q = build(bg, hue, { card }); return `<span class="bcsw"><i style="background:${q.barTrack}"></i><i style="background:${q.bar}"></i></span>`; };
 

@@ -65,14 +65,15 @@ test('colorVars : 1000 réglages aléatoires, états lisibles sur la vraie carte
   const r = rnd(99);
   for (let i = 0; i < 1000; i++) {
     const bg = hex(r), dark = contrast(bg, '#FFFFFF') > contrast(bg, '#000000'), card = mix(bg, dark ? '#FFFFFF' : '#000000', 0.06);
-    const c = cleanColors({ hue: r() < 0.5 ? r() * 360 : null, roles: { ...(r() < 0.5 ? { bar: hex(r) } : {}), ...(r() < 0.5 ? { barTrack: hex(r) } : {}), ...(r() < 0.5 ? { ok: hex(r) } : {}), ...(r() < 0.5 ? { ko: hex(r) } : {}), ...(r() < 0.5 ? { wa: hex(r) } : {}) } });
+    const c = cleanColors({ hue: r() < 0.5 ? r() * 360 : null, roles: { ...(r() < 0.5 ? { bar: hex(r) } : {}), ...(r() < 0.5 ? { barTrack: hex(r) } : {}), ...(r() < 0.5 ? { combo: hex(r) } : {}), ...(r() < 0.5 ? { ok: hex(r) } : {}), ...(r() < 0.5 ? { ko: hex(r) } : {}), ...(r() < 0.5 ? { wa: hex(r) } : {}) } });
     const { vars } = colorVars(c, bg, card, hex(r));
     for (const [k, v] of Object.entries(vars)) { assert.ok(ALL_VARS.includes(k), k); assert.ok(isHex(v), k + ' ' + v); }
     if (vars['--bar']) { assert.ok(contrast(vars['--bar'], vars['--bar-track']) >= 3 - 0.01, `barre/piste ${bg}`); assert.ok(contrast(vars['--bar'], card) >= 3 - 0.01, `barre/carte ${bg}`); }
+    if (vars['--combo']) assert.ok(contrast(vars['--combo'], card) >= 3 - 0.01, `combo ${bg}`);
     for (const k of ['ok', 'ko', 'wa']) if (vars['--' + k]) { assert.ok(contrast(vars['--' + k], card) >= 3 - 0.01, `${k} ${bg}`); assert.ok(isHex(vars['--' + k + '-bg']) && isHex(vars['--' + k + '-line'])); }
     if (!colorsActive(c)) assert.deepEqual(vars, {});
   }
-  assert.equal(COLOR_ROLES.length, 5);
+  assert.equal(COLOR_ROLES.length, 6);
 });
 test('synchro : barColors, le plus récent gagne, absent des deux côtés sans effet', () => {
   const base = { attempts: [], sessions: [], notes: [], tf: [], purchases: [], customThemes: [], questsDone: [], focusLog: [], tomb: { sessions: [], attempts: [], resetTs: 0 } };
