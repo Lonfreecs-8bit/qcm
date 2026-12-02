@@ -83,7 +83,8 @@ function profile(box, h) { listTab(box, h, [['frame', 'Cadres de photo'], ['titl
 function fxTab(box, h) { listTab(box, h, [['fx', 'Effets de célébration'], ['sound', 'Packs de sons']], ST.fx, `<p class="mut">Touche l'icône pour essayer : l'effet joue tout de suite, sans rien acheter.</p>`); }
 
 /* ---------- Collection : un album par série ---------- */
-export const seriesStats = () => Object.keys(Cat.SERIES).map(id => { const items = Cat.bySeries(id), own = items.filter(x => H.owns(x.id)); return { id, name: Cat.SERIES[id], total: items.length, own: own.length, items }; }).filter(s => s.total);
+// have : fonction de possession (par défaut celle de l'écran, code compris ; le bonus de série utilise la possession réelle).
+export const seriesStats = (have = id => H.owns(id)) => Object.keys(Cat.SERIES).map(id => { const items = Cat.bySeries(id), own = items.filter(x => have(x.id)); return { id, name: Cat.SERIES[id], total: items.length, own: own.length, items }; }).filter(s => s.total);
 // Bonus de série : 200 pièces par série complète (recalculé depuis la possession : rien à stocker, rien à perdre).
 export const SERIES_BONUS = 200;
 function coll(box, h) {

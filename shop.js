@@ -563,7 +563,7 @@ export function isEquipped(it) {
   return false;
 }
 // Série complète = 200 pièces (recalculé depuis la possession : rien à stocker). Format des quêtes : [{ id, reward }].
-export const seriesBonus = () => (K.loaded ? ShopX.seriesStats().filter(s => s.own === s.total).map(s => ({ id: 'ser:' + s.id, reward: ShopX.SERIES_BONUS })) : []);
+export const seriesBonus = () => (K.loaded ? ShopX.seriesStats(ownsReal).filter(s => s.own === s.total).map(s => ({ id: 'ser:' + s.id, reward: ShopX.SERIES_BONUS })) : []);
 export const applyCosmetics = () => { if (!C || !C.S) return; FX.setStyle(C.S.prefs.fxStyle); FX.setPack(C.S.prefs.soundPack); }; // avant l'initialisation de la boutique : rien à faire
 function hooks() {
   return {
