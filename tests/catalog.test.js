@@ -66,3 +66,20 @@ test('suggestions d\'après une image : paires sombre + clair, chacune lisible d
   }
   assert.ok(s.some(p => p.lt.bg.toUpperCase() !== derive(p.bg, p.acc).light.bg.toUpperCase()), 'au moins une suggestion a un mode clair propre');
 });
+
+test('ADMIN200 : les limites de TAILLE des images et GIF sautent, jamais celles de format', async () => {
+  const { LIFT, setLift, cleanLayer } = await import('../themev2.js');
+  const bigGif = 'data:image/gif;base64,' + 'R'.repeat(9e6), bigJpg = 'data:image/jpeg;base64,' + 'A'.repeat(5e6), bigPoster = 'data:image/jpeg;base64,' + 'A'.repeat(2e6);
+  const layer = { t: 'img', src: 'data:image/png;base64,' + 'A'.repeat(6e6), fit: 'cover' };
+  assert.equal(LIFT.on, false);
+  assert.equal(cleanCustom({ id: 'c-abcd', image: bigGif }).image, null); assert.equal(cleanCustom({ id: 'c-abcd', image: bigJpg }).image, null); assert.equal(cleanLayer(layer), null);
+  const was = setLift(true);
+  try {
+    assert.equal(cleanCustom({ id: 'c-abcd', image: bigGif }).image, bigGif); assert.equal(cleanCustom({ id: 'c-abcd', image: bigJpg }).image, bigJpg); assert.equal(cleanCustom({ id: 'c-abcd', poster: bigPoster }).poster, bigPoster);
+    assert.ok(cleanLayer(layer), 'image de couche très lourde acceptée');
+    assert.equal(cleanCustom({ id: 'c-abcd', image: 'data:text/html;base64,AAAA' }).image, null, 'le format reste contrôlé');
+    assert.equal(cleanLayer({ t: 'img', src: 'javascript:alert(1)', fit: 'cover' }), null); assert.equal(cleanLayer({ ...layer, t: 'inconnu' }), null);
+    assert.equal(cleanExtras({ layers: Array.from({ length: 12 }, () => ({ t: 'solid', c: '#112233' })) }).layers.length, 6, 'toujours 6 couches au plus');
+  } finally { setLift(was); }
+  assert.equal(LIFT.on, false); assert.equal(cleanCustom({ id: 'c-abcd', image: bigGif }).image, null, 'sans le code, de nouveau limité');
+});

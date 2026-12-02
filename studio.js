@@ -225,7 +225,7 @@ export function stopPlay() { if (ST.playing) { clearInterval(ST.playing); ST.pla
 export async function readImages(file) {
   const buf = new Uint8Array(await file.arrayBuffer());
   if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
-    const g = decodeGif(buf), n = g.frames.length, step = Math.max(1, Math.ceil(n / V.LIMITS.frames)), pick = g.frames.filter((_, i) => i % step === 0).slice(0, V.LIMITS.frames);
+    const g = decodeGif(buf, C.T.LIFT.on), n = g.frames.length, step = Math.max(1, Math.ceil(n / V.LIMITS.frames)), pick = g.frames.filter((_, i) => i % step === 0).slice(0, V.LIMITS.frames);
     const avg = pick.reduce((a, f) => a + f.delay, 0) / pick.length * step;
     return { images: pick.map(f => f.rgba), w: g.w, h: g.h, fps: Math.max(1, Math.min(12, Math.round(1000 / Math.max(80, avg)))) };
   }
@@ -260,9 +260,10 @@ export function review(e) {
   const bd = V.priceBreakdown(c), flash = V.flashCheck(c), pal = T.paletteOf(c), problems = [];
   for (const m of ['dark', 'light']) { const p = { ...pal[m] }, st = T.STATUS[m]; p.ok = p.ok || st.ok; p.wa = p.wa || st.wa; p.ko = p.ko || st.ko; const iss = T.checkPalette(p, m); if (iss.length) problems.push(`Lisibilité en mode ${m === 'dark' ? 'sombre' : 'clair'} : ${iss.length} paire(s) trop peu contrastée(s).`); }
   for (const r of flash.reasons) problems.push(r + ' Baisse la vitesse ou rapproche les luminosités.');
-  if (bd.profile.perf >= V.PERF.max) problems.push('Thème trop lourd : réduis les particules, la grille du pixel art ou le nombre de couches.');
-  const size = V.bytesOf(c); if (size > V.LIMITS.total) problems.push('Thème trop volumineux (' + Math.round(size / 1024) + ' Ko, 1 500 Ko au plus).');
-  if (bd.profile.imgKb > 800) problems.push('Images trop lourdes pour la vente (800 Ko au plus).');
+  const lifted = T.LIFT.on; // ADMIN200 : le serveur n'impose ni taille ni coût maximum aux administrateurs du groupe
+  if (bd.profile.perf >= V.PERF.max && !lifted) problems.push('Thème trop lourd : réduis les particules, la grille du pixel art ou le nombre de couches.');
+  const size = V.bytesOf(c); if (size > V.LIMITS.total && !lifted) problems.push('Thème trop volumineux (' + Math.round(size / 1024) + ' Ko, 1 500 Ko au plus).');
+  if (bd.profile.imgKb > 800 && !lifted) problems.push('Images trop lourdes pour la vente (800 Ko au plus).');
   if (c.scene) problems.push('Les scènes animées intégrées viennent des thèmes de la boutique et ne peuvent pas être vendues : retire-la (onglet Fond) et utilise des couches, du pixel art ou des particules.');
   return { ok: !problems.length, problems, bd, flash, size, perf: bd.profile.perf, theme: c };
 }

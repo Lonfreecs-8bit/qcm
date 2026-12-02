@@ -6,6 +6,9 @@
 // Un thème v2 prolonge le thème perso v1 : { id, name, bg, acc, scene, intensity, image, poster, blur } + (facultatif)
 //   ov (palette : couleurs modifiées à la main), type (polices), shape (formes), layers (jusqu'à 6 couches au-dessus du fond).
 
+// Passe-droit (ADMIN200 sur l'appareil, thèmes achetés au marché) : seules les limites de TAILLE des images et GIF sont levées, jamais celles de format.
+export const LIFT = { on: false };
+export const setLift = on => { const was = LIFT.on; LIFT.on = !!on; return was; };
 export const LIMITS = { layers: 6, frames: 24, minGrid: 16, maxW: 192, maxH: 108, pal: 16, particles: 150, local: 4e6, market: 8e5, total: 1.5e6, name: 40, stops: 4 };
 export const LAYER_TYPES = ['grad', 'solid', 'img', 'pix', 'part', 'fx'];
 export const BLENDS = ['normal', 'screen', 'multiply', 'overlay', 'lighten', 'soft-light'];
@@ -45,7 +48,7 @@ export function cleanLayer(l) {
     react: oneOf(l.react, REACTS, 'none'), dx: int(l.dx, -50, 50, 0), dy: int(l.dy, -50, 50, 0) };
   if (l.t === 'grad') { const c = (Array.isArray(l.c) ? l.c : []).filter(isHex).slice(0, LIMITS.stops).map(x => x.toUpperCase()); if (c.length < 2) return null; Object.assign(o, { c, ang: int(l.ang, 0, 359, 180), anim: l.anim ? 1 : 0 }); }
   else if (l.t === 'solid') Object.assign(o, { c: hex(l.c, '#000000') });
-  else if (l.t === 'img') { if (typeof l.src !== 'string' || !IMG_RE.test(l.src) || l.src.length > LIMITS.local) return null; Object.assign(o, { src: l.src, fit: oneOf(l.fit, ['cover', 'contain', 'tile'], 'cover'), pix: l.pix ? 1 : 0 }); }
+  else if (l.t === 'img') { if (typeof l.src !== 'string' || !IMG_RE.test(l.src) || (l.src.length > LIMITS.local && !LIFT.on)) return null; Object.assign(o, { src: l.src, fit: oneOf(l.fit, ['cover', 'contain', 'tile'], 'cover'), pix: l.pix ? 1 : 0 }); }
   else if (l.t === 'pix') {
     const w = int(l.w, LIMITS.minGrid, LIMITS.maxW, 0), h = int(l.h, 9, LIMITS.maxH, 0); if (!w || !h) return null;
     const pal = (Array.isArray(l.pal) ? l.pal : []).slice(0, LIMITS.pal).map(c => (isHex(c) ? c.toUpperCase() : null)); if (!pal.length) return null;

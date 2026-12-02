@@ -817,15 +817,17 @@ $$ select x is not null and jsonb_typeof(x) = 'string' and (x #>> '{}') ~ '^#[0-
 create or replace function _qcm_th_int(x jsonb, lo int, hi int) returns boolean language sql immutable as
 $$ select x is not null and jsonb_typeof(x) = 'number' and (x #>> '{}') ~ '^-?[0-9]+(\.0+)?$' and (x #>> '{}')::numeric between lo and hi $$;
 
-create or replace function _qcm_th_img(x jsonb, maxlen int) returns boolean language sql immutable as
-$$ select x is not null and jsonb_typeof(x) = 'string' and char_length(x #>> '{}') <= maxlen and (x #>> '{}') ~ '^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$' $$;
+-- Administrateurs : la taille des images, des GIF et du pixel art n'est pas limitée (qcm.lift = 1, posé par la publication). Le format reste contrôlé.
+create or replace function _qcm_lift() returns boolean language sql stable as $$ select coalesce(current_setting('qcm.lift', true), '') = '1' $$;
+create or replace function _qcm_th_img(x jsonb, maxlen int) returns boolean language sql stable as
+$$ select x is not null and jsonb_typeof(x) = 'string' and (_qcm_lift() or char_length(x #>> '{}') <= maxlen) and (x #>> '{}') ~ '^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$' $$;
 
 -- Nombre de pixels décrits par un texte de suites (g12h3…), ou -1 s'il est invalide ; max_ix = plus grand indice de palette utilisé.
-create or replace function _qcm_th_rle(s text, out total int, out max_ix int) language plpgsql immutable as $$
+create or replace function _qcm_th_rle(s text, out total int, out max_ix int) language plpgsql stable as $$
 declare m text[];
 begin
   total := -1; max_ix := -1;
-  if s is null or s !~ '^([g-v][0-9]+)+$' or char_length(s) > 120000 then return; end if;
+  if s is null or s !~ '^([g-v][0-9]+)+$' or (char_length(s) > 120000 and not _qcm_lift()) then return; end if;
   total := 0; max_ix := 0;
   for m in select regexp_matches(s, '([g-v])([0-9]+)', 'g') loop
     if m[2]::bigint < 1 or m[2]::bigint > 30000 then total := -1; return; end if;
@@ -833,7 +835,7 @@ begin
   end loop;
 end $$;
 
-create or replace function _qcm_layer_ok(l jsonb) returns boolean language plpgsql immutable as $$
+create or replace function _qcm_layer_ok(l jsonb) returns boolean language plpgsql stable as $$
 declare t text := l ->> 't'; c jsonb; w int; h int; f jsonb; r record; n int;
 begin
   if jsonb_typeof(l) <> 'object' or t is null or t not in ('grad', 'solid', 'img', 'pix', 'part', 'fx') then return false; end if;
@@ -869,7 +871,7 @@ end $$;
 
 -- Un thème (objet jsonb) est-il acceptable ? Renvoie null s'il l'est, sinon la raison.
 drop function if exists _qcm_theme_problem(jsonb);
-create or replace function _qcm_theme_problem(d jsonb, p_market boolean default false) returns text language plpgsql immutable as $$
+create or replace function _qcm_theme_problem(d jsonb, p_market boolean default false) returns text language plpgsql stable as $$
 declare k text; m text; l jsonb; kk text;
 begin
   if d is null or jsonb_typeof(d) <> 'object' then return 'format'; end if;
@@ -1287,15 +1289,16 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare me qcm_members; nm text := btrim(coalesce(p_name, '')); prob text; prof jsonb; pr int; fp text; fpm text; it qcm_market_items; clean jsonb; adm boolean;
 begin
   me := _qcm_me(p_token);
-  adm := exists (select 1 from qcm_admins where group_id = me.group_id and member_id = me.id); -- les administrateurs du groupe créent du contenu pour le groupe : pas de limite de quantité (le format, lui, reste contrôlé)
+  adm := exists (select 1 from qcm_admins where group_id = me.group_id and member_id = me.id);
+  if adm then perform set_config('qcm.lift', '1', true); end if; -- seulement dans cette transaction -- les administrateurs du groupe créent du contenu pour le groupe : pas de limite de quantité (le format, lui, reste contrôlé)
   if char_length(nm) not between 1 and 40 then raise exception 'bad_name'; end if;
   if p_thumb is not null and (char_length(p_thumb) > 16000 or p_thumb !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') then raise exception 'bad_thumb'; end if;
   prob := _qcm_theme_problem(p_data, true); if prob is not null then raise exception 'bad_theme'; end if;
-  if char_length(p_data::text) > 1500000 then raise exception 'too_big'; end if;
+  if not adm and char_length(p_data::text) > 1500000 then raise exception 'too_big'; end if;
   clean := p_data - 'id' - 'name' - 'updatedTs' - 'ty';
   prof := _qcm_theme_profile(clean);
-  if (prof ->> 'perf')::int >= 110 then raise exception 'too_heavy'; end if;
-  if (prof ->> 'imgKb')::int > 800 then raise exception 'too_big'; end if;
+  if not adm and (prof ->> 'perf')::int >= 110 then raise exception 'too_heavy'; end if;
+  if not adm and (prof ->> 'imgKb')::int > 800 then raise exception 'too_big'; end if;
   if not adm and (select count(*) from qcm_events where member_id = me.id and mode <> 'tf') < 100 then raise exception 'not_eligible'; end if;
   if not adm and (select count(*) from qcm_market_items where seller_id = me.id and status in ('pending', 'live', 'hidden')) >= 5 then raise exception 'too_many'; end if;
   if not adm and exists (select 1 from qcm_market_items where seller_id = me.id and created_at > now() - interval '24 hours') then raise exception 'rate_limited'; end if;
