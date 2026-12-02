@@ -492,7 +492,7 @@ function syncHTML() {
   if (!Cloud.enabled()) return `<section class="grp"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span></div><div class="setrow"><p class="desc">Demande le mode en ligne : renseigne l'adresse et la clé publique de ton projet Supabase dans config.js (voir le README).</p></div></section>`;
   const st = S.syncSt || { on: false };
   return `<section class="grp" id="syncset"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span><span>chiffrée de bout en bout</span></div>
-    ${st.on ? `<div class="setrow"><span class="lb">État</span><p class="desc num" id="syncst">${st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.`} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.</p>
+    ${st.on ? `<div class="setrow"><span class="lb">État</span><p class="desc num" id="syncst">${st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.`}${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.</p>
         <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn pri" id="syncnow">${ic('sync', { size: 18 })}Synchroniser maintenant</button></div></div>
       <div class="setrow"><span class="lb">Ton code de synchro</span><p class="desc">À saisir sur l'autre appareil (ou envoie-lui le lien par AirDrop). C'est la seule clé de tes données en ligne : garde-le pour toi.</p>
         <p class="synccode num" id="synccode">${SYNC_UI.show ? esc(Sync.showCode(st.code)) : '••••-••••-••••-••••-••••'}</p>
@@ -1794,7 +1794,7 @@ window.addEventListener('hashchange', route);
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
-  Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}. Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
+  Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '8', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();

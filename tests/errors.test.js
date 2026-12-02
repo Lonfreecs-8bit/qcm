@@ -9,11 +9,11 @@ test('table : codes au bon format, message et piste de réparation pour chacun',
 test('classify : les erreurs réelles de l\'app donnent le bon code', () => {
   const cases = [[{ offline: true }, 'SYN', 'E-NET-OFFLINE'], [new TypeError('Failed to fetch'), 'GEN', 'E-NET-OFFLINE'], [{ message: 'canceling statement due to statement timeout' }, 'SYN', 'E-SYN-57014'], [{ code: '57014' }, 'CLD', 'E-SRV-57014'],
     [{ code: 'qcm_sync_put' }, 'SYN', 'E-SRV-OLD'], [{ message: 'Could not find the function public.qcm_league' }, 'CLD', 'E-SRV-OLD'], ['auth', 'SYN', 'E-SYN-AUTH'], [{ code: 'auth' }, 'CLD', 'E-CLD-AUTH'], [{ name: 'OperationError' }, 'SYN', 'E-SYN-KEY'],
-    [{ code: 'http_503', status: 503 }, 'GEN', 'E-NET-5XX'], [{ name: 'AbortError' }, 'GEN', 'E-NET-TIMEOUT'], [{ name: 'QuotaExceededError' }, 'DB', 'E-DB-QUOTA'], [new Error('x'), 'DB', 'E-DB-WRITE'], [new Error('x'), 'IMP', 'E-IMP-FORMAT'], [new Error('x'), 'THM', 'E-THM-REFUSED'], [null, 'GEN', 'E-GEN-UNKNOWN'], [undefined, 'SYN', 'E-SYN-UNKNOWN']];
+    [{ code: 'http_503', status: 503 }, 'GEN', 'E-NET-5XX'], [{ name: 'AbortError' }, 'GEN', 'E-NET-TIMEOUT'], [{ name: 'QuotaExceededError' }, 'DB', 'E-DB-QUOTA'], [new Error('x'), 'DB', 'E-DB-WRITE'], [new Error('x'), 'IMP', 'E-IMP-FORMAT'], [new Error('x'), 'THM', 'E-THM-REFUSED'], [new Error('too_big'), 'SYN', 'E-SYN-BIG'], [null, 'GEN', 'E-GEN-UNKNOWN'], [undefined, 'SYN', 'E-SYN-UNKNOWN']];
   for (const [e, d, want] of cases) assert.equal(classify(e, d), want, JSON.stringify(e) + ' ' + d);
 });
 test('fromSyncState : tous les états de sync.js ont un code connu', () => {
-  for (const v of ['offline', 'server_old', 'auth', 'key', 'busy', 'disabled', 'timeout', 'erreur', 'http_500', 'E-SYN-57014']) assert.ok(known(fromSyncState(v)), v);
+  for (const v of ['too_big', 'offline', 'server_old', 'auth', 'key', 'busy', 'disabled', 'timeout', 'erreur', 'http_500', 'E-SYN-57014']) assert.ok(known(fromSyncState(v)), v);
   assert.equal(fromSyncState(null), null); assert.equal(fromSyncState('timeout'), 'E-SYN-57014');
 });
 test('sanitize : aucune adresse, clé, courriel ni identifiant long dans le journal', () => {

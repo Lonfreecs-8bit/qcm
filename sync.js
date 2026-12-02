@@ -142,16 +142,20 @@ async function run(first) {
       const changed = await apply(local, merged);
       if (theirs && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
       const blob = await seal(merged, k.key);
+      if (blob.length > LIMIT_CHARS) { await saveState({ size: blob.length }); throw new Error('too_big'); } // inutile d'envoyer : le serveur refuserait (16 Mo)
       const r = await C.rpc('qcm_sync_put', { p_box: k.box, p_auth: k.auth, p_rev: remote ? remote.rev || 0 : 0, p_blob: blob }, 30000);
-      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
+      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null, size: blob.length }); return { ok: true, changed }; }
       // quelqu'un a écrit entre-temps : on recommence avec la nouvelle version
     }
     await saveState({ error: 'busy' }); return { ok: false };
   } catch (e) {
-    const code = /statement timeout|57014/i.test(String(e.message || e.code || '')) ? 'timeout' : /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
+    const code = e.message === 'too_big' ? 'too_big' : /statement timeout|57014/i.test(String(e.message || e.code || '')) ? 'timeout' : /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
     if (code !== 'offline') Errors.log(Errors.fromSyncState(code), 'sync');
     await saveState({ error: code }); return { ok: false, error: code };
   }
 }
 export function schedule(ms = 20000) { clearTimeout(Z.timer); Z.timer = setTimeout(() => { state().then(st => { if (st.on) syncNow(); }); }, ms); }
+// Le serveur refuse au-delà de 16 000 000 caractères ; on s'arrête un peu avant.
+export const LIMIT_CHARS = 15500000;
+export const sizeText = n => !n ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1048576).toFixed(1).replace('.', ',')} Mo`;
 export const errorText = e => { const c = Errors.fromSyncState(e); return c ? Errors.text(c) : ''; };
