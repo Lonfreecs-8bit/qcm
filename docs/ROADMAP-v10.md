@@ -20,6 +20,7 @@ Hypothèses, de la plus probable à la moins probable :
 2. Clé personnelle de l'appareil refusée (`auth`, `ST.authLost`), par exemple après une rotation ou un bannissement.
 3. Serveur pas à jour : `supabase/schema.sql` v9 non relancé (une fonction manquante renvoie PGRST202).
 4. Bug côté app : un envoi `qcm_push_events` rejeté (événement mal formé) bloque tout le lot, car le curseur n'avance pas et l'échec se répète à l'infini ; vérifier aussi `flushRace()` et `serverV5()`.
+Constat de l'utilisateur à 08:34 (capture du tableau de bord Supabase) : projet **Healthy**, donc pas en pause (hypothèse 1 écartée). Mais **Postgres : 49 requêtes dont 29 en erreur sur la dernière heure**, donc le serveur répond et rejette une grande partie des appels de l'app. Priorité aux hypothèses 3 et 4 : lire les logs Postgres (l'utilisateur doit envoyer le message d'erreur exact), relire chaque RPC appelée par `cloud.js`, `sync.js`, `profile.js`, `duel.js` et comparer leurs paramètres à `supabase/schema.sql` ; chercher un appel dont la signature ne correspond pas au serveur déployé.
 À faire : (a) afficher le **vrai code d'erreur** (lien avec la fonctionnalité 2), la dernière réussite et le nombre d'envois en attente dans Réglages ; (b) faire la différence entre hors-ligne, serveur en pause, clé refusée, serveur ancien et lot rejeté ; (c) isoler un événement fautif au lieu de bloquer tout le lot (envoi par moitiés) ; (d) tests avec un faux `fetch` pour chaque cause ; (e) dire à l'utilisateur ce qu'il doit vérifier dans Supabase (état du projet, bouton Restore).
 
 ## Reprise
