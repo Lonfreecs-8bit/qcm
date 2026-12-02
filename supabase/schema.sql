@@ -472,8 +472,9 @@ grant execute on function
   to anon, authenticated;
 
 -- ---------- API v5 : synchro chiffrée ----------
+-- La copie chiffrée peut peser plusieurs Mo (historique, thèmes avec images) : le délai de 3 s du rôle anonyme la coupait (code 57014), d'où « synchronisation impossible ». Ces deux fonctions ont donc leur propre délai.
 create or replace function qcm_sync_get(p_box text, p_auth text) returns jsonb
-language plpgsql security definer set search_path = public, pg_temp as $$
+language plpgsql security definer set search_path = public, pg_temp set statement_timeout = '90s' as $$
 declare r qcm_sync;
 begin
   if p_box !~ '^[0-9a-f]{64}$' or char_length(coalesce(p_auth, '')) not between 32 and 128 then raise exception 'bad_box'; end if;
@@ -485,7 +486,7 @@ end $$;
 
 -- Écriture « si personne n'a écrit entre-temps » : p_rev = version lue ; sinon on renvoie la version actuelle et l'appareil recommence.
 create or replace function qcm_sync_put(p_box text, p_auth text, p_rev bigint, p_blob text) returns jsonb
-language plpgsql security definer set search_path = public, pg_temp as $$
+language plpgsql security definer set search_path = public, pg_temp set statement_timeout = '90s' as $$
 declare r qcm_sync; now_ms bigint := _qcm_now();
 begin
   if p_box !~ '^[0-9a-f]{64}$' or char_length(coalesce(p_auth, '')) not between 32 and 128 then raise exception 'bad_box'; end if;
