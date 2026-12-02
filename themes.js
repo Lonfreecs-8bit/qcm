@@ -213,7 +213,7 @@ export function checkPalette(p, mode) {
   need(p.tx, p.bg, 4.5, 'texte / fond'); need(p.tx, p.s1, 4.5, 'texte / carte'); need(p.tx, p.s2, 4.5, 'texte / bouton');
   need(p.mut, p.s1, 4.5, 'texte secondaire / carte'); need(p.mut, p.bg, 4.5, 'texte secondaire / fond');
   need(p.on, p.acc, 4.5, 'texte du bouton principal'); need(p.acc, p.s1, 3, 'accent / carte');
-  need(st.ok, p.s1, 3, 'vert / carte'); need(st.ko, p.s1, 3, 'rouge / carte'); need(st.wa, p.s1, 3, 'ambre / carte');
+  need(p.ok || st.ok, p.s1, 3, 'vert / carte'); need(p.ko || st.ko, p.s1, 3, 'rouge / carte'); need(p.wa || st.wa, p.s1, 3, 'ambre / carte');
   return out;
 }
 // Nettoie un thème perso venu d'un fichier ou du stockage (jamais de valeur inattendue appliquée à l'interface).

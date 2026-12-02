@@ -3,6 +3,7 @@
 import * as T from './themes.js';
 import * as BG from './bgfx.js';
 import * as Layers from './layers.js';
+import * as Studio from './studio.js';
 
 let C = null; // contexte fourni par app.js
 const K = {
@@ -12,7 +13,7 @@ const K = {
 };
 const VAR_KEYS = [...Object.keys(T.cssVars(T.THEMES[1].dark, 'dark')), '--acc-dk'];
 const PREVIEW_S = 15;
-export const init = ctx => { C = ctx; };
+export const init = ctx => { C = ctx; Studio.init({ esc: ctx.esc, ic: ctx.ic, seg: ctx.seg, bindSeg: ctx.bindSeg, toast: ctx.toast, T, market: null }); };
 
 /* ---------- données ---------- */
 export async function load() {
@@ -241,7 +242,7 @@ function openEditor(id) {
   K.editing = { ...(base || { id: newId(), name: 'Mon thème', bg: '#1A1030', acc: '#FF8FC8', scene: null, intensity: 70, image: null, blur: 0 }), isNew: !base, pixel: false };
   K.preview = { custom: K.editing }; C.applyPrefs(); renderShop();
 }
-function closeEditor() { K.editing = null; endPreview(); renderShop(); }
+function closeEditor() { Studio.stopPlay(); Studio.resetState(); K.editing = null; endPreview(); renderShop(); }
 const asDataURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 // Couleurs d'une image réduite à 48 × 48 (pour proposer des palettes).
 function samplePixels(src, w0, h0) {
@@ -249,7 +250,7 @@ function samplePixels(src, w0, h0) {
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
   const d = g.getImageData(0, 0, c.width, c.height).data, out = []; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) out.push([d[i], d[i + 1], d[i + 2]]); return out;
 }
-async function readImage(file, pixel) {
+async function readImage(file, pixel, cap = 1.4e6) {
   // GIF (ou WebP) animé : gardé tel quel s'il fait moins de 4 Mo, avec une image fixe pour « animations réduites »
   if (/^image\/(gif|webp)$/.test(file.type) && file.size <= 4e6 && !pixel) {
     const url = await asDataURL(file), im = new Image(); im.src = url; await im.decode();
@@ -258,9 +259,9 @@ async function readImage(file, pixel) {
     let q = 0.8, poster = c.toDataURL('image/jpeg', q); while (poster.length > 6e5 && q > 0.3) { q -= 0.15; poster = c.toDataURL('image/jpeg', q); }
     if (file.type === 'image/gif' || url.length < 6e6) return { image: url, poster, pixels: samplePixels(im, im.naturalWidth, im.naturalHeight), animated: true };
   }
-  return readStill(file, pixel);
+  return readStill(file, pixel, cap);
 }
-async function readStill(file, pixel) {
+async function readStill(file, pixel, cap = 1.4e6) {
   // On décode d'abord avec un élément <img> : il applique l'orientation EXIF des photos d'iPad (portrait / paysage) sur tous les navigateurs,
   // ce qui n'est pas garanti avec createImageBitmap sur Safari. createImageBitmap ne sert que de secours.
   let bmp, w0, h0; const objUrl = URL.createObjectURL(file);
@@ -275,11 +276,12 @@ async function readStill(file, pixel) {
     const [w, h] = fit(1440); out.width = w; out.height = h; const g = out.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(small, 0, 0, w, h);
   } else { const [w, h] = fit(1600); out.width = w; out.height = h; out.getContext('2d').drawImage(bmp, 0, 0, w, h); }
   let q = 0.85, url = out.toDataURL('image/jpeg', q);
-  while (url.length > 1.4e6 && q > 0.4) { q -= 0.1; url = out.toDataURL('image/jpeg', q); }
+  while (url.length > cap && q > 0.3) { q -= 0.1; url = out.toDataURL('image/jpeg', q); }
+  while (url.length > cap && out.width > 480) { const k = 0.8, c2 = document.createElement('canvas'); c2.width = Math.round(out.width * k); c2.height = Math.round(out.height * k); c2.getContext('2d').drawImage(out, 0, 0, c2.width, c2.height); out.width = c2.width; out.height = c2.height; out.getContext('2d').drawImage(c2, 0, 0); url = out.toDataURL('image/jpeg', 0.7); }
   if (url.length > 2.1e6) throw new Error('image trop lourde');
   return { image: url, poster: null, pixels: samplePixels(out, out.width, out.height), animated: false };
 }
-function renderEditor(box) {
+function renderBase(box, top) {
   const { esc, ic } = C, e = K.editing, d = T.derive(e.bg, e.acc);
   const scenes = T.SCENES.filter(s => owns(s.from));
   box.innerHTML = `<section class="grp"><div class="ghead"><span>${e.isNew ? 'Nouveau thème' : 'Modifier le thème'}</span><span>aperçu en direct</span></div>
@@ -294,13 +296,12 @@ function renderEditor(box) {
       <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="ce-img">${ic('upload', { size: 18 })}${e.image ? 'Changer d\'image' : 'Choisir une image'}</button>${e.image ? '<button type="button" class="btn" id="ce-noimg">Retirer</button>' : ''}
       <label class="chk"><input type="checkbox" id="ce-px" ${e.pixel ? 'checked' : ''}> Pixeliser</label></div><input id="ce-file" type="file" accept="image/*,image/gif" hidden>
       ${e.image ? `<label class="lb2" for="ce-bl">Flou : <span class="num">${e.blur}</span></label><input id="ce-bl" type="range" min="0" max="20" value="${e.blur}">` : ''}</div>
-    <div class="setrow"><label class="lb" for="ce-in">Intensité du fond : <span class="num">${e.intensity} %</span></label><p class="desc">Plus bas, le fond est plus discret derrière les questions.</p><input id="ce-in" type="range" min="10" max="100" step="5" value="${e.intensity}"></div>
-    <div class="setrow edacts"><button type="button" class="btn pri big" id="ce-save">Enregistrer et utiliser</button><button type="button" class="btn big" id="ce-cancel">Annuler</button>${e.isNew ? '' : '<button type="button" class="btn ko big" id="ce-del">Supprimer</button>'}</div></section>`;
+    <div class="setrow"><label class="lb" for="ce-in">Intensité du fond : <span class="num">${e.intensity} %</span></label><p class="desc">Plus bas, le fond est plus discret derrière les questions.</p><input id="ce-in" type="range" min="10" max="100" step="5" value="${e.intensity}"></div></section>`;
   const $ = s => box.querySelector(s), live = () => { K.preview = { custom: e }; C.applyPrefs(); };
   $('#ce-n').oninput = ev => { e.name = ev.target.value; };
   $('#ce-bg').oninput = ev => { e.bg = ev.target.value.toUpperCase(); live(); };
   $('#ce-acc').oninput = ev => { e.acc = ev.target.value.toUpperCase(); live(); };
-  $('#ce-bg').onchange = $('#ce-acc').onchange = () => renderEditor(box);
+  $('#ce-bg').onchange = $('#ce-acc').onchange = () => top();
   $('#ce-sc').onchange = ev => { e.scene = ev.target.value || null; live(); };
   $('#ce-in').oninput = ev => { e.intensity = +ev.target.value; ev.target.previousElementSibling.previousElementSibling.querySelector('span').textContent = e.intensity + ' %'; live(); };
   const bl = $('#ce-bl'); if (bl) bl.oninput = ev => { e.blur = +ev.target.value; bl.previousElementSibling.querySelector('span').textContent = e.blur; live(); };
@@ -308,11 +309,58 @@ function renderEditor(box) {
   $('#ce-img').onclick = () => $('#ce-file').click();
   $('#ce-file').onchange = async ev => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
-    try { const r = await readImage(f, e.pixel); e.image = r.image; e.poster = r.poster; e.scene = null; e.suggest = T.suggestPalettes(r.pixels); live(); renderEditor(box); C.toast(r.animated ? 'GIF animé ajouté : choisis une palette assortie' : 'Image ajoutée : choisis une palette assortie'); }
+    try { const r = await readImage(f, e.pixel); e.image = r.image; e.poster = r.poster; e.scene = null; e.suggest = T.suggestPalettes(r.pixels); live(); top(); C.toast(r.animated ? 'GIF animé ajouté : choisis une palette assortie' : 'Image ajoutée : choisis une palette assortie'); }
     catch (err) { console.error(err); C.toast('Image illisible ou trop lourde.'); }
   };
-  const noimg = $('#ce-noimg'); if (noimg) noimg.onclick = () => { e.image = null; e.poster = null; e.suggest = null; live(); renderEditor(box); };
-  box.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const p = e.suggest[+b.dataset.sug]; e.bg = p.bg; e.acc = p.acc; live(); renderEditor(box); });
+  const noimg = $('#ce-noimg'); if (noimg) noimg.onclick = () => { e.image = null; e.poster = null; e.suggest = null; live(); top(); };
+  box.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const p = e.suggest[+b.dataset.sug]; e.bg = p.bg; e.acc = p.acc; live(); top(); });
+}
+
+/* ---------- Studio : images de couche, import de pixel art, fichier de thème ---------- */
+async function pickLayerImage(e, idx, hooks) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,image/gif'; inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) { if (e.layers && e.layers[idx] && e.layers[idx].t === 'img' && !e.layers[idx].src) { e.layers.splice(idx, 1); if (!e.layers.length) e.layers = null; hooks.goto('layers'); } return; }
+    try {
+      const r = await readImage(f, false, 8e5); if (!e.layers || !e.layers[idx]) return;
+      e.layers[idx].src = r.image; if (r.image.length > 8e5) C.toast('Image lourde : utilisable pour toi, mais trop volumineuse pour la vente (800 Ko au plus).');
+      hooks.live(); hooks.goto('layers');
+    } catch (err) { console.error(err); C.toast('Image illisible ou trop lourde.'); }
+  }; inp.click();
+}
+function importPixel(e, idx, hooks) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,image/gif'; inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    try { const r = await Studio.readImages(f); Studio.importDialog(r, L => Studio.applyImported(e, idx, L, hooks)); } catch (err) { console.error(err); C.toast('Image ou GIF illisible.'); }
+  }; inp.click();
+}
+function exportTheme(theme) {
+  const blob = new Blob([JSON.stringify({ kind: 'qcm-theme', v: 2, theme: { ...theme, id: undefined } })], { type: 'application/json' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'theme-' + String(theme.name || 'perso').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30) + '.qcmtheme.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function importTheme(e, hooks) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    try {
+      const doc = JSON.parse(await f.text()); if (!doc || doc.kind !== 'qcm-theme' || !doc.theme) throw new Error('format');
+      const c = T.cleanCustom({ ...doc.theme, id: e.id, updatedTs: Date.now() }); if (!c) throw new Error('thème invalide');
+      Object.keys(e).forEach(k => { if (!['id', 'isNew', '_tab'].includes(k)) delete e[k]; }); Object.assign(e, c, { _tab: 'price' }); hooks.live(); hooks.goto('price'); C.toast('Thème importé');
+    } catch (err) { console.error(err); C.toast('Fichier de thème invalide.'); }
+  }; inp.click();
+}
+
+function renderEditor(box) {
+  const { esc, ic } = C, e = K.editing, tab = e._tab || 'base', top = () => renderEditor(box);
+  box.innerHTML = `<section class="grp"><div class="ghead"><span>${e.isNew ? 'Nouveau thème' : 'Modifier le thème'}</span><span>aperçu en direct</span></div>
+    <div class="setrow"><label class="lb" for="ce-n">Nom</label><input id="ce-n" type="text" maxlength="40" value="${esc(e.name)}"></div>
+    <div class="setrow" style="padding-top:0"><div class="edtabs">${Studio.TABS.map(([k, l]) => `<button type="button" class="chip2 ${k === tab ? 'on' : ''}" data-edtab="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div></div></section>
+    <div id="ed-pane"></div>
+    <section class="grp"><div class="setrow edacts"><button type="button" class="btn pri big" id="ce-save">Enregistrer et utiliser</button><button type="button" class="btn big" id="ce-cancel">Annuler</button>${e.isNew ? '' : '<button type="button" class="btn ko big" id="ce-del">Supprimer ce thème</button>'}</div></section>`;
+  const $ = s => box.querySelector(s), pane = $('#ed-pane');
+  $('#ce-n').oninput = ev => { e.name = ev.target.value; };
+  box.querySelectorAll('[data-edtab]').forEach(b => b.onclick = () => { e._tab = b.dataset.edtab; top(); });
+  const live = () => { K.preview = { custom: K.editing }; C.applyPrefs(); };
+  const hooks = { live, goto: t => { e._tab = t; top(); }, pickImage: idx => pickLayerImage(e, idx, hooks), importPixel: idx => importPixel(e, idx, hooks), exportTheme: exportTheme, importTheme: () => importTheme(e, hooks) };
+  if (tab === 'base') renderBase(pane, top); else Studio.renderTab(pane, e, tab, hooks);
   $('#ce-cancel').onclick = closeEditor;
   let armed = false;
   const del = $('#ce-del'); if (del) del.onclick = async () => {
@@ -322,7 +370,7 @@ function renderEditor(box) {
     K.custom = next; if (C.S.prefs.skin === e.id) await C.setPref('skin', 'classic'); closeEditor(); C.toast('Thème supprimé');
   };
   $('#ce-save').onclick = async () => {
-    const c = T.cleanCustom({ ...e, name: e.name.trim() || 'Mon thème', updatedTs: Date.now() }); if (!c) return C.toast('Thème invalide (image trop lourde ?).');
+    const c = T.cleanCustom({ ...Studio.strip(e), name: e.name.trim() || 'Mon thème', updatedTs: Date.now() }); if (!c) return C.toast('Thème invalide (image trop lourde ?).');
     const next = T.mergeCustom(K.custom.filter(x => x.id !== c.id), [c]);
     try { await C.DB.kvSet('customThemes', next); } catch (err) { console.error(err); return C.toast('Enregistrement impossible (stockage plein ?).'); }
     K.custom = next; K.editing = null; K.preview = null; await C.setPref('skin', c.id); C.toast(`Thème « ${c.name} » enregistré`); renderShop();
