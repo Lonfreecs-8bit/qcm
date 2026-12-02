@@ -66,6 +66,8 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Sauvegarde complète** : l'export contient réponses, répétition espacée, notes de page, historique des sessions, corrections, achats de la boutique, thèmes perso (avec leur image dans l'export complet seulement) et (au choix) la base de QCM. L'import propose **Fusionner** (ajoute ce qui manque, sans rien supprimer : idéal iPad + PC, refaire une fusion ne duplique rien) ou **Remplacer**. Les anciennes sauvegardes restent lisibles.
 - **Groupe (mode en ligne, facultatif)** : code de groupe, carte Groupe sur l'accueil (qui a révisé aujourd'hui, ta place de la semaine), **défi de la semaine** commun, classement (aujourd'hui, 7 jours, total, niveau), tableau chapitres × membres, détail par personne, **course rapide** (10 QCM, 10 min) et **course d'examen blanc** en direct. Voir « Mode en ligne » plus bas.
 - **Apparence** (Réglages) : thème Auto / Sombre / Clair, 7 couleurs d'accent (glace par défaut, bleu, violet pastel, rose, vert, ambre, graphite), navigation Auto / Latérale / Horizontale, animations Auto / Complètes / Réduites, sons Activés / Désactivés. Ces choix sont propres à chaque appareil et ne font pas partie de la sauvegarde.
+- **Combos « série parfaite »** (Réglages → Sons et ouverture) : à partir de 3 bonnes réponses d'affilée, un tampon hanko (連, 二連, 三連, 絶好, 完璧, 極, 神) s'affiche aux paliers 3, 5, 8, 12, 20, 30 et 50, avec un son de koto (gamme pentatonique yo) qui monte de palier en palier, une fanfare « kanpeki » à 20 et « kami » à 50, et des pétales de sakura. Le combo ne dépend que de tes bonnes réponses : aucun hasard, aucun effet sur la note, l'XP, la répétition espacée ni le gacha, et rien pendant un examen. Une série interrompue devient un « record à battre » (son doux, aucun reproche) ; un filet de sécurité absorbe une erreur par série ; un message bienveillant propose une pause après 45 minutes. Animations réduites = simple badge. Volume réglable pour tous les sons.
+- **Couleurs** (Réglages → Couleurs) : chaque couleur de l'interface est un jeton modifiable (fond, cartes, textes, accent, barres de progression, XP, jauges, réussite / erreur / attention, combos), séparément en mode sombre et clair, avec aperçu en direct, réinitialisation par jeton ou globale, 28 modèles (pastel, néon, sakura, encre sumi, forêt, océan, désert, OLED, daltonien, contraste élevé, sépia, minimaliste…), modèles personnels (enregistrer, renommer, dupliquer, supprimer), import et export JSON validés, et un suggestionneur de palette (OKLCH, contrastes WCAG corrigés automatiquement, daltonisme) qui propose 6 variantes classées.
 - **Clavier** : `⌘`/`Ctrl` + `K` palette de commandes, `?` aide, `⌘`/`Ctrl` + `1` à `7` pour changer d'écran (ou `G` puis `H T E C S G R`), `A` à `E` pour cocher, `1` `2` `3` pour la certitude, `↵` valider / suivant, `←` `→` en examen, `P` pour la page, `Échap` pour quitter.
 
 ## Barème
@@ -170,7 +172,9 @@ Réglages → Signalements → Exporter produit un fichier JSON compact (ou `.js
 | `guide.js`, `guideui.js` | Guide et FAQ (contenu, recherche, astuces) et écran du guide, visites guidées |
 | `sync.js`, `duel.js` | Synchro chiffrée, ligue, duels, membres et chemin parcouru |
 | `profile.js` | Profil : photo, bannière, statut, éditeur de dessin, cartes du groupe |
-| `fx.js` | Effets de récompense (éclats, son, « +XP ») |
+| `fx.js` | Effets de récompense (éclats, sons, « +XP »), volume, voix de koto, shakuhachi, taiko et clochette |
+| `combo.js`, `combosound.js`, `comboui.js` | Combos : logique pure, partitions (gammes yo et in), affichage et sons |
+| `colorlab.js`, `colorpresets.js`, `colortokens.js`, `colorui.js` | Couleurs : OKLCH, contrastes, daltonisme et palettes ; modèles ; jetons, stockage versionné, import / export ; écran Réglages → Couleurs |
 | `palette.js` | Palette de commandes et aide des raccourcis |
 | `icons.js`, `motion.js`, `stats.js` | Icônes, animations, série de jours |
 | `analytics.js` | Calculs des statistiques, CSV, reconstruction de la répétition espacée |
@@ -205,6 +209,8 @@ La progression n'est pas touchée par une mise à jour.
 
 ## Limites connues
 
+- Les couleurs personnalisées et le record de combo sont propres à l'appareil (ils ne sont pas encore dans la sauvegarde ni la synchro) ; l'export JSON de l'écran Couleurs permet de les déplacer.
+- Le son des combos est synthétisé (WebAudio) : il imite le koto, la flûte et le taiko mais n'est pas un enregistrement.
 - Les chapitres du TutAnat sont estimés par mots-clés pour une partie des QCM (indiqué « chapitre estimé » dans l'app).
 - Les examens blancs sans corrigé ne sont pas notés tant qu'ils ne sont pas corrigés.
 - Testé sur un écran de la taille d'un iPad et en hors-ligne, mais pas sur appareil réel.

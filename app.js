@@ -10,6 +10,8 @@ import { ic, flame, medal } from './icons.js';
 import { xpFor, totalXp, levelFor, mastery as masteryOf, badgeCtx, evalBadges } from './gamify.js';
 import { bestStreak } from './analytics.js';
 import * as FX from './fx.js';
+import * as ComboUI from './comboui.js';
+import * as Colors from './colorui.js';
 import { initTrain, viewTrain } from './train.js';
 import * as M from './motion.js';
 import { initOverlay } from './palette.js';
@@ -70,11 +72,11 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'], ddTalk: ['normal', 'chatty', 'quiet', 'mute'], ddAct: ['on', 'off'], ddSayHome: ['on', 'off'], ddSayResult: ['on', 'off'], ddSayQ: ['on', 'off'], ddSayElse: ['on', 'off'],
   animFps: ['auto', '120', '60', '30', 'off'], animStyle: ['balanced', 'rich', 'sober'], animQ: ['sober', 'same', 'none'], animTrans: ['on', 'off'], animSpeed: ['normal', 'fast', 'slow'], animMicro: ['on', 'off'],
   animSpring: ['normal', 'soft', 'vivid'], animBg: ['100', '75', '50', '25', '0'], animBattery: ['on', 'off'], animAdapt: ['on', 'off'], animHud: ['off', 'on'],
-  fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'], tips: ['on', 'off'] };
+  fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'], tips: ['on', 'off'], combo: ['on', 'off'], comboShield: ['on', 'off'], vol: ['100', '75', '50', '25'] };
 const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
   ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on', ddTalk: 'normal', ddAct: 'on', ddSayHome: 'on', ddSayResult: 'on', ddSayQ: 'on', ddSayElse: 'on',
   animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
-  fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show', fxStyle: 'default', soundPack: 'default', tips: 'on' };
+  fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show', fxStyle: 'default', soundPack: 'default', tips: 'on', combo: 'on', comboShield: 'on', vol: '100' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|th-[a-z0-9]{2,20}|c-[a-z0-9-]{4,40}|m-[0-9a-f]{8})$/;
 // Effet de célébration et pack de sons : « default » ou l'identifiant d'un objet du catalogue (la possession est vérifiée à l'équipement).
@@ -114,9 +116,10 @@ function applyPrefs() {
   d.toggleAttribute('data-navhide', p.navHide === 'on'); syncNavShow();
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
-  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); Shop.applyCosmetics();
+  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); FX.setVolume((+p.vol || 100) / 100); Shop.applyCosmetics(); ComboUI.applyPrefs();
   applyAnim();
-  const light = isLight(), bg = Shop.apply(p, light, M.reduced());
+  Colors.clear(); // les couleurs personnalisées sont reposées APRÈS le thème de la boutique (qui efface et repose ses propres variables)
+  const light = isLight(), shopBg = Shop.apply(p, light, M.reduced()), ownBg = Colors.apply(light), bg = ownBg || shopBg;
   const m = document.querySelector('meta[name=theme-color]');
   if (m && bg !== undefined) m.content = bg || (light ? '#F6F7F9' : '#0D0F12');
 }
@@ -825,7 +828,7 @@ function updateChrome() {
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
     ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${s.sim ? '' : Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
-    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
+    : `<span class="grow num"><span class="cr-mode">${esc(MODE_LABEL[s.mode] || '')} / </span><b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const cur = $('#knav .cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -919,8 +922,9 @@ function reward(a, it = {}) {
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
     BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.signal({ streak: streak(S.days), mood: Doudou.moodNow() }); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
-    if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
-    else if (a.score > 0) FX.chime('partial');
+    const s0 = S.session, cb = s0 && s0.mode !== 'exam' && !s0.sim ? (ComboUI.startRun(s0.id), ComboUI.onAnswer(a.score, `${s0.id}:${s0.i}`)) : { sounded: false };
+    if (a.score === 1) { FX.burstFrom(sc); if (!cb.sounded) FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
+    else if (a.score > 0 && !cb.sounded) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
   }, M.reduced() ? 0 : 300);
 }
@@ -1307,7 +1311,7 @@ const normTxt = t => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerC
 function bindSettingsTabs(v) {
   const tabs = v.querySelector('#settabs'), body = v.querySelector('#setbody'), q = v.querySelector('#setq'), none = v.querySelector('#setnone');
   const panes = [...body.querySelectorAll('.tabpane')], tabBtns = [...tabs.querySelectorAll('.stab')];
-  const show = id => { S.setTab = id; tabBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id))); panes.forEach(p => { p.hidden = p.dataset.tab !== id; }); history.replaceState(null, '', '#/settings/' + id); };
+  const show = id => { S.setTab = id; tabBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id))); panes.forEach(p => { p.hidden = p.dataset.tab !== id; }); history.replaceState(null, '', '#/settings/' + id); if (id === 'couleurs') { const h = v.querySelector('#colors-host'); if (h && !h.firstChild) Colors.mount(h); } };
   const filter = raw => {
     const t = normTxt(raw.trim()), rows = [...body.querySelectorAll('.setrow')], secs = [...body.querySelectorAll('.grp')];
     if (!t) { rows.forEach(r => { r.hidden = false; }); secs.forEach(x => { x.hidden = false; }); panes.forEach(p => { p.hidden = p.dataset.tab !== S.setTab; }); none.hidden = true; tabs.classList.remove('off'); return; }
@@ -1381,7 +1385,7 @@ function bindPrefRows(v) {
 }
 const reportsSetHTML = () => Reports.settingsHTML();
 const SET_TABS = [['general', 'Général', 'settings'], ['apparence', 'Apparence', 'palette'], ['animations', 'Animations', 'bolt'], ['lecture', 'Lecture', 'eye'], ['doudou', 'Doudou', 'heart'], ['focus', 'Focus', 'clock'],
-  ['sons', 'Sons et ouverture', 'bell'], ['donnees', 'Synchro et sauvegarde', 'sync'], ['signal', 'Signalements', 'flag'], ['avance', 'Avancé', 'lock']];
+  ['couleurs', 'Couleurs', 'palette'], ['sons', 'Sons et ouverture', 'bell'], ['donnees', 'Synchro et sauvegarde', 'sync'], ['signal', 'Signalements', 'flag'], ['avance', 'Avancé', 'lock']];
 const setHead = (t, sub = 'propre à cet appareil') => `<div class="ghead"><span>${t}</span>${sub ? `<span>${sub}</span>` : ''}</div>`;
 function viewSettings(arg) {
   const v = $('#view'), n = scorables().length, P = S.prefs;
@@ -1422,8 +1426,13 @@ function viewSettings(arg) {
       ${doudouSetHTML(P)}</section>`)}
     ${pane('focus', `<section class="grp">${setHead('Focus')}
       ${focusSetHTML(P)}</section>`)}
+    ${pane('couleurs', '<div id="colors-host"></div>')}
     ${pane('sons', `<section class="grp">${setHead('Sons')}
-      <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div></section>
+      <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
+      <div class="setrow"><span class="lb">Volume</span><p class="desc">Règle le volume de tous les sons de l'app (réussites, niveaux, combos).</p>${seg('pvol', [['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], P.vol, '', 'Volume des sons')}</div></section>
+    <section class="grp">${setHead('Combos « série parfaite »')}
+      <div class="setrow"><span class="lb">Combos</span><p class="desc">Un enchaînement de bonnes réponses fait monter un compteur 連 (3, 5, 8, 12, 20, 30, 50). Il ne dépend que de tes bonnes réponses : aucun effet sur ta note, ton XP, ta répétition espacée ni le gacha. Jamais pendant un examen.</p>${seg('pcb', [['on', 'Activés'], ['off', 'Désactivés']], P.combo, '', 'Combos')}</div>
+      <div class="setrow"><span class="lb">Filet de sécurité</span><p class="desc">Une fois par série, une erreur n'interrompt pas ton combo (à partir d'une série de 3).</p>${seg('pcs', [['on', 'Activé'], ['off', 'Désactivé']], P.comboShield, '', 'Filet de sécurité')}</div></section>
     <section class="grp" id="iset"><div class="ghead"><span>Ouverture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Intro à l'ouverture</span><p class="desc">Jouée à chaque lancement de l'app. Flip : montage de cartes qui accélère jusqu'au logo. Pulse : cœur de particules, ECG, choc. Concours : chrono 45:00, 36 cartes, A à E. Aléatoire : une autre à chaque fois. Toucher l'écran ou Échap la passe.</p>${seg('pi', INTRO_OPTS, P.intro, '', "Intro à l'ouverture")}</div>
       <div class="setrow idep"><span class="lb">Durée</span><p class="desc">Complète : environ 8 secondes. Courte : environ 3 secondes, juste l'impact du logo.</p>${seg('pil', [['full', 'Complète'], ['short', 'Courte']], P.introLen, '', 'Durée de l’intro')}</div>
@@ -1444,7 +1453,8 @@ function viewSettings(arg) {
     </div></div></div>`;
   bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v);
   bindSeg($('#p-tips'), x => setPref('tips', x));
-  bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
+  bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#pvol'), x => setPref('vol', x)); bindSeg($('#pcb'), x => setPref('combo', x)); bindSeg($('#pcs'), x => setPref('comboShield', x)); { const ch = $('#colors-host'); if (ch && S.setTab === 'couleurs') Colors.mount(ch); }
+  bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
   syncIntro(); $('#iprev').onclick = () => previewIntro();
@@ -1760,6 +1770,8 @@ function qctxFor(id) {
 window.addEventListener('hashchange', route);
 (async () => {
   try { S.prefs = cleanPrefs(JSON.parse(localStorage.getItem('qcm-prefs') || '{}')); } catch (e) { /* valeurs par défaut */ }
+  FX.armAudio(); ComboUI.initComboUI({ S, DB, FX, M, say, toast });
+  Colors.init({ S, DB, toast, seg, bindSeg, download, isLight, applyPrefs, setPref });
   applyPrefs(); renderNav(); M.spotlight(document);
   // Intro d'ouverture : elle démarre tout de suite, pendant que la base se charge ; l'accueil s'affiche au moment où le logo s'y pose.
   let appReady; const readyP = new Promise(r => { appReady = r; });
