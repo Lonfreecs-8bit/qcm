@@ -83,7 +83,7 @@ export function onAnswer(score, key = '', now = Date.now()) {
     } else if (ev.type === 'reset' && hud) hud.hidden = true;
   } catch (e) { console.warn('E-CMB-001', e); }
   if (st.best !== prevBest) save();
-  if (K.limitDue(st, now)) { st = K.markLimit(st); C.toast(K.LIMIT_MESSAGE); }
+  if (K.limitDue(st)) { st = K.markLimit(st); C.toast(K.LIMIT_MESSAGE); }
   return { sounded, ev };
 }
 // Un nouveau jeu de préférences est appliqué : rien d'affiché si le combo est coupé.

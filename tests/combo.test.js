@@ -58,12 +58,18 @@ test('persistance : seul le record est conservé, valeurs corrompues = 0', () =>
   for (const bad of [null, undefined, 'x', '{', '[]', { best: -3 }, { best: 'abc' }, { best: NaN }, 12]) assert.equal(K.restore(bad), 0, String(bad));
   assert.equal(K.restore({ best: 7.9 }), 7); assert.equal(K.create({ best: K.restore({ best: 4 }) }).best, 4); assert.equal(K.create({ best: 'x' }).best, 0);
 });
-test('limite douce : message bienveillant une seule fois après 45 min, jamais bloquant', () => {
+test('limite douce : message bienveillant une seule fois après 45 min d\'étude ACTIVE, jamais bloquant', () => {
   let s = K.create({ now: 0 }); const m = 60000;
-  assert.equal(K.limitDue(s, 44 * m), false); assert.equal(K.limitDue(s, 45 * m), true);
-  s = K.markLimit(s); assert.equal(K.limitDue(s, 90 * m), false);
-  assert.match(K.LIMIT_MESSAGE, /pause/); assert.ok(!/(perdu|échec|nul|honte)/i.test(K.LIMIT_MESSAGE.replace('rien n\'est perdu', '')));
+  for (let i = 1; i <= 44; i++) s = K.onCorrect(s, i * m).state; assert.equal(K.limitDue(s), false, '44 min');
+  s = K.onCorrect(s, 45 * m).state; assert.equal(K.limitDue(s), true, '45 min');
+  s = K.markLimit(s); s = K.onCorrect(s, 90 * m).state; assert.equal(K.limitDue(s), false, 'une seule fois');
+  assert.match(K.LIMIT_MESSAGE, /pause/); assert.ok(!/(échec|nul|honte|faute)/i.test(K.LIMIT_MESSAGE));
   assert.equal(K.onCorrect(s, 100 * m).ev.type, 'step', 'on peut continuer');
+});
+test('limite douce : une longue inactivité (app laissée ouverte) ne compte pas', () => {
+  let s = K.create({ now: 0 }); s = K.onCorrect(s, 3 * 3600000).state; assert.equal(K.limitDue(s), false); assert.ok(K.minutes(s) <= 5);
+  s = K.onCorrect(s, 3 * 3600000 + 60000).state; assert.ok(K.minutes(s) <= 6);
+  assert.equal(K.minutes({}), 0);
 });
 test('le combo n\'influence rien d\'autre : état pur, entrées non modifiées, annonces lisibles', () => {
   const s = K.create(); const frozen = JSON.stringify(s); K.onCorrect(s, 5); K.onWrong(s, 5); assert.equal(JSON.stringify(s), frozen);
@@ -76,7 +82,7 @@ test('AUCUNE dépendance à l\'aléatoire ni à l\'horloge : combo.js ne les app
   const a = run(K.create(), [true, true, true, false, true, true, true, true, true]), b = run(K.create(), [true, true, true, false, true, true, true, true, true]); assert.deepEqual(a, b);
 });
 test('valeurs extrêmes : aucune dérive (NaN, négatif) même avec des entrées absurdes', () => {
-  const s = K.create({ best: -5, now: NaN }); assert.equal(s.best, 0); assert.equal(s.since, null); assert.equal(K.minutes(s, NaN), 0);
+  const s = K.create({ best: -5, now: NaN }); assert.equal(s.best, 0); assert.equal(s.last, null); assert.equal(K.minutes(s), 0);
   const r = K.onCorrect({ ...s, streak: 49 }, 'x'); assert.equal(r.ev.tier, 6); assert.equal(r.ev.fanfare, true); assert.equal(r.ev.toNext, 0);
 });
 
