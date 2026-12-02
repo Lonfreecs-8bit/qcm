@@ -4,7 +4,7 @@ import { next as nextState, daysUntil } from './scheduler.js';
 import { validateBase, parseCorrections } from './validate.js';
 import { buildBackup, validateBackup, describeBackup, planImport } from './backup.js';
 import { replayState, toCSV } from './analytics.js';
-import { initHistory, viewStats } from './history.js';
+import { initHistory, viewStats, viewSection } from './history.js';
 import { pickExam, pickQuick, todayPlan, buildDaily, scorable, examTotal, EXAM_BLOCKS } from './select.js';
 import { ic, flame, medal } from './icons.js';
 import { xpFor, totalXp, levelFor, mastery as masteryOf, badgeCtx, evalBadges } from './gamify.js';
@@ -31,6 +31,10 @@ import { extraStats, BADGES } from './gamify.js';
 import * as Sync from './sync.js';
 import * as Duel from './duel.js';
 import * as Profile from './profile.js';
+import * as Reports from './reports.js';
+import * as Loot from './loot.js';
+import * as Themes from './themes.js';
+Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
@@ -52,8 +56,12 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'],
   font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
   navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
-  doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'] };
-const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic' };
+  doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'],
+  ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'],
+  fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'] };
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
+  ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on',
+  fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
@@ -61,7 +69,7 @@ const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS)
 const S = {
   items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [], examBlocks: EXAM_BLOCKS,
   settings: { examDate: DEFAULT_EXAM }, session: null, pending: null, mode: 'indexeddb', lastExam: null, lastBackup: null, attempts: 0,
-  prefs: { ...DEF_PREFS }, sessions: [], days: new Set(), todayDaily: 0, sureOnly: false,
+  prefs: { ...DEF_PREFS }, sessions: [], chests: [], days: new Set(), todayDaily: 0, sureOnly: false,
   filters: { blks: [], chs: [], src: 'all', n: 20, pick: 'all', tab: 'blk', q: '', last: null },
   // récompenses (recalculées depuis les réponses à chaque chargement)
   xp: 0, perfect: 0, best: 0, week: { start: 0, n: 0 }, raceWins: [], badgesSeen: null,
@@ -232,7 +240,7 @@ async function homeQuests(box) {
   const { g, prog, done } = await questsState(); if (!box.isConnected) return;
   const wDone = g.weekly.filter(q => done.has(q.id)).length;
   box.hidden = false;
-  box.innerHTML = `<a class="ghead" href="#/stats/rewards"><span>${ic('gift', { size: 18 })} Quêtes du jour</span><span class="num">semaine ${wDone}/3</span></a>
+  box.innerHTML = `<a class="ghead" href="#/rewards"><span>${ic('gift', { size: 18 })} Quêtes du jour</span><span class="num">semaine ${wDone}/3</span></a>
     <div class="qlist2">${g.daily.map(q => { const v = prog.get(q.id), ok = done.has(q.id); return `<div class="qrow ${ok ? 'ok' : ''}"><span class="grow">${esc(q.title)}</span><span class="num mut">${ok ? ic('check', { size: 16 }) : `${v}/${q.goal}`}</span><span class="num qrw">+${q.reward}</span><div class="pb"><i style="--p:${(v / q.goal).toFixed(3)}"></i></div></div>`; }).join('')}</div>`;
 }
 // XP gagnée hors QCM (cartes Vrai/Faux : 2 XP par bonne carte).
@@ -275,6 +283,7 @@ async function load() {
   S.lastBackup = (await DB.kvGet('lastBackup')) || null;
   const att = await DB.getAll('attempts');
   S.attempts = att.length; S.days = activeDays(att); S.todayDaily = doneToday(att);
+  S.chests = (await DB.kvGet('chests')) || []; if (!Loot.validChests(S.chests)) S.chests = []; for (const c of S.chests) if (c.k === 'u' && c.d) S.days.add(c.d); // jours protégés par un gel
   const tfs = await DB.getAll('tf'); S.tfOk = tfs.filter(t => t.ok).length; S.tfN = tfs.length; Learn.resetCache();
   S.xp = totalXp(att) + 2 * S.tfOk; S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
   const wk = mondayOf(Date.now()); S.week = { start: wk, n: att.filter(a => a.ts >= wk).length };
@@ -295,14 +304,21 @@ async function load() {
   S.duelWins = (await DB.kvGet('duelWins')) || 0; S.leagueBest = (await DB.kvGet('leagueBest')) || 0;
   try { await Doudou.load(); } catch (e) { console.error(e); }
   try { await Profile.load(); } catch (e) { console.error(e); }
+  try { await Reports.load(); } catch (e) { console.error(e); }
   await refreshExtra();
   // Boutique : achats, thèmes perso, code. Un thème qui n'est plus possédé revient à Classique.
   try { await Shop.load(); } catch (e) { console.error(e); }
   Shop.validate(); applyPrefs();
+  try { await applyFreezes(); } catch (e) { console.error(e); }
 }
 
 /* ---------- navigation ---------- */
-const NAV = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['stats', 'Stats', 'stats', '5', 's'], ['group', 'Groupe', 'group', '6', 'g'], ['settings', 'Réglages', 'settings', '7', 'r']];
+const NAV = [['home', 'Accueil', 'home', '1', 'h', 'rev'], ['train', 'Entraîner', 'train', '2', 't', 'rev'], ['exam', 'Examen', 'exam', '3', 'e', 'rev'], ['errors', 'Carnet', 'errors', '4', 'c', 'rev'], ['stats', 'Stats', 'stats', '5', 's', 'rev'],
+  ['rewards', 'Récompenses', 'trophy', '8', 'm', 'me'], ['shop', 'Boutique', 'coin', '9', 'b', 'me'], ['doudou', 'Doudou', 'heart', '0', 'd', 'me'], ['profile', 'Profil', 'user', '', 'p', 'me'], ['group', 'Groupe', 'group', '6', 'g', 'me'],
+  ['settings', 'Réglages', 'settings', '7', 'r', 'set']];
+const NAV_GROUPS = { rev: 'Réviser', me: 'Moi', set: '' };
+const TAB_MAIN = ['home', 'train', 'exam', 'errors']; // le bandeau du bas : ces 4 écrans + « Plus »
+const navKbd = k => (k ? `<kbd>${MOD} ${k}</kbd>` : '');
 // Menu masquable : bouton dans la barre latérale, glissement sur le bandeau du bas, ⌘ \ ; un bouton (ou un glissement depuis le bord) le rappelle.
 function setNavHidden(on) { setPref('navHide', on ? 'on' : 'off'); say(on ? 'Menu masqué' : 'Menu affiché'); }
 function syncNavShow() {
@@ -311,29 +327,45 @@ function syncNavShow() {
   b.hidden = S.prefs.navHide !== 'on';
 }
 function renderNav() {
+  let last = '';
+  const items = NAV.map(([id, label, icon, k, , g]) => { const head = g !== last && NAV_GROUPS[g] ? `<span class="navgrp">${NAV_GROUPS[g]}</span>` : ''; last = g; return `${head}<a class="nv spot brk" href="#/${id}" data-t="${id}"><span class="chip">${ic(icon)}</span><span class="lbl">${label}</span>${navKbd(k)}</a>`; }).join('');
   $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span class="bname">${BRAND}</span><button type="button" class="navtog" id="navhide" aria-label="Masquer le menu" title="Masquer le menu (${MOD} \\)">${ic('back', { size: 18 })}</button></div>
-    ${NAV.map(([id, label, icon, k]) => `<a class="nv spot brk" href="#/${id}" data-t="${id}"><span class="chip">${ic(icon)}</span><span class="lbl">${label}</span><kbd>${MOD} ${k}</kbd></a>`).join('')}
+    ${items}
     <div class="side-sp"></div><div class="side-foot" id="sidefoot"></div>`;
   $('#side').querySelector('#navhide').onclick = () => setNavHidden(true);
-  $('#tabs').innerHTML = '<span class="tabgrab" aria-hidden="true"></span>' + NAV.map(([id, label, icon]) => `<a class="tab brk" href="#/${id}" data-t="${id}">${ic(icon, { size: 26 })}<span>${label}</span></a>`).join('');
+  $('#tabs').innerHTML = '<span class="tabgrab" aria-hidden="true"></span>' + NAV.filter(n => TAB_MAIN.includes(n[0])).map(([id, label, icon]) => `<a class="tab brk" href="#/${id}" data-t="${id}">${ic(icon, { size: 26 })}<span>${label}</span></a>`).join('')
+    + `<button type="button" class="tab brk" id="tabmore" data-t="more" aria-haspopup="true" aria-expanded="false">${ic('more', { size: 26 })}<span>Plus</span></button>`;
+  $('#tabmore').onclick = e => { e.stopPropagation(); toggleMore(); };
   updateFoot();
 }
+// Feuille « Plus » du bandeau du bas : tous les écrans qui ne tiennent pas dans les 4 onglets.
+function toggleMore(force) {
+  let m = document.getElementById('more');
+  const open = force !== undefined ? force : !m || m.hidden;
+  if (!m) { m = document.createElement('div'); m.id = 'more'; m.className = 'moresheet'; m.hidden = true; document.body.appendChild(m); m.onclick = e => { if (e.target.closest('a')) toggleMore(false); }; }
+  if (open) m.innerHTML = NAV.filter(n => !TAB_MAIN.includes(n[0])).map(([id, label, icon]) => `<a class="mi brk${currentRoute() === id ? ' on' : ''}" href="#/${id}">${ic(icon, { size: 26 })}<span>${label}</span></a>`).join('');
+  m.hidden = !open; const b = document.getElementById('tabmore'); if (b) b.setAttribute('aria-expanded', String(open));
+}
+document.addEventListener('click', e => { const m = document.getElementById('more'); if (m && !m.hidden && !e.target.closest('#more, #tabmore')) toggleMore(false); });
 function updateFoot() {
   const f = $('#sidefoot'); if (!f) return;
   const d = examDays(), st = streak(S.days);
-  const ss = S.syncSt && S.syncSt.on ? `<a class="syncfoot ${S.syncSt.error ? 'ko' : ''}" href="#/settings" title="${esc(S.syncSt.error ? Sync.errorText(S.syncSt.error) : 'Synchro iPad ↔ Mac')}">${ic('sync', { size: 14 })}${S.syncSt.error ? 'Synchro en échec' : 'Synchronisé ' + ago(S.syncSt.last)}</a>` : '';
-  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span></span></div>${levelChip()}${ss}`;
+  const ss = S.syncSt && S.syncSt.on ? `<a class="syncfoot ${S.syncSt.error ? 'ko' : ''}" href="#/settings/donnees" title="${esc(S.syncSt.error ? Sync.errorText(S.syncSt.error) : 'Synchro iPad ↔ Mac')}">${ic('sync', { size: 14 })}${S.syncSt.error ? 'Synchro en échec' : 'Synchronisé ' + ago(S.syncSt.last)}</a>` : '';
+  const fz = S.items.length ? freezeStock() : 0, risk = S.items.length ? Loot.streakRisk(S.days, dayKey(Date.now())) : null;
+  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span>${fz ? `<span class="num fzchip" title="${fz} gel${plural(fz, '', 's')} de série" aria-label="${fz} gel${plural(fz, '', 's')} de série">${ic('snow', { size: 14 })}${fz}</span>` : ''}</span></div>${risk ? `<a class="riskfoot" href="#/train">Série de ${risk.n} j en danger : 1 QCM suffit</a>` : ''}${levelChip()}${ss}`;
 }
 let swipeDir = 0; // sens du dernier changement d'écran par glissement (1 : vers l'écran suivant), pour l'animation
 const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view };
+  if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
+  if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view === 'profile' ? 'group' : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
+  toggleMore(false); const tm = $('#tabmore'); if (tm) tm.classList.toggle('on', !TAB_MAIN.includes(active));
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
   setTimeout(() => Doudou.place(view, S.session), 0); Focus.render();
@@ -360,11 +392,11 @@ function importCard() {
     <p class="mut">Importe ton fichier <b>qcm-base.json</b> (il reste sur cet appareil, jamais en ligne).</p>
     <p style="margin-top:14px"><button type="button" class="btn pri big block brk" id="p-fbase">${ic('upload')}Choisir le fichier</button><input id="fbase" type="file" accept=".json,application/json" hidden></p><div id="prev"></div></div></div>`;
 }
-// Vitrine : 3 badges choisis (Stats → Récompenses).
+// Vitrine : 3 badges choisis (menu Récompenses).
 function showcaseHTML() {
   const got = new Map(badgesNow().filter(b => b.got).map(b => [b.id, b]));
   const sc = (S.showcase || []).filter(id => got.has(id)).slice(0, 3);
-  return sc.length ? `<a class="showcase" href="#/stats/rewards" aria-label="Ma vitrine de badges">${sc.map(id => `<span class="scb" title="${esc(got.get(id).name)}">${ic('trophy', { size: 18 })}<small>${esc(got.get(id).name)}</small></span>`).join('')}</a>` : '';
+  return sc.length ? `<a class="showcase" href="#/rewards" aria-label="Ma vitrine de badges">${sc.map(id => `<span class="scb" title="${esc(got.get(id).name)}">${ic('trophy', { size: 18 })}<small>${esc(got.get(id).name)}</small></span>`).join('')}</a>` : '';
 }
 /* ---------- synchro iPad ↔ Mac (réglages) ---------- */
 const ago = t => { if (!t) return 'jamais'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `le ${new Date(t).toLocaleDateString('fr-FR')}`; };
@@ -443,12 +475,15 @@ function viewHome() {
   const days = lastDays(S.days, 7), st = streak(S.days), L = level();
   const dateLong = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const info = `${n} QCM notés, ${imgCount()} sur schéma exclus (images absentes de la base), ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé.`;
-  const pills = [backupDue ? `<a class="pill wa" href="#/settings">${ic('download', { size: 18 })}Pense à sauvegarder</a>` : '',
-    sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : ''].join('');
+  const streakRiskNow = Loot.streakRisk(S.days, dayKey(Date.now()));
+  const pills = [backupDue ? `<a class="pill wa" href="#/settings/donnees">${ic('download', { size: 18 })}Pense à sauvegarder</a>` : '',
+    sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : '',
+    streakRiskNow ? `<a class="pill wa" href="#/train">${flame(18)}Série de ${streakRiskNow.n} jours en danger : 1 QCM suffit${freezeStock() ? ` (${freezeStock()} gel${plural(freezeStock(), '', 's')} en réserve)` : ''}</a>` : '',
+    Loot.unopened(S.chests).length ? `<a class="pill" href="#/rewards">${ic('gift', { size: 18 })}${Loot.unopened(S.chests).length} coffre${plural(Loot.unopened(S.chests).length, '', 's')} à ouvrir</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
     <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
       <div class="pills">${pills}</div>${showcaseHTML()}<button type="button" class="pill hfocus" id="hfocus">${ic('clock', { size: 18 })}${Focus.running() ? 'Focus en cours' : 'Focus'}</button>
-      <a class="lvcard spot" href="#/stats/rewards" aria-label="Niveau ${L.n}, ${esc(L.title)}, ${L.xp} XP"><span class="lvn num">${L.n}</span><span class="lvtx"><b>${esc(L.title)}</b><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span><small class="num">encore ${L.need} XP</small></span></a></div>
+      <a class="lvcard spot" href="#/rewards" aria-label="Niveau ${L.n}, ${esc(L.title)}, ${L.xp} XP"><span class="lvn num">${L.n}</span><span class="lvtx"><b>${esc(L.title)}</b><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span><small class="num">encore ${L.need} XP</small></span></a></div>
     <div class="fill homegrid">
       <section class="grp spot hero"><div class="ghead"><span>Séance du jour</span><span class="num">${done} faite${plural(done, '', 's')} aujourd'hui</span></div>
         <div class="sess"><div class="n19">${dailyN}<small>QCM</small></div>
@@ -497,14 +532,14 @@ async function viewLauncher() {
   const T = [
     ['daily', 'Séance du jour', 'exam', dailyN ? `${dailyN} QCM` : 'Fini !', 205, 'pulse'], ['train', 'Entraîner', 'train', '', 260, 'wobble'], ['tf', 'Vrai / Faux', 'cards', '20 cartes', 320, 'flip'],
     ['exam', 'Examen blanc', 'target', S.lastExam ? `${fmt(S.lastExam.score)} / ${S.lastExam.max}` : '45 min', 0, 'spin'], ['errors', 'Carnet', 'errors', errs ? `${errs} erreur${plural(errs, '', 's')}` : '', 15, 'bounce'],
-    ['plan', 'Planning', 'calendar', '', 180, 'float'], ['quests', 'Quêtes', 'gift', '', 40, 'bounce'], ['doudou', Doudou.data().name || 'Doudou', 'heart', '', 340, 'beat'],
+    ['plan', 'Planning', 'calendar', '', 180, 'float'], ['quests', 'Quêtes', 'gift', '', 40, 'bounce'], ['boss', 'Boss', 'boss', '', 355, 'bounce'], ['doudou', Doudou.data().name || 'Doudou', 'heart', '', 340, 'beat'],
     ['group', 'Groupe', 'group', '', 150, 'float'], ['shop', 'Boutique', 'coin', `${Shop.wallet().balance} pièces`, 45, 'spin'], ['stats', 'Stats', 'stats', `Niv. ${L.n}`, 220, 'bars'],
     ['focus', 'Focus', 'clock', Focus.running() ? 'en cours' : '', 280, 'tick'], ['search', 'Recherche', 'search', '', 195, 'wobble'], ['settings', 'Réglages', 'settings', '', 230, 'spin'],
   ];
   v.innerHTML = `<div class="page wide launcher"><div class="lhead"><span class="lavatar">${Profile.avatarHTML(prof, 56)}</span><div class="grow"><h1>${esc(prof.name || "Aujourd'hui")}</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))} · ${d >= 0 ? `J-${d}` : 'examen terminé'} · ${st} j de suite</p></div>${levelChip(true)}</div>
     <div class="ltiles" id="ltiles">${T.map(([id, l, i, sub, hue, an], k) => `<button type="button" class="ltile brk" data-go="${id}" style="--h:${hue};--k:${k}"><span class="lic an-${an}">${ic(i, { size: 40, w: 1.8 })}</span><b>${esc(l)}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ''}</button>`).join('')}</div>
     <p class="mut" style="margin-top:14px;font-size:15px">Envie de l'accueil classique ? Réglages → Apparence → Accueil.</p></div>`;
-  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startSession('daily', buildDaily(plan), 'home', 'Séance du jour'), quests: () => go('stats/rewards'), doudou: () => go('stats/doudou'), shop: () => go('stats/shop'), focus: openFocus };
+  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startSession('daily', buildDaily(plan), 'home', 'Séance du jour'), quests: () => go('rewards'), doudou: () => go('doudou'), shop: () => go('shop'), focus: openFocus };
   v.querySelectorAll('.ltile').forEach(b => b.onclick = () => { const id = b.dataset.go; if (id === 'daily' && !dailyN) return toast('Séance du jour terminée !'); (go2[id] || (() => go(id)))(); });
   // léger effet de profondeur qui suit le doigt ou la souris
   const grid = $('#ltiles');
@@ -548,7 +583,7 @@ const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).s
 
 // Sauvegarde automatique de la session en cours (hors examen, qui a sa propre sauvegarde) : fermer la fenêtre = mise en pause.
 function persistSession(final = false) {
-  const s = S.session; if (!s || !s.id || s.mode === 'review' || (s.mode === 'exam' && !final)) return Promise.resolve();
+  const s = S.session; if (!s || !s.id || s.mode === 'review' || (s.mode === 'exam' && !final) || (s.boss && !final)) return Promise.resolve(); // un combat de boss ne se reprend pas
   const touched = s.ans.some(a => a.done || a.picked.length);
   if (!touched) { if (S.sessions.some(x => x.id === s.id)) return dropSession(s.id); return Promise.resolve(); }
   const done = s.ans.filter(a => a.done), complete = final || done.length === s.list.length;
@@ -641,7 +676,7 @@ function viewExam() {
 }
 
 /* ---------- QUESTION ---------- */
-const MODE_LABEL = { daily: 'Séance du jour', train: 'Entraînement', errors: "Carnet d'erreurs", review: 'Révision', exam: 'Examen' };
+const MODE_LABEL = { boss: 'Boss', daily: 'Séance du jour', train: 'Entraînement', errors: "Carnet d'erreurs", review: 'Révision', exam: 'Examen' };
 const optHtml = (l, it, i) => `<div class="opt" role="checkbox" aria-checked="false" tabindex="0" data-l="${l}" style="--i:${i}"><span class="wash" aria-hidden="true"></span><span class="key" aria-hidden="true">${l}</span><div class="otx"><span class="t">${Study.words(it.p[l], l, Study.note(it.id).hl)}</span><span class="note"></span></div><span class="st" aria-hidden="true"></span></div>`;
 
 function qBodyNode(i) {
@@ -704,8 +739,8 @@ function updateChrome() {
   const s = S.session, exam = s.mode === 'exam', n = s.list.length;
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
-    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
-    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
+    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${s.sim ? '' : Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
+    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const cur = $('#knav .cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -827,8 +862,8 @@ function renderPanel(anim) {
   const al = m => `<div class="pr al"><label>Attention</label><span class="grow">${m}</span></div>`;
   const p = $('#panel');
   const L = level(), alerts = flags.length || it.ksrc === 'claude';
-  p.innerHTML = `<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
-      <span class="grow"></span>${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
+  p.innerHTML = `${a.bossFx && s.boss ? bossFxHTML(a.bossFx, s.boss) : ''}<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
+      <span class="grow"></span>${Reports.flagHTML(it)}${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
     ${s.mode !== 'exam' && sc < 1 ? Learn.twinsBar(it, s) : ''}
     <div class="pdet" id="pdet">
     ${a.xp != null && s.mode !== 'exam' ? `<div class="pr"><label>XP</label><span class="xpg num ${a.xp ? '' : 'mut'}">+${a.xp || 0}</span><span class="grow lvmini"><span class="num">Niv. ${L.n}</span><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span></span></div>` : ''}
@@ -886,12 +921,14 @@ async function advance() {
     if (Q.busy) return; Q.busy = true;
     try { await record(it, a, s.mode, Date.now() - s.startTs); } finally { Q.busy = false; }
     if (S.session !== s) return;
+    if (s.boss) { const fx = Loot.bossApply(s.boss, a.score, it.id); a.bossFx = fx; if (fx.requeue) { s.list.push(it); s.ans.push({ picked: [], conf: null, done: false, score: null }); } updateChrome(); }
     persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge(); Sync.schedule(20000);
     if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); if (Doudou.STAGES.some(st => st.lv === a.lvUp)) setTimeout(() => { Doudou.refresh(); Doudou.react('party'); Doudou.say(Doudou.line('level')); }, 1400); }
     setTimeout(checkBadges, a.lvUp ? 900 : 700);
     return;
   }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
+  if (s.boss && (s.boss.over || s.i === s.list.length - 1)) { await settleBoss(s); await persistSession(true); return go('result'); }
   if (s.i === s.list.length - 1) { await persistSession(true); return go('result'); }
   s.startTs = Date.now(); goTo(s.i + 1, 1);
 }
@@ -899,6 +936,7 @@ function quit() {
   const s = S.session; if (!s) return go('home');
   if (s.mode === 'exam') { if (!Q.asked) { Q.asked = true; const q = $('#quit'); if (q) q.textContent = 'Confirmer ?'; return; } return finishExam(); }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
+  if (s.boss) { if (!s.quitAsked) { s.quitAsked = true; toast('Appuie encore pour abandonner le combat.'); setTimeout(() => { if (S.session === s) s.quitAsked = false; }, 3000); return; } S.session = null; return go('boss'); }
   persistSession();
   if (s.ans.some(a => a.done || a.picked.length) && !s.ans.every(a => a.done)) toast('Session en pause : reprends-la depuis l\'accueil.');
   S.session = null; go(s.tab);
@@ -933,6 +971,116 @@ async function finishExam() {
   setTimeout(checkBadges, 1200);
 }
 
+/* ---------- COFFRES, GELS DE SÉRIE, BOSS ---------- */
+const bestNow = () => Math.max(S.best || 0, streak(S.days));
+const freezeStock = () => Loot.freezeInventory({ chests: S.chests, best: bestNow(), bought: Shop.freezesBought() });
+async function saveChests(recs) { S.chests = Loot.mergeChests(S.chests, recs); await DB.kvSet('chests', S.chests); Sync.schedule(8000); }
+// Un gel se consomme tout seul quand 1 ou 2 jours ont été manqués après une série d'au moins 3 jours ; sinon la série se casse comme avant.
+async function applyFreezes() {
+  if (!S.items.length) return;
+  const plan = Loot.planFreeze({ days: S.days, inventory: freezeStock(), today: dayKey(Date.now()) }); if (!plan) return;
+  await saveChests(plan.use.map(d => ({ id: 'u:' + d, k: 'u', ts: Date.now(), d }))); plan.use.forEach(d => S.days.add(d)); updateFoot();
+  toast(`Gel de série utilisé : ta série de ${plan.saved} jours continue.`);
+  setTimeout(() => { Doudou.react('party'); Doudou.say(`Ouf ! ${plan.saved} jours de suite, on ne lâche pas.`); }, 1200);
+}
+const accName = id => (Themes.byId(id) || {}).name || 'Accessoire';
+const lootLine = g => (g ? [g.coins ? `${g.coins} pièces` : '', g.freeze ? '1 gel de série' : '', g.item ? 'accessoire : ' + accName(g.item) : ''].filter(Boolean).join(' · ') : '');
+function chestCardHTML(c) {
+  const open = !!c.open;
+  return `<div class="chestcard ${c.tier} ${open ? 'done' : ''}">${Loot.chestSVG(c.tier, 84, open)}<div class="grow"><b>${Loot.TIER_NAME[c.tier]}</b>
+    <p class="mut" style="margin:2px 0 0">${open ? esc(lootLine(c.got)) : c.src === 'boss' ? 'Récompense du boss : touche pour l\'ouvrir.' : 'Gagné en révisant : touche pour l\'ouvrir.'}</p></div>
+    ${open ? '' : `<button type="button" class="btn pri big brk" data-open="${esc(c.id)}">Ouvrir</button>`}</div>`;
+}
+async function openChest(id) {
+  const c = S.chests.find(x => x.id === id); if (!c || c.open) return null;
+  const owned = new Set(Themes.ACCESSORIES.filter(x => Shop.ownsItem(x.id)).map(x => x.id)), got = Loot.openLoot(c, owned);
+  if (got.item && !(await Shop.grantItem(got.item))) { got.coins += 50; got.item = null; } // objet impossible à donner : des pièces à la place
+  await saveChests([{ ...c, open: Date.now(), got }]); updateFoot(); checkBadges();
+  showChestOpening(c, got); return got;
+}
+function showChestOpening(c, got) {
+  const old = document.getElementById('chestov'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'chestov'; el.className = 'chestov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Ouverture du coffre');
+  const rows = [got.coins ? ['coin', `<b class="num" id="cl-c">0</b> pièces`] : null, got.freeze ? ['snow', '<b>1 gel de série</b> pour protéger ta série'] : null, got.item ? ['heart', `Accessoire : <b>${esc(accName(got.item))}</b>`] : null].filter(Boolean);
+  el.innerHTML = `<div class="cov-card ${c.tier}"><div class="cov-chest shake" id="cov-chest">${Loot.chestSVG(c.tier, 150, false)}</div><h2>${Loot.TIER_NAME[c.tier]}</h2><div class="cov-loot" id="cov-loot" aria-live="polite"></div><button type="button" class="btn pri big" id="cov-ok" hidden>Super !</button></div>`;
+  document.body.appendChild(el);
+  const reduced = M.reduced(), step = (fn, ms) => setTimeout(fn, reduced ? 0 : ms), close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); mountChest(); if (currentRoute() === 'rewards') viewSection('rewards'); };
+  const onKey = e => { if (e.key === 'Escape' || e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); close(); } }; document.addEventListener('keydown', onKey, true);
+  step(() => { const cc = $('#cov-chest'); if (!cc) return; cc.classList.remove('shake'); cc.innerHTML = Loot.chestSVG(c.tier, 150, true); FX.burstFrom(cc, { n: c.tier === 'gold' ? 60 : 36, colors: c.tier === 'gold' ? ['#F2C94C', '#FFE9A0', '#fff'] : null }); FX.chime(c.tier === 'bronze' ? 'good' : 'perfect'); FX.buzz(20); Doudou.react('party'); }, 700);
+  rows.forEach(([icon, html], i) => step(() => { const l = $('#cov-loot'); if (!l) return; l.insertAdjacentHTML('beforeend', `<div class="cov-row"><span class="cov-ic">${ic(icon, { size: 26 })}</span><span>${html}</span></div>`); if (i === 0 && got.coins) M.countTo($('#cl-c'), got.coins, { ms: reduced ? 0 : 800 }); }, 1100 + i * 480));
+  step(() => { const b = $('#cov-ok'); if (b) { b.hidden = false; b.focus(); b.onclick = close; } }, 1100 + rows.length * 480 + 200);
+  if (!rows.length) step(() => { const l = $('#cov-loot'); if (l) l.innerHTML = '<p class="mut">Le coffre était vide… ça n\'arrive presque jamais !</p>'; }, 1100);
+}
+// Carte du coffre dans le bilan : le coffre de cette séance (créé une seule fois, même si le bilan est redessiné), ou la raison de son absence.
+async function createChest(s) {
+  const done = s.ans.filter(a => a.done), n = done.length, win = s.boss && s.boss.over === 'win', quality = n ? done.reduce((t, a) => t + a.score, 0) / n : 0;
+  const c = Loot.planChest({ sid: s.id, quality, n: win ? Math.max(n, Loot.CHEST_MIN) : n, history: S.chests, now: Date.now(), src: win ? 'boss' : 'session', minTier: win ? (s.boss.first ? 'gold' : 'silver') : 'bronze', bypassCap: !!win });
+  if (c) await saveChests([c]); else if (n >= Loot.CHEST_MIN) s.chestCapped = true;
+}
+async function mountChest() {
+  const s = S.session; if (!s || document.body.dataset.route !== 'result') return;
+  if (!s.chestP && !s.fromHistory && s.mode !== 'review' && !S.chests.some(x => x.id === 'c:' + s.id)) s.chestP = createChest(s);
+  if (s.chestP) await s.chestP;
+  const host = $('#chesthost'); if (!host || S.session !== s || document.body.dataset.route !== 'result') return; // le bilan a pu être redessiné pendant l'attente
+  const c = S.chests.find(x => x.id === 'c:' + s.id);
+  if (!c) { host.innerHTML = s.chestCapped ? `<p class="mut chestnote">Tu as déjà reçu ${Loot.DAILY_CAP} coffres aujourd'hui : reviens demain.</p>` : ''; return; }
+  host.innerHTML = `<section class="grp">${chestCardHTML(c)}</section>`;
+  const b = host.querySelector('[data-open]'); if (b) b.onclick = () => { b.disabled = true; openChest(c.id); };
+}
+// Section « Coffres et gels » + accès aux boss, ajoutée à l'écran Récompenses.
+function renderLootSection(box) {
+  const open = Loot.unopened(S.chests), stock = freezeStock(), bal = Shop.wallet().balance, ch = Loot.chests(S.chests), risk = Loot.streakRisk(S.days, dayKey(Date.now()));
+  const sec = document.createElement('div'); sec.id = 'lootsec';
+  sec.innerHTML = `<div class="sech"><h2>Coffres et gels</h2><span class="mut num">${ch.filter(x => x.open).length} ouvert${plural(ch.filter(x => x.open).length, '', 's')}</span></div>
+    <section class="grp"><div class="pad2">${open.length ? open.map(chestCardHTML).join('') : `<p class="mut" style="margin:0">Aucun coffre à ouvrir. Il en tombe un après une séance d'au moins ${Loot.CHEST_MIN} QCM (${Loot.DAILY_CAP} par jour au plus), et un or à ta première victoire contre chaque boss.</p>`}</div></section>
+    <section class="grp"><div class="pad2 freezerow"><span class="fzic">${ic('snow', { size: 30 })}</span><div class="grow"><b class="num">${stock} gel${plural(stock, '', 's')} de série</b>
+      <p class="mut" style="margin:2px 0 0">${risk ? `<b style="color:var(--wa)">Ta série de ${risk.n} jours se joue ce soir : 1 QCM suffit.</b> ` : ''}Un gel se consomme tout seul si tu manques 1 ou 2 jours : ta série continue. Offerts à 7, 14, 30, 60 et 100 jours de série, ou dans les coffres.</p></div>
+      <button type="button" class="btn brk" id="buyfz" ${stock >= Loot.FREEZE_MAX_STOCK || bal < Loot.FREEZE_PRICE ? 'disabled' : ''}>${stock >= Loot.FREEZE_MAX_STOCK ? 'Réserve pleine' : `Acheter · ${Loot.FREEZE_PRICE} ${ic('coin', { size: 16 })}`}</button></div></section>
+    <div class="sech"><h2>Boss de chapitre</h2><span class="mut num">${Loot.bossRecords(S.chests).length} vaincu${plural(Loot.bossRecords(S.chests).length, '', 's')}</span></div>
+    <section class="grp"><div class="pad2"><p class="mut" style="margin-top:0">Dix QCM du plus simple au plus redoutable, trois cœurs, sept points de vie à retirer au boss.</p><button type="button" class="btn pri big brk" id="goboss">${ic('boss', { size: 20 })}Affronter un boss</button></div></section>`;
+  const first = box.firstElementChild; if (first) first.after(sec); else box.appendChild(sec);
+  sec.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { b.disabled = true; openChest(b.dataset.open); });
+  const bf = sec.querySelector('#buyfz'); if (bf) bf.onclick = async () => { if (freezeStock() >= Loot.FREEZE_MAX_STOCK) return toast('Réserve pleine : 3 gels au plus.'); if (await Shop.buyFreeze()) { toast('Gel de série acheté'); updateFoot(); viewSection('rewards'); } };
+  sec.querySelector('#goboss').onclick = () => go('boss');
+}
+function startBoss(ch) {
+  const list = Loot.pickBoss(S.items.filter(it => scorable(it) && it.tut && it.tut.ch === ch), S.stats);
+  if (!list.length) return toast('Ce chapitre a moins de 10 QCM notés.');
+  S.session = { id: newId(), createdTs: Date.now(), mode: 'boss', tab: 'train', label: `Boss : chapitre ${ch}`, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now(), boss: Loot.bossInit(ch) };
+  go('q');
+}
+async function settleBoss(s) {
+  const b = s.boss; if (b.settled) return; b.settled = true; Loot.bossExhausted(b);
+  if (b.over === 'win') {
+    b.first = Loot.bossWins(S.chests, b.ch) === 0;
+    await saveChests([Loot.recordBossWin(S.chests, b.ch, b.hearts).find(x => x.id === 'b:' + b.ch)]);
+    FX.chime('perfect'); setTimeout(() => { Doudou.react('party'); Doudou.say('Boss vaincu ! Quel combat !'); }, 600);
+  }
+}
+const bossFxHTML = (fx, b) => {
+  const t = { hit: ['bolt', 'Touché ! −1 point de vie au boss'], graze: ['bolt', 'Effleuré : −½ point de vie'], miss: ['heart', `Le boss riposte : −1 cœur${fx.requeue ? ', et cette question reviendra' : ''}`] }[fx.kind];
+  const end = b.over === 'win' ? '<b> · Boss vaincu !</b>' : b.over === 'lose' ? '<b> · Défaite…</b>' : '';
+  return t ? `<div class="pr bossfx ${fx.kind}">${ic(t[0], { size: 18 })}<span class="grow">${t[1]}${end}</span></div>` : '';
+};
+function bossBanner(s) {
+  const b = s.boss, win = b.over === 'win', n = s.ans.filter(a => a.done).length;
+  return `<section class="grp bossres ${win ? 'win' : 'lose'}"><div class="pad2 row" style="gap:14px"><span class="bossic">${ic('boss', { size: 44 })}</span><div class="grow"><b style="font-size:22px">${win ? (b.first ? 'Boss vaincu pour la première fois !' : 'Boss vaincu !') : 'Le boss tient bon…'}</b>
+    <p class="mut" style="margin:4px 0 0">Chapitre ${b.ch} · ${b.hpMax - b.hp >= 1 ? Math.round((b.hpMax - b.hp) * 2) / 2 : b.hpMax - b.hp} / ${b.hpMax} PV retirés · ${b.hearts} cœur${plural(b.hearts, '', 's')} restant${plural(b.hearts, '', 's')} · ${n} réponse${plural(n, '', 's')}${win ? '' : ' · retente quand tu veux'}</p></div></div></section>`;
+}
+function viewBoss() {
+  const v = $('#view'); if (!S.items.length) return go('home');
+  const cnt = new Map(); for (const it of S.items) if (scorable(it) && it.tut && it.tut.ch) cnt.set(it.tut.ch, (cnt.get(it.tut.ch) || 0) + 1);
+  const m = mastery().ch, rows = S.chapters.filter(c => (cnt.get(c.n) || 0) >= Loot.BOSS.n).map(c => ({ c, tot: cnt.get(c.n), mm: m[c.n] || {}, wins: Loot.bossWins(S.chests, c.n), rec: S.chests.find(x => x.id === 'b:' + c.n) }));
+  v.innerHTML = `<div class="page wide"><h1>Boss de chapitre</h1>
+    <p class="sub">10 QCM, du plus simple au plus redoutable. Le boss a 7 points de vie : un QCM parfait en retire 1, un QCM presque juste ½. Un QCM raté te coûte un cœur (tu en as 3) et revient une fois. Vaincs-le pour gagner un coffre : un coffre or la première fois.</p>
+    ${rows.length ? `<div class="bosses">${rows.map(({ c, tot, mm, wins, rec }) => { const seen = mm.total ? Math.round(100 * mm.seen / mm.total) : 0, ready = !!mm.tier || seen >= 50;
+      return `<article class="bosscard ${wins ? 'won' : ''}"><span class="bossic">${ic('boss', { size: 38 })}</span><div class="grow"><b>Ch. ${c.n} · ${esc(c.name || '')}</b>
+        <p class="mut" style="margin:2px 0 0">${wins ? `Vaincu ${wins} fois · meilleur : ${rec && rec.h ? rec.h : '?'} cœur${plural(rec && rec.h, '', 's')} restant${plural(rec && rec.h, '', 's')}` : ready ? 'Prêt à être affronté' : `Entraîne-toi d'abord (${seen} % vus)`}${mm.tier ? ' · ' + medal(mm.tier, 16) : ''}</p></div>
+        <button type="button" class="btn ${wins || !ready ? '' : 'pri'} brk" data-boss="${c.n}">${wins ? 'Revanche' : 'Affronter'}</button></article>`; }).join('')}</div>`
+      : `<section class="grp"><div class="pad2"><p class="mut">Aucun chapitre n'a encore ${Loot.BOSS.n} QCM notés : il faut une base de QCM classée par chapitre du TutAnat.</p></div></section>`}</div>`;
+  v.querySelectorAll('[data-boss]').forEach(b => b.onclick = () => startBoss(+b.dataset.boss));
+}
+
 /* ---------- BILAN ---------- */
 function viewResult() {
   const s = S.session, v = $('#view');
@@ -950,6 +1098,7 @@ function viewResult() {
       <section class="grp"><div class="pad2 res-top"><div class="bigscore"><span id="tot">${fmt(sum)}</span><small> / ${done.length}</small></div>
         <div class="res-meta"><p class="num"><b>${perfect}</b> parfait${plural(perfect, '', 's')} · <b>${wrong.length}</b> à revoir${mins != null ? ` · ${mins} min` : ''}</p>
         ${s.fromHistory ? '' : `<p class="xpline"><span class="xpg num" id="xpg">+${xp} XP</span>${levelChip(true)}</p>`}</div></div></section>
+      ${s.boss ? bossBanner(s) : ''}<div id="chesthost"></div>
       ${s.race ? '<section class="grp" id="racerank"><div class="ghead"><span>Course</span></div></section>' : ''}
       ${s.sim ? simBlock(s) : ''}
       <section class="grp"><div class="ghead"><span>Par bloc</span></div><div class="gauges">${Object.entries(byB).map(([b, o]) => { const p = o.sum / o.n, c = colorFor(p);
@@ -957,12 +1106,13 @@ function viewResult() {
     </div><div class="hcol"><section class="grp grow-card"><div class="ghead"><span>Questions</span><span class="num">${done.length}</span></div><div class="scroll-in qlist">${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(x.it.q.slice(0, 70))}…</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div></section></div></div>
     <div class="trbar"><span class="grow"></span><button type="button" class="btn big" id="home">${s.fromHistory ? 'Historique' : 'Accueil'}</button><button type="button" class="btn pri big brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
+  mountChest();
   if (!s.fromHistory && xp) M.countTo($('#xpg'), xp, { fmtFn: x => `+${Math.round(x)} XP` });
   if (!s.fromHistory && done.length && perfect === done.length && !s.celebrated) { s.celebrated = true; setTimeout(() => { FX.burstFrom($('#tot'), { n: 60 }); FX.chime('level'); }, 500); }
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { const k = +b.dataset.k; startReview(s.list[k], s.ans[k], true, 'result'); });
   $('#home').onclick = () => { const h = s.fromHistory; S.session = null; go(h ? 'stats/history' : 'home'); };
-  $('#again').onclick = () => { const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
+  $('#again').onclick = () => { if (s.boss) return startBoss(s.boss.ch); const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
 }
 // Détail d'une session (historique, accueil) : origine, chapitres couverts, progression, note provisoire, temps passé, questions.
 async function sessionDetails(id) {
@@ -1029,10 +1179,79 @@ function viewErrors() {
 }
 
 /* ---------- RÉGLAGES ---------- */
-function viewSettings() {
+// Onglets des Réglages : un onglet à la fois, recherche transversale, mémorisé (S.setTab) et dans l'adresse (#/settings/<onglet>).
+const normTxt = t => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function bindSettingsTabs(v) {
+  const tabs = v.querySelector('#settabs'), body = v.querySelector('#setbody'), q = v.querySelector('#setq'), none = v.querySelector('#setnone');
+  const panes = [...body.querySelectorAll('.tabpane')], tabBtns = [...tabs.querySelectorAll('.stab')];
+  const show = id => { S.setTab = id; tabBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id))); panes.forEach(p => { p.hidden = p.dataset.tab !== id; }); history.replaceState(null, '', '#/settings/' + id); };
+  const filter = raw => {
+    const t = normTxt(raw.trim()), rows = [...body.querySelectorAll('.setrow')], secs = [...body.querySelectorAll('.grp')];
+    if (!t) { rows.forEach(r => { r.hidden = false; }); secs.forEach(x => { x.hidden = false; }); panes.forEach(p => { p.hidden = p.dataset.tab !== S.setTab; }); none.hidden = true; tabs.classList.remove('off'); return; }
+    rows.forEach(r => { r.hidden = !normTxt(r.textContent).includes(t); });
+    secs.forEach(x => { const rr = [...x.querySelectorAll('.setrow')]; x.hidden = rr.length ? rr.every(r => r.hidden) : !normTxt(x.textContent).includes(t); });
+    panes.forEach(p => { p.hidden = [...p.querySelectorAll('.grp')].every(x => x.hidden); });
+    none.hidden = panes.some(p => !p.hidden); tabs.classList.add('off');
+  };
+  tabs.onclick = e => { const b = e.target.closest('.stab'); if (!b) return; q.value = ''; filter(''); show(b.dataset.tab); window.scrollTo(0, 0); };
+  tabs.onkeydown = e => {
+    const k = e.key; if (!/^Arrow(Up|Down|Left|Right)$/.test(k)) return; const i = tabBtns.indexOf(document.activeElement); if (i < 0) return; e.preventDefault();
+    const j = (i + (k === 'ArrowUp' || k === 'ArrowLeft' ? tabBtns.length - 1 : 1)) % tabBtns.length; tabBtns[j].focus(); tabBtns[j].click(); tabBtns[j].focus();
+  };
+  q.oninput = () => filter(q.value);
+  const on = tabBtns.find(b => b.getAttribute('aria-selected') === 'true'); if (on && on.scrollIntoView && !matchMedia('(min-width: 760px)').matches) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+// Réglages décrits par des données : [clé de préférence, titre, explication, options]. Même source pour l'affichage et la liaison.
+const DD_ROWS = [
+  ['ddGrab', 'Déplacer Doudou', "Appui long : tu le maintiens une fraction de seconde avant de le soulever (évite les gestes accidentels). Glisser direct : il suit ton doigt dès que tu bouges. Verrouillé : il reste en place. Au doigt, à l'Apple Pencil et à la souris. Au clavier : Alt + flèches.", [['long', 'Appui long'], ['direct', 'Glisser direct'], ['off', 'Verrouillé']]],
+  ['ddSnap', 'Aimantation aux bords', "Après le lâcher, Doudou file se coller au bord de l'écran le plus proche, au-dessus du menu du bas.", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['ddPhys', 'Après le lâcher', "Inertie : il glisse puis rebondit sur les bords. Gravité : il retombe en bas de l'écran. Aucune : il reste où tu l'as posé.", [['inertia', 'Inertie'], ['gravity', 'Gravité'], ['none', 'Aucune']]],
+  ['ddScope', 'Mémoire de la position', 'Globale : la même place sur tous les écrans. Par écran : chaque écran garde sa propre place pour Doudou.', [['global', 'Globale'], ['route', 'Par écran']]],
+  ['ddTop', 'Par-dessus tout', 'Reste visible au-dessus des fiches, des fenêtres et des bannières.', [['on', 'Activé'], ['off', 'Désactivé']]],
+  ['ddQ', 'Pendant les questions', "Visible pendant un entraînement. Les réglages « Masquer » et « Partout » plus haut restent prioritaires.", [['on', 'Visible'], ['off', 'Masqué']]],
+  ['ddExam', 'Pendant un examen blanc', "Jamais pendant une simulation concours, quoi que tu choisisses.", [['off', 'Masqué'], ['on', 'Visible']]],
+  ['ddWalk', 'Promenade autonome', "Quand rien ne se passe, Doudou va faire un petit tour de temps en temps (jamais pendant une question, ni s'il dort).", [['off', 'Désactivée'], ['on', 'Activée']]],
+  ['ddReact', 'Réactions physiques', "Il s'exclame quand tu le soulèves et rit quand tu le secoues.", [['on', 'Activées'], ['off', 'Désactivées']]],
+];
+const FP_ROWS = [
+  ['fpGrab', 'Déplacer la mini-fenêtre', 'Glisser direct : elle suit ton doigt dès que tu bouges (un simple toucher ouvre toujours le panneau). Appui long : maintiens-la avant de la soulever. Verrouillée : elle reste en place. Au clavier : Alt + flèches.', [['direct', 'Glisser direct'], ['long', 'Appui long'], ['off', 'Verrouillée']]],
+  ['fpSnap', 'Aimantation aux coins', "Après le lâcher, elle file se coller au coin de l'écran le plus proche.", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['fpScope', 'Mémoire de la position', 'Globale : la même place partout. Par écran : chaque écran garde sa place.', [['global', 'Globale'], ['route', 'Par écran']]],
+  ['fpSize', 'Taille', 'Pastille : juste le temps restant. Petite et Moyenne : avec le nom de la phase.', [['medium', 'Moyenne'], ['small', 'Petite'], ['dot', 'Pastille']]],
+  ['fpOpacity', 'Transparence', 'Plus elle est transparente, moins elle gêne quand tu écris au stylet dessous.', [['100', 'Opaque'], ['80', 'Légère'], ['60', 'Moyenne'], ['40', 'Forte']]],
+  ['fpQ', 'Pendant les questions', "Affiche ou masque le minuteur pendant un entraînement.", [['show', 'Visible'], ['hide', 'Masquée']]],
+  ['fpExam', 'Pendant un examen blanc', "Affiche ou masque le minuteur pendant un examen (toujours masqué en simulation concours).", [['show', 'Visible'], ['hide', 'Masquée']]],
+];
+const rowsHTML = (rows, P) => rows.map(([k, label, desc, opts]) => `<div class="setrow"><span class="lb">${esc(label)}</span><p class="desc">${esc(desc)}</p>${seg('p-' + k, opts, P[k], '', label)}</div>`).join('\n');
+const doudouSetHTML = P => rowsHTML(DD_ROWS, P) + `<div class="setrow"><button type="button" class="btn block big" id="ddreset">${ic('move')}Remettre Doudou à sa place</button></div>`;
+const focusSetHTML = P => `<div class="setrow"><span class="lb">Durée du travail</span>${seg('p-focusWork', Focus.WORK.map(m => [String(m), m + ' min']), P.focusWork, '', 'Durée du travail')}</div>
+  <div class="setrow"><span class="lb">Durée de la pause</span>${seg('p-focusBreak', Focus.BREAK.map(m => [String(m), m + ' min']), P.focusBreak, '', 'Durée de la pause')}</div>
+  ${rowsHTML(FP_ROWS, P)}<div class="setrow"><button type="button" class="btn block big" id="fpreset">${ic('move')}Remettre la mini-fenêtre à sa place</button></div>`;
+function bindPrefRows(v) {
+  for (const [k] of [...DD_ROWS, ...FP_ROWS]) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); if (k.startsWith('dd')) Doudou.place(currentRoute(), S.session); else Focus.render(); }); }
+  for (const k of ['focusWork', 'focusBreak']) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, x => setPref(k, x)); }
+  const d = v.querySelector('#ddreset'); if (d) d.onclick = () => { Doudou.resetPos(); toast('Doudou est revenu à sa place'); };
+  const f = v.querySelector('#fpreset'); if (f) f.onclick = () => { Focus.resetPos(); Focus.render(); toast('Mini-fenêtre remise à sa place'); };
+}
+const reportsSetHTML = () => Reports.settingsHTML();
+const SET_TABS = [['general', 'Général', 'settings'], ['apparence', 'Apparence', 'palette'], ['animations', 'Animations', 'bolt'], ['lecture', 'Lecture', 'eye'], ['doudou', 'Doudou', 'heart'], ['focus', 'Focus', 'clock'],
+  ['sons', 'Sons et ouverture', 'bell'], ['donnees', 'Synchro et sauvegarde', 'sync'], ['signal', 'Signalements', 'flag'], ['avance', 'Avancé', 'lock']];
+const setHead = (t, sub = 'propre à cet appareil') => `<div class="ghead"><span>${t}</span>${sub ? `<span>${sub}</span>` : ''}</div>`;
+function viewSettings(arg) {
   const v = $('#view'), n = scorables().length, P = S.prefs;
-  v.innerHTML = `<div class="page"><h1>Réglages</h1>
-    <section class="grp"><div class="ghead"><span>Apparence</span><span>propre à cet appareil</span></div>
+  const cur = SET_TABS.some(t => t[0] === arg) ? arg : (SET_TABS.some(t => t[0] === S.setTab) ? S.setTab : 'general'); S.setTab = cur;
+  const pane = (id, html) => `<div class="tabpane" data-tab="${id}" role="tabpanel" ${id === cur ? '' : 'hidden'}>${html}</div>`;
+  v.innerHTML = `<div class="page wide"><h1>Réglages</h1>
+    <div class="setsearch"><input type="search" id="setq" placeholder="Rechercher un réglage (police, sons, 120…)" aria-label="Rechercher un réglage" autocomplete="off"></div>
+    <div class="setlayout"><nav class="settabs" id="settabs" role="tablist" aria-label="Catégories de réglages">${SET_TABS.map(([id, label, icon]) => `<button type="button" class="stab brk" role="tab" data-tab="${id}" aria-selected="${id === cur}">${ic(icon, { size: 20 })}<span>${label}</span></button>`).join('')}</nav>
+    <div class="setbody" id="setbody"><p class="mut setnone" id="setnone" hidden>Aucun réglage ne correspond.</p>
+    ${pane('general', `<section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div>
+      <div class="setrow"><span class="lb">Rétention visée</span><p class="desc">La répétition espacée (FSRS) te refait voir un QCM quand ta probabilité de t'en souvenir tombe à ce niveau. Plus haut = plus de révisions, mémoire plus solide.</p>${seg('pret', [['0.8', '80 %'], ['0.85', '85 %'], ['0.9', '90 %'], ['0.95', '95 %']], String(S.settings.retention || 0.9), '', 'Rétention visée')}</div></section>
+    <section class="grp">${setHead('Icône de l\'app')}
+      <div class="setrow"><span class="lb">Pastille sur l'icône</span><p class="desc">${'setAppBadge' in navigator ? "Le nombre de QCM à revoir s'affiche sur l'icône de l'app installée. Sur iPad, iPadOS demande d'autoriser les notifications pour l'afficher (aucune notification n'est envoyée)." : "Non disponible ici : installe l'app sur l'écran d'accueil (iPadOS 16.4 ou plus récent, ou Safari / Chrome sur Mac)."}</p>
+        ${'setAppBadge' in navigator ? seg('pab', [['off', 'Désactivée'], ['on', 'Activée']], P.appBadge, '', "Pastille sur l'icône") : ''}</div></section>
+    <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 9 et 0 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>`)}
+    ${pane('apparence', `    <section class="grp"><div class="ghead"><span>Apparence</span><span>propre à cet appareil</span></div>
       ${Shop.settingsHTML()}
       <div class="setrow"><span class="lb">Mode</span><p class="desc">Sombre ou clair. Auto suit le réglage de l'iPad ou du Mac. Chaque thème a les deux versions.</p>${seg('pt', [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']], P.theme, '', 'Mode')}</div>
       <div class="setrow${Shop.isClassic() ? '' : ' dis'}" id="accrow"><span class="lb">Couleur d'accent</span><p class="desc">${Shop.isClassic() ? 'Appliquée aux boutons, aux sélections et à la progression.' : 'Réservée au thème Classique : les autres thèmes ont leur propre accent.'}</p>
@@ -1040,37 +1259,42 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Navigation</span><p class="desc">Auto : barre latérale sur grand écran (iPad en paysage, PC), bandeau en bas sinon. Latérale ou horizontale : toujours le même mode.</p>${seg('pn', [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']], P.nav, '', 'Navigation')}</div>
       <div class="setrow"><span class="lb">Menu</span><p class="desc">Masque la barre latérale ou le bandeau du bas pour plus de place. Pour le rappeler : le petit bouton dans le coin, un glissement depuis le bord, ou ${MOD} \\.</p>${seg('pnh', [['off', 'Visible'], ['on', 'Masqué']], P.navHide, '', 'Menu')}</div>
       <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
-      <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
-      <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
-      <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div>
-      <div class="setrow"><span class="lb">Doudou</span><p class="desc">Ton compagnon : sur tous les écrans (jamais pendant un examen ou une simulation), seulement sur l'accueil et les bilans, ou masqué. Son espace : Stats → Doudou.</p>${seg('pdd', [['all', 'Partout'], ['home', 'Accueil et bilans'], ['off', 'Masqué']], P.doudou, '', 'Doudou')}</div>
-      <div class="setrow"><span class="lb">Pastille sur l'icône</span><p class="desc">${'setAppBadge' in navigator ? "Le nombre de QCM à revoir s'affiche sur l'icône de l'app installée. Sur iPad, iPadOS demande d'autoriser les notifications pour l'afficher (aucune notification n'est envoyée)." : "Non disponible ici : installe l'app sur l'écran d'accueil (iPadOS 16.4 ou plus récent, ou Safari / Chrome sur Mac)."}</p>
-        ${'setAppBadge' in navigator ? seg('pab', [['off', 'Désactivée'], ['on', 'Activée']], P.appBadge, '', "Pastille sur l'icône") : ''}</div>
-      ${Shop.codeHTML()}</section>
-    ${syncHTML()}
-    <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
+      <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>`)}
+    ${pane('animations', `<section class="grp">${setHead('Animations')}
+      <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div></section>`)}
+    ${pane('lecture', `    <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Police</span><p class="desc">Pour l'énoncé et les propositions (ou toute l'app, voir plus bas). Toutes fonctionnent hors-ligne.</p>
         <div class="fonts" role="radiogroup" aria-label="Police">${FONTS.map(([id, l, d]) => `<button type="button" class="fnt brk" role="radio" aria-checked="${P.font === id}" data-v="${id}" data-font="${id}"><b>${esc(l)}</b><span>${esc(d)}</span></button>`).join('')}</div>
         <p class="fprev" id="fprev">Le nerf fibulaire commun contourne le col de la fibula.</p></div>
       <div class="setrow"><span class="lb">Taille du texte</span>${seg('pfs', [['s', 'Petite'], ['m', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande'], ['xxl', 'Énorme']], P.fsize, '', 'Taille du texte')}</div>
       <div class="setrow"><span class="lb">Interligne</span>${seg('plh', [['tight', 'Serré'], ['normal', 'Normal'], ['loose', 'Aéré']], P.lh, '', 'Interligne')}</div>
       <div class="setrow"><span class="lb">Appliquer à</span><p class="desc">La taille et l'interligne s'appliquent toujours aux questions. « Toute l'app » change aussi la police des autres écrans.</p>${seg('prs', [['q', 'Questions'], ['all', "Toute l'app"]], P.readScope, '', 'Appliquer la police à')}</div>
-      <div class="setrow"><span class="lb">Brouillon : dessiner au doigt</span><p class="desc">L'Apple Pencil et la souris dessinent toujours. Désactivé, le doigt continue de cocher et de faire défiler pendant que le brouillon est ouvert.</p>${seg('pdf', [['off', 'Désactivé'], ['on', 'Activé']], P.drawFinger, '', 'Dessiner au doigt')}</div></section>
+      <div class="setrow"><span class="lb">Brouillon : dessiner au doigt</span><p class="desc">L'Apple Pencil et la souris dessinent toujours. Désactivé, le doigt continue de cocher et de faire défiler pendant que le brouillon est ouvert.</p>${seg('pdf', [['off', 'Désactivé'], ['on', 'Activé']], P.drawFinger, '', 'Dessiner au doigt')}</div></section>`)}
+    ${pane('doudou', `<section class="grp">${setHead('Doudou')}
+      <div class="setrow"><span class="lb">Doudou</span><p class="desc">Ton compagnon : sur tous les écrans (jamais pendant une simulation concours), seulement sur l'accueil et les bilans, ou masqué. Son espace : menu Doudou.</p>${seg('pdd', [['all', 'Partout'], ['home', 'Accueil et bilans'], ['off', 'Masqué']], P.doudou, '', 'Doudou')}</div>
+      ${doudouSetHTML(P)}</section>`)}
+    ${pane('focus', `<section class="grp">${setHead('Focus')}
+      ${focusSetHTML(P)}</section>`)}
+    ${pane('sons', `<section class="grp">${setHead('Sons')}
+      <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div></section>
     <section class="grp" id="iset"><div class="ghead"><span>Ouverture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Intro à l'ouverture</span><p class="desc">Jouée à chaque lancement de l'app. Flip : montage de cartes qui accélère jusqu'au logo. Pulse : cœur de particules, ECG, choc. Concours : chrono 45:00, 36 cartes, A à E. Aléatoire : une autre à chaque fois. Toucher l'écran ou Échap la passe.</p>${seg('pi', INTRO_OPTS, P.intro, '', "Intro à l'ouverture")}</div>
       <div class="setrow idep"><span class="lb">Durée</span><p class="desc">Complète : environ 8 secondes. Courte : environ 3 secondes, juste l'impact du logo.</p>${seg('pil', [['full', 'Complète'], ['short', 'Courte']], P.introLen, '', 'Durée de l’intro')}</div>
       <div class="setrow idep"><span class="lb">Écran « Toucher pour majorer »</span><p class="desc">Un écran d'attente avant l'intro : ton toucher lance l'intro avec le son dès la première seconde.</p>${seg('pig', [['on', 'Activé'], ['off', 'Désactivé']], P.introGate, '', 'Écran Toucher pour majorer')}</div>
       <div class="setrow idep"><span class="lb">Son de l'intro (hybride)</span><p class="desc">Sans l'écran d'attente, l'intro démarre muette : un premier toucher allume le son, qui arrive pile sur l'impact du logo ; un second toucher passe l'intro. Avec l'écran d'attente, le son joue dès le début. Coupé si Sons est désactivé ou si l'iPad est en mode silencieux.</p>${seg('pis', [['on', 'Activé'], ['off', 'Désactivé']], P.introSound, '', 'Son de l’intro')}</div>
-      <div class="setrow"><button type="button" class="btn block big" id="iprev">${ic('bolt')}Aperçu de l'intro</button></div></section>
-    <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div>
-      <div class="setrow"><span class="lb">Rétention visée</span><p class="desc">La répétition espacée (FSRS) te refait voir un QCM quand ta probabilité de t'en souvenir tombe à ce niveau. Plus haut = plus de révisions, mémoire plus solide.</p>${seg('pret', [['0.8', '80 %'], ['0.85', '85 %'], ['0.9', '90 %'], ['0.95', '95 %']], String(S.settings.retention || 0.9), '', 'Rétention visée')}</div></section>
+      <div class="setrow"><button type="button" class="btn block big" id="iprev">${ic('bolt')}Aperçu de l'intro</button></div></section>`)}
+    ${pane('donnees', `    ${syncHTML()}
     <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} sur schéma exclus, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
       <div style="display:grid;gap:12px">${fileBtn('fbase', 'Importer ou mettre à jour la base', '.json,application/json', 'upload')}${fileBtn('fcor', 'Importer des corrections (JSON ou JSONL)', '.json,.jsonl,.txt', 'upload')}</div><div id="prev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Sauvegarde de ta progression</span><p class="desc num">${S.attempts} réponse${plural(S.attempts, '', 's')} enregistrée${plural(S.attempts, '', 's')} sur cet appareil${S.lastBackup ? ', dernière sauvegarde le ' + new Date(S.lastBackup).toLocaleDateString('fr-FR') : ''}. La sauvegarde contient tes réponses, ta répétition espacée, tes notes, ton historique de sessions et (si tu veux) la base de QCM. L'iPad et le PC ne partagent rien : exporte d'un côté, puis importe en « Fusionner » de l'autre. Supprimer l'icône ou vider Safari efface tout.</p>
-      <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
-    <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
+      <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>`)}
+    ${pane('signal', `${reportsSetHTML()}`)}
+    ${pane('avance', `<section class="grp">${setHead('Accès', '')}
+      ${Shop.codeHTML()}</section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
-    <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 7</p></div>`;
+        <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
+    </div></div></div>`;
+  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v);
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
   bindSeg($('#pi'), x => { setPref('intro', x); syncIntro(); }); bindSeg($('#pil'), x => setPref('introLen', x)); bindSeg($('#pig'), x => setPref('introGate', x)); bindSeg($('#pis'), x => setPref('introSound', x));
@@ -1163,7 +1387,7 @@ async function exportBackup(includeBase = true) {
 }
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
-  return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], doudou: (await DB.kvGet('doudou')) || null,
+  return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
     plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 } };
 }
 async function exportCSV() {
@@ -1202,7 +1426,7 @@ async function previewBackup(file) {
 /* ---------- palette et raccourcis ---------- */
 function commands() {
   const has = S.items.length > 0, c = [];
-  const nav = (id, label, icon, k) => c.push({ label, icon, keys: [MOD, k], words: 'aller ouvrir ecran', run: () => go(id) });
+  const nav = (id, label, icon, k) => c.push({ label, icon, keys: k ? [MOD, k] : undefined, words: 'aller ouvrir ecran', run: () => go(id) });
   if (has) {
     c.push({ label: 'Lancer la séance du jour', icon: 'exam', keys: ['S'], words: 'revoir demarrer', run: () => { go('home'); setTimeout(() => { const b = $('#daily'); if (b && !b.disabled) b.click(); else toast('Aucun QCM à traiter.'); }, 0); } });
     c.push({ label: 'Démarrer un examen blanc', icon: 'exam', words: 'chrono concours', run: () => go('exam') });
@@ -1212,10 +1436,14 @@ function commands() {
   c.push({ label: 'Ouvrir le groupe', icon: 'group', words: 'classement course amis collegues', run: () => go('group') });
   if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : 'Synchronisation impossible pour le moment') });
   c.push({ label: 'Ouvrir mes statistiques', icon: 'stats', words: 'stats graphique progression', run: () => go('stats') });
+  c.push({ label: 'Affronter un boss de chapitre', icon: 'boss', words: 'combat defi chapitre coffre', run: () => go('boss') });
+  c.push({ label: 'Ouvrir mes coffres et mes gels de série', icon: 'gift', words: 'recompense loot gel serie', run: () => go('rewards') });
+  c.push({ label: 'Signaler un bug ou une idée', icon: 'flag', words: 'bug erreur probleme suggestion feedback', run: () => go('settings/signal') });
+  if (S.session && document.body.dataset.route === 'q' && S.session.list[S.session.i]) c.push({ label: 'Signaler une erreur dans ce QCM', icon: 'flag', words: 'flag drapeau erreur correction enonce', run: () => Reports.openFlag(S.session.list[S.session.i].id) });
   c.push({ label: 'Ouvrir l\'historique des sessions', icon: 'stats', words: 'reprendre supprimer sessions', run: () => go('stats/history') });
   c.push({ label: 'Exporter la progression', icon: 'download', words: 'sauvegarde backup', run: () => exportBackup(true) });
   c.push({ label: 'Exporter mes réponses (CSV)', icon: 'download', words: 'tableur excel donnees', run: exportCSV });
-  c.push({ label: 'Importer une base de QCM', icon: 'upload', words: 'fichier json', run: () => { go('settings'); setTimeout(() => { const b = $('#p-fbase'); if (b) b.focus(); }, 30); } });
+  c.push({ label: 'Importer une base de QCM', icon: 'upload', words: 'fichier json', run: () => { go('settings/donnees'); setTimeout(() => { const b = $('#p-fbase'); if (b) b.focus(); }, 30); } });
   c.push({ label: 'Voir les raccourcis clavier', icon: 'keyboard', keys: ['?'], words: 'aide', run: () => ov.openHelp() });
   [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']].forEach(([v, l]) => c.push({ label: `Thème : ${l}`, icon: 'settings', words: 'apparence couleur', run: () => { setPref('theme', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']].forEach(([v, l]) => c.push({ label: `Navigation : ${l}`, icon: 'settings', words: 'menu barre', run: () => { setPref('nav', v); if (currentRoute() === 'settings') viewSettings(); } }));
@@ -1225,7 +1453,7 @@ function commands() {
   [['on', 'activés'], ['off', 'désactivés']].forEach(([v, l]) => c.push({ label: `Sons ${l}`, icon: 'settings', words: 'son audio bruit', run: () => { setPref('sound', v); if (currentRoute() === 'settings') viewSettings(); } }));
   c.push({ label: "Revoir l'intro d'ouverture", icon: 'bolt', words: 'animation ouverture opening flip pulse concours', run: () => previewIntro() });
   INTRO_OPTS.forEach(([v, l]) => c.push({ label: `Intro à l'ouverture : ${l}`, icon: 'settings', words: 'animation ouverture opening', run: () => { setPref('intro', v); if (currentRoute() === 'settings') viewSettings(); } }));
-  c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
+  c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
   if (has) { c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
@@ -1233,13 +1461,13 @@ function commands() {
   c.push({ label: S.prefs.homeStyle === 'launcher' ? 'Accueil classique' : 'Accueil en lanceur (tuiles animées)', icon: 'home', words: 'accueil tuiles lanceur menu', run: () => { setPref('homeStyle', S.prefs.homeStyle === 'launcher' ? 'classic' : 'launcher'); if (currentRoute() === 'home') viewHome(); } });
   c.push({ label: 'Mon profil (photo, bannière, statut)', icon: 'group', words: 'avatar pfp banniere statut profil gif dessin', run: () => go('profile') });
   c.push({ label: 'Mode focus (minuteur)', icon: 'clock', words: 'pomodoro concentration minuteur pause', run: openFocus });
-  c.push({ label: "Ouvrir l'espace de Doudou", icon: 'heart', words: 'compagnon mascotte accessoires garde robe', run: () => go('stats/doudou') });
-  c.push({ label: 'Voir mes quêtes', icon: 'gift', words: 'missions defis quete', run: () => go('stats/rewards') });
+  c.push({ label: "Ouvrir l'espace de Doudou", icon: 'heart', words: 'compagnon mascotte accessoires garde robe', run: () => go('doudou') });
+  c.push({ label: 'Voir mes quêtes', icon: 'gift', words: 'missions defis quete', run: () => go('rewards') });
   c.push(...Shop.commands());
   return c;
 }
 const SHORTCUTS = () => [
-  { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Écran précédent ou suivant (tactile)', keys: ['Glisser ← →'] }, { label: 'Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages', keys: [MOD, '1 à 7'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C S G R'] }] },
+  { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Écran précédent ou suivant (tactile)', keys: ['Glisser ← →'] }, { label: 'Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages', keys: [MOD, '1 à 7'] }, { label: 'Récompenses, Boutique, Doudou', keys: [MOD, '8 9 0'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C S M B D P G R'] }] },
   { group: 'Accueil', rows: [{ label: 'Lancer la séance', keys: ['↵'] }, { label: 'Lancer la séance (alternative)', keys: ['S'] }, { label: 'Entraînement', keys: ['T'] }, { label: 'Examen blanc', keys: ['E'] }] },
   { group: 'Question', rows: [{ label: 'Cocher une proposition', keys: ['A', 'B', 'C', 'D', 'E'] }, { label: 'Barrer une proposition (ou appui long, clic droit)', keys: ['Maj', 'A à E'] }, { label: 'Surligneur', keys: ['H'] }, { label: 'Brouillon', keys: ['W'] }, { label: 'Certitude : doute, moyen, sûr', keys: ['1', '2', '3'] }, { label: 'Valider, puis question suivante', keys: ['↵'] }, { label: 'Question précédente ou suivante (examen)', keys: ['←', '→'] }, { label: 'Ma page TutAnat (après correction)', keys: ['P'] }, { label: 'Quitter', keys: ['Échap'] }] },
   { group: 'Palette', rows: [{ label: 'Naviguer, exécuter, fermer', keys: ['↑', '↓', '↵', 'Échap'] }] },
@@ -1305,7 +1533,7 @@ document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey, key = e.key || '';
   if (!typing && !mod && Learn.tfKey(e)) return;
   if (mod && !e.altKey && key.toLowerCase() === 'k') { e.preventDefault(); ov.openPalette(); return; }
-  if (mod && !e.altKey && /^[1-7]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
+  if (mod && !e.altKey && /^[0-9]$/.test(key)) { const n = NAV.find(x => x[3] === key); if (n) { e.preventDefault(); go(n[0]); return; } }
   if (mod && !e.altKey && key === '\\') { e.preventDefault(); setNavHidden(S.prefs.navHide !== 'on'); return; }
   if (typing || mod || e.altKey || e.repeat) return;
   const r = currentRoute();
@@ -1357,6 +1585,14 @@ function markPause(on) {
   if (s.sim && on && document.body.dataset.route === 'q') { s.sim.leaves = (s.sim.leaves || 0) + 1; if (s.sim.cur) { const now = Date.now(); s.sim.t[s.sim.cur] = (s.sim.t[s.sim.cur] || 0) + (now - (s.sim.enter || now)); s.sim.enter = now; } }
   s.pausedAt = on ? Date.now() : null; saveExam();
 }
+// Contexte joint à un signalement de QCM : chapitre, bloc, source, ta réponse, la correction, l'écran.
+function qctxFor(id) {
+  const it = S.byId.get(id), s = S.session, c = { scr: document.body.dataset.route || '' };
+  if (it) { if (it.tut && it.tut.ch) c.ch = it.tut.ch; if (it.blk) c.b = it.blk; if (it.src) c.src = it.src; if (Array.isArray(it.key)) c.ok = it.key; }
+  if (s && s.list) { const i = s.list.findIndex(x => x.id === id), a = i >= 0 && s.ans && s.ans[i]; if (a && a.picked && a.picked.length) c.y = [...a.picked]; }
+  const st = S.stats.get(id); if (st && st.last != null) c.last = st.last;
+  return c;
+}
 window.addEventListener('hashchange', route);
 (async () => {
   try { S.prefs = cleanPrefs(JSON.parse(localStorage.getItem('qcm-prefs') || '{}')); } catch (e) { /* valeurs par défaut */ }
@@ -1372,27 +1608,29 @@ window.addEventListener('hashchange', route);
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
   Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}. Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
+  Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '8', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
+  Reports.start();
   Duel.init({ S, DB, $, esc, ic, toast, fmt, seg, bindSeg, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
     pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
   Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
-  Focus.init({ S, DB, ic, seg, bindSeg, setPref, openPanel: openFocus,
+  Focus.init({ S, DB, ic, seg, bindSeg, setPref, reduced: M.reduced, openPanel: openFocus,
     onDone: e => { if (e.type === 'work') { celebrate('Session de focus terminée', `${e.mins} min · fais une vraie pause`, 'focus'); checkQuests(); checkBadges(); } else celebrate('Pause terminée', 'On repart pour une session ?', 'focus'); FX.buzz([30, 60, 30]); FX.chime('level'); Doudou.react('party'); } });
   Print.init({ S, DB, $, esc, ic, go, fmt });
-  Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download,
+  Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
     onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
-  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => S.questsDone || [], onPurchase: () => {},
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests)], onPurchase: () => {},
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
-    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal,
+    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, extraRewards: box => renderLootSection(box), doudouName: () => Doudou.data().name || 'Doudou',
     doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); await DB.kvSet('showcaseTs', Date.now()); Cloud.scheduleSync(1500); Sync.schedule(5000); },
     predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
   appReady(); Learn.warmIndex(); updateAppBadge();

@@ -9,22 +9,27 @@ const F = { period: 30, mode: 'all', metric: 'n', allCh: false };        // filt
 const H = { status: 'all', mode: 'all', selecting: false, sel: new Set(), withAnswers: false, armed: '' }; // historique
 let token = 0;
 
-const MODES = [['all', 'Tous les modes'], ['daily', 'Séance du jour'], ['train', 'Entraînement'], ['errors', "Carnet d'erreurs"], ['exam', 'Examen']];
+const MODES = [['all', 'Tous les modes'], ['daily', 'Séance du jour'], ['train', 'Entraînement'], ['errors', "Carnet d'erreurs"], ['boss', 'Boss de chapitre'], ['exam', 'Examen']];
 const fmtWhen = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const pct = x => (x == null ? '—' : Math.round(x * 100) + ' %');
 
 export async function viewStats(arg) {
   const my = ++token, v = C.$('#view'); H.armed = '';
-  const tab = ['history', 'rewards', 'shop', 'doudou'].includes(arg) ? arg : 'overview';
-  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['rewards', 'Récompenses'], ['shop', 'Boutique'], ['doudou', 'Doudou'], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
+  const tab = arg === 'history' ? 'history' : 'overview';
+  v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
   C.bindSeg(C.$('#st-tab'), t => C.go(t === 'overview' ? 'stats' : 'stats/' + t));
   if (tab === 'history') return renderHistory(C.$('#st-body'));
-  if (tab === 'rewards') return renderRewards(C.$('#st-body'));
-  if (tab === 'shop') return C.shopView(C.$('#st-body'));
-  if (tab === 'doudou') return C.doudouView(C.$('#st-body'));
   const attempts = await C.DB.getAll('attempts');
   if (my !== token || document.body.dataset.route !== 'stats') return;
   renderOverview(C.$('#st-body'), attempts);
+}
+
+// Récompenses, Boutique et Doudou ont chacun leur entrée dans le menu (ils étaient des onglets de Stats).
+const SECTIONS = { rewards: ['Récompenses', box => renderRewards(box)], shop: ['Boutique', box => C.shopView(box)], doudou: [null, box => C.doudouView(box)] };
+export function viewSection(kind) {
+  const [title, render] = SECTIONS[kind], v = C.$('#view');
+  v.innerHTML = `<div class="page wide"><h1>${C.esc(title || C.doudouName())}</h1><div id="st-body"></div></div>`;
+  render(C.$('#st-body'));
 }
 
 /* ---------- vue d'ensemble ---------- */
@@ -208,6 +213,7 @@ function renderRewards(box) {
     await C.saveShowcase([...cur]); renderRewards(box);
   });
   renderQuests(box.querySelector('#rwq'));
+  if (C.extraRewards) C.extraRewards(box);
 }
 async function renderQuests(el) {
   const { g, prog, done } = await C.questsState(); if (!el.isConnected) return;

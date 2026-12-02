@@ -88,12 +88,12 @@ export function startPreview(id) {
 export function endPreview(reapply = true) {
   clearInterval(K.pvTimer); K.pvTimer = 0;
   const was = !!K.preview; K.preview = null; banner(null);
-  if (was && reapply) { C.applyPrefs(); if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop(); }
+  if (was && reapply) { C.applyPrefs(); if (C.currentRoute() === 'shop' && document.getElementById('shop')) renderShop(); }
 }
 // Aperçu interrompu : début d'une question ou d'un examen, app en arrière-plan, sortie de l'éditeur.
 export function onRoute(view) {
   if (view === 'q') endPreview();
-  if (K.editing && view !== 'stats') { K.editing = null; endPreview(); }
+  if (K.editing && view !== 'shop') { K.editing = null; endPreview(); }
   BG.setDim(view === 'q');
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && K.preview && !K.editing) endPreview(); });
@@ -102,10 +102,29 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 export async function useSkin(id) {
   if (id !== 'classic' && !resolve(id)) return C.toast('Ce thème n\'est pas encore débloqué.');
   await C.setPref('skin', id); C.toast(id === 'classic' ? 'Thème Classique' : `Thème « ${nameOf(id)} » appliqué`);
-  if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop();
+  if (C.currentRoute() === 'shop' && document.getElementById('shop')) renderShop();
 }
 const nameOf = id => (id.startsWith('c-') ? (K.custom.find(c => c.id === id) || {}).name : (T.byId(id) || {}).name) || 'Thème';
 export const buyItem = id => purchase(id);
+export const freezesBought = () => K.purchases.filter(p => T.isFreezeId(p.id)).length;
+// Gel de série : achat avec des pièces (au plus FREEZE_MAX en réserve, vérifié par l'appelant). Renvoie true si acheté.
+export async function buyFreeze() {
+  if (K.busy) return false; K.busy = true;
+  try {
+    const id = 'freeze-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), w = wallet(), r = T.canBuy(id, { purchases: K.purchases, earned: w.earned, badges: w.badges });
+    if (!r.ok) { C.toast(r.reason === 'coins' ? `Il te manque ${r.missing} pièce${r.missing > 1 ? 's' : ''}.` : 'Achat impossible.'); return false; }
+    const next = T.buy(id, K.purchases);
+    try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); C.toast("Achat impossible : rien n'a été débité."); return false; }
+    K.purchases = next; C.onPurchase && C.onPurchase(); return true;
+  } finally { K.busy = false; }
+}
+// Objet offert (coffre) : ajouté aux achats pour 0 pièce, une seule fois.
+export async function grantItem(id) {
+  if (!T.byId(id) || T.owns(id, K.purchases)) return false;
+  const next = [...K.purchases, { id, price: 0, ts: Date.now() }];
+  try { await C.DB.kvSet('purchases', next); } catch (e) { console.error(e); return false; }
+  K.purchases = next; C.onPurchase && C.onPurchase(); return true;
+}
 async function purchase(id, fromPreview = false) {
   if (K.busy) return false; K.busy = true;
   try {
@@ -119,7 +138,7 @@ async function purchase(id, fromPreview = false) {
     C.celebrate(`Débloqué : ${t.name}`, id === 'editor' ? 'Crée ton premier thème dans la boutique.' : 'Appliqué tout de suite. À changer dans Réglages → Apparence.', 'badge');
     if (fromPreview) endPreview(false);
     if (id !== 'editor') await C.setPref('skin', id); else C.applyPrefs();
-    if (C.currentRoute() === 'stats' && document.getElementById('shop')) renderShop();
+    if (C.currentRoute() === 'shop' && document.getElementById('shop')) renderShop();
     return true;
   } finally { K.busy = false; }
 }
@@ -158,7 +177,7 @@ function drawThumbs(root) {
   root.querySelectorAll('canvas[data-scene]').forEach(cv => { const t = T.byId(cv.dataset.id); BG.thumb(cv, cv.dataset.scene, m === 'light' ? 'day' : 'night', t ? t[m] : null); });
 }
 
-/* ---------- écran Boutique (Stats → Boutique) ---------- */
+/* ---------- écran Boutique (menu Boutique) ---------- */
 const FILTERS = [['all', 'Tous'], ['static', 'Non animés'], ['anim', 'Animés'], ['legend', 'Légendaires']];
 const TIER_CLS = { common: 'c', rare: 'r', epic: 'e', legend: 'l', classic: 'k' };
 export function view(box) { box.innerHTML = '<div id="shop"></div>'; renderShop(); }
@@ -329,7 +348,7 @@ export function bindSettings(root, rerender) {
     box.addEventListener('click', e => { const b = e.target.closest('.skn'); if (!b) return; box.querySelectorAll('.skn').forEach(x => x.setAttribute('aria-checked', String(x === b))); useSkin(b.dataset.skin).then(rerender); });
     box.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...box.querySelectorAll('.skn')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length].focus(); });
   }
-  const gs = root.querySelector('#goshop'); if (gs) gs.onclick = () => C.go('stats/shop');
+  const gs = root.querySelector('#goshop'); if (gs) gs.onclick = () => C.go('shop');
   const inp = root.querySelector('#ucode'), go = root.querySelector('#ucode-go');
   if (inp && go) { const run = async () => { const v = inp.value; inp.value = ''; if (v.trim() && await tryCode(v) === true) rerender(); }; go.onclick = run; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); run(); } }; }
   const offb = root.querySelector('#ucode-off'); if (offb) offb.onclick = async () => { await disableCode(); rerender(); };
@@ -337,8 +356,8 @@ export function bindSettings(root, rerender) {
 
 /* ---------- palette de commandes ---------- */
 export function commands() {
-  const c = [{ label: 'Ouvrir la boutique de thèmes', icon: 'coin', words: 'theme pieces acheter debloquer magasin', run: () => C.go('stats/shop') }];
-  c.push({ label: 'Entrer un code', icon: 'lock', words: 'code debloquer', run: () => { C.go('settings'); setTimeout(() => { const i = document.getElementById('ucode'); if (i) i.focus(); }, 60); } });
+  const c = [{ label: 'Ouvrir la boutique de thèmes', icon: 'coin', words: 'theme pieces acheter debloquer magasin', run: () => C.go('shop') }];
+  c.push({ label: 'Entrer un code', icon: 'lock', words: 'code debloquer', run: () => { C.go('settings/avance'); setTimeout(() => { const i = document.getElementById('ucode'); if (i) i.focus(); }, 60); } });
   for (const t of T.THEMES) if (owns(t.id)) c.push({ label: `Thème : ${t.name}`, icon: 'palette', words: 'apparence couleur fond', run: () => useSkin(t.id) });
   if (owns('editor')) for (const k of K.custom) c.push({ label: `Thème : ${k.name}`, icon: 'palette', words: 'apparence perso', run: () => useSkin(k.id) });
   return c;

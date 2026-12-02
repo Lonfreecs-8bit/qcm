@@ -1,5 +1,6 @@
 // Mode focus : minuteur travail / pause (25 / 5 par défaut, longue pause de 15 min toutes les 4 sessions). Sans son d'ambiance.
 // L'état du minuteur reste sur l'appareil (survit à un rechargement) ; les sessions terminées sont enregistrées (journal, synchronisé).
+import * as Drag from './drag.js';
 let C = null;
 export const init = ctx => { C = ctx; };
 const K = { st: null, timer: 0 };
@@ -38,13 +39,28 @@ export function left() { if (!running()) return 0; return K.st.paused ? K.st.lef
 // Pastille du minuteur (barre latérale ou en haut de l'écran) et panneau de commande.
 export function render() {
   let pill = document.getElementById('focuspill');
-  const show = running() && !document.body.classList.contains('sim');
-  if (!show) { if (pill) pill.remove(); const sf = document.getElementById('sidefocus'); if (sf) sf.innerHTML = ''; return; }
+  const P = C.S.prefs, route = document.body.dataset.route || '', exam = route === 'q' && C.S.session && C.S.session.mode === 'exam';
+  const hide = (route === 'q' && !exam && P.fpQ === 'hide') || (exam && P.fpExam === 'hide');
+  const show = running() && !document.body.classList.contains('sim') && !hide;
+  if (!show) { if (pill) { if (K.drag) K.drag.destroy(); K.drag = null; pill.remove(); } const sf = document.getElementById('sidefocus'); if (sf) sf.innerHTML = ''; return; }
   const st = K.st, l = left(), p = 1 - l / (st.mins * 60000), label = st.phase === 'work' ? 'Focus' : 'Pause';
   const html = `<span class="fp-ring" style="--p:${p.toFixed(3)}"></span><b>${label}</b><span class="num">${mmss(l)}</span>${st.paused ? '<small>en pause</small>' : ''}`;
-  if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.id = 'focuspill'; pill.className = 'focuspill'; pill.onclick = () => C.openPanel(); document.body.appendChild(pill); }
-  pill.className = 'focuspill ' + st.phase + (st.paused ? ' paused' : ''); pill.innerHTML = html; pill.setAttribute('aria-label', `${label} : ${mmss(l)} restantes`);
+  if (!pill) {
+    pill = document.createElement('button'); pill.type = 'button'; pill.id = 'focuspill'; pill.className = 'focuspill'; pill.onclick = () => C.openPanel(); document.body.appendChild(pill);
+    pill.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown');
+    K.drag = Drag.draggable(pill, {
+      id: 'focus', margin: 8, mode: () => C.S.prefs.fpGrab || 'direct', snap: () => C.S.prefs.fpSnap !== 'off', corners: true, physics: () => 'inertia',
+      perRoute: () => C.S.prefs.fpScope === 'route', route: () => document.body.dataset.route || '', reduced: () => C.reduced(), reserveBottom: Drag.bottomBar,
+      avoid: () => document.getElementById('ddf'),
+    });
+    K.route = null;
+  }
+  ['work', 'break', 'long'].forEach(c => pill.classList.toggle(c, st.phase === c)); pill.classList.toggle('paused', !!st.paused); pill.innerHTML = html; pill.setAttribute('aria-label', `${label} : ${mmss(l)} restantes`);
+  pill.dataset.size = P.fpSize || 'medium'; pill.style.opacity = String(((+P.fpOpacity || 100) / 100) * (st.paused ? 0.75 : 1));
+  if (K.drag && K.route !== route) { K.route = route; K.drag.restore(); }
 }
+// Remet la mini-fenêtre à sa place d'origine (réglage « Remettre à sa place »).
+export function resetPos() { if (K.drag) K.drag.reset(); else Drag.resetStored('focus'); }
 export function panelHTML() {
   const { ic, seg } = C, st = K.st, c = cfg();
   const run = running();
