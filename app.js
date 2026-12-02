@@ -21,6 +21,7 @@ import * as Shop from './shop.js';
 import * as ColorUI from './colorui.js';
 import * as Errors from './errors.js';
 import * as ComboUI from './comboui.js';
+import { longestRun } from './combo.js';
 import * as GachaUI from './gachaui.js';
 import * as GuideUI from './guideui.js';
 import * as Guide from './guide.js';
@@ -341,7 +342,7 @@ async function load() {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
   S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
-  await ColorUI.load(toast); await Errors.init(DB); ComboUI.init({ prefs: () => S.prefs }); await ComboUI.load(DB);
+  ColorUI.setRestore(() => Shop.applyCosmetics()); await ColorUI.load(toast); await Errors.init(DB); ComboUI.init({ prefs: () => S.prefs }); await ComboUI.load(DB);
   // Passage à FSRS (une seule fois) : l'état de chaque QCM est recalculé en rejouant tout l'historique.
   if ((await DB.kvGet('srs')) !== 'fsrs-1') {
     const all = await DB.getAll('attempts');
@@ -497,6 +498,7 @@ function syncHTML() {
       <div class="setrow"><span class="lb">Ton code de synchro</span><p class="desc">À saisir sur l'autre appareil (ou envoie-lui le lien par AirDrop). C'est la seule clé de tes données en ligne : garde-le pour toi.</p>
         <p class="synccode num" id="synccode">${SYNC_UI.show ? esc(Sync.showCode(st.code)) : '••••-••••-••••-••••-••••'}</p>
         <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="syncshow">${SYNC_UI.show ? 'Masquer' : 'Afficher'}</button><button type="button" class="btn" id="synclink">${ic('upload', { size: 18 })}Envoyer le lien</button></div></div>
+      <div class="setrow"><span class="lb">Tester la connexion</span><p class="desc">Vérifie que le serveur répond et mesure le temps de réponse. Rien n'est envoyé ni modifié.</p><div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" id="synctest">Tester</button><span class="num" id="synctestout" aria-live="polite"></span></div></div>
       <div class="setrow"><span class="lb">Arrêter</span><div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="syncoff">Désactiver sur cet appareil</button><button type="button" class="btn ko" id="syncerase">Effacer la copie en ligne</button></div></div>`
     : `<div class="setrow"><p class="desc">Tes réponses, sessions, notes, thèmes, quêtes et Doudou passent automatiquement de l'iPad au Mac. Tout est chiffré sur l'appareil avec un code que toi seul connais : le serveur ne voit que des données illisibles. La base de QCM, elle, ne part jamais en ligne.</p>
         <button type="button" class="btn pri big block" id="syncnew">${ic('sync', { size: 20 })}Activer : créer un code</button></div>
@@ -504,9 +506,14 @@ function syncHTML() {
 }
 function bindSync(v) {
   const $$ = id => v.querySelector('#' + id), rer = () => { const y = scrollY; viewSettings(); scrollTo(0, y); };
-  const run = async (p, okMsg) => { try { const r = await p; S.syncSt = await Sync.state(); if (r && r.ok === false && S.syncSt.error) toast(Sync.errorText(S.syncSt.error)); else if (okMsg) toast(okMsg); } catch (e) { toast(e.message === 'code' ? 'Code invalide : 20 caractères.' : 'Synchro impossible.'); } rer(); };
+  const run = async (p, okMsg) => { try { const r = await p; S.syncSt = await Sync.state(); if (r && r.ok === false && S.syncSt.error) toast(Sync.errorText(S.syncSt.error)); else if (okMsg) toast(okMsg); } catch (e) { toast(e.message === 'code' ? 'Code invalide : 20 caractères.' : Errors.text(Errors.classify(e, 'SYN'))); } rer(); };
   if ($$('syncnew')) $$('syncnew').onclick = () => { SYNC_UI.show = true; run(Sync.enable(Sync.newCode()), 'Synchro activée : saisis ce code sur ton autre appareil.'); };
   if ($$('syncjoin')) $$('syncjoin').onclick = () => { const c = $$('synccodein').value; if (!Sync.validCode(c)) return toast('Code invalide : 20 caractères.'); S.syncPrefill = null; run(Sync.enable(c), 'Appareils reliés.'); };
+  if ($$('synctest')) $$('synctest').onclick = async () => {
+    const out = $$('synctestout'), btn = $$('synctest'); btn.disabled = true; out.textContent = 'Test en cours…';
+    const r = await Sync.ping(); btn.disabled = false;
+    out.innerHTML = r.ok ? (r.ms > 2500 ? `<b class="koc">Serveur joignable mais lent : ${r.ms} ms.</b> Relance schema.sql si la synchro échoue.` : `<b class="okc">Serveur joignable : ${r.ms} ms.</b>`) : `<b class="koc">${esc(Errors.text(r.code))}</b> ${esc(Errors.describe(r.code).fix)}`;
+  };
   if ($$('syncnow')) $$('syncnow').onclick = () => run(Sync.syncNow(), 'Synchronisé');
   if ($$('syncshow')) $$('syncshow').onclick = () => { SYNC_UI.show = !SYNC_UI.show; rer(); };
   if ($$('synclink')) $$('synclink').onclick = async () => {
@@ -1214,7 +1221,7 @@ function viewResult() {
   if (!s) return go('home');
   const done = s.ans.map((a, k) => ({ a, it: s.list[k], k })).filter(x => x.a.done);
   const sum = done.reduce((t, x) => t + x.a.score, 0);
-  const perfect = done.filter(x => x.a.score === 1).length;
+  const perfect = done.filter(x => x.a.score === 1).length, chain = s.mode === 'exam' ? 0 : longestRun(done.map(x => x.a.score));
   const xp = done.reduce((t, x) => t + (x.a.xp != null ? x.a.xp : xpFor(x.a.score)), 0);
   const byB = {};
   done.forEach(x => { const o = (byB[x.it.blk] ||= { sum: 0, n: 0 }); o.sum += x.a.score; o.n++; });
@@ -1223,7 +1230,7 @@ function viewResult() {
   v.innerHTML = `<div class="page wide fit"><div class="fit-head"><h1>${s.mode === 'exam' ? "Résultat de l'examen" : 'Bilan'}</h1></div>
     <div class="fill resgrid"><div class="hcol">
       <section class="grp"><div class="pad2 res-top"><div class="bigscore"><span id="tot">${fmt(sum)}</span><small> / ${done.length}</small></div>
-        <div class="res-meta"><p class="num"><b>${perfect}</b> parfait${plural(perfect, '', 's')} · <b>${wrong.length}</b> à revoir${mins != null ? ` · ${mins} min` : ''}</p>
+        <div class="res-meta"><p class="num"><b>${perfect}</b> parfait${plural(perfect, '', 's')} · <b>${wrong.length}</b> à revoir${chain >= 3 ? ` · chaîne <b>×${chain}</b>${chain >= ComboUI.state().best && chain >= 5 ? ' (record)' : ''}` : ''}${mins != null ? ` · ${mins} min` : ''}</p>
         ${s.fromHistory ? '' : `<p class="xpline"><span class="xpg num" id="xpg">+${xp} XP</span>${levelChip(true)}</p>`}</div></div></section>
       ${s.boss ? bossBanner(s) : ''}<div id="chesthost"></div>
       ${s.race ? '<section class="grp" id="racerank"><div class="ghead"><span>Course</span></div></section>' : ''}
@@ -1513,7 +1520,7 @@ const readJSON = async f => JSON.parse(await f.text());
 
 async function previewBase(file) {
   if (!file) return;
-  let doc; try { doc = await readJSON(file); } catch { return toast('Fichier illisible (JSON invalide).'); }
+  let doc; try { doc = await readJSON(file); } catch (e) { Errors.log('E-IMP-FORMAT', 'json'); return toast('Fichier illisible (JSON invalide). ' + Errors.text('E-IMP-FORMAT')); }
   const r = validateBase(doc), box = $('#prev') || $('#view');
   const sc = r.items.filter(scorable).length, dup = r.items.filter(i => S.byId.has(i.id)).length;
   const html = `<div class="grp" id="pv"><div class="pad2"><h3>Aperçu avant import</h3>
@@ -1834,9 +1841,21 @@ window.addEventListener('hashchange', route);
   try { await Focus.load(); } catch (e) { console.error(e); }
   checkQuests(); refreshTipCtx();
   if (!intro) { updateFoot(); route(); }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller; // un contrôleur existait déjà : le prochain changement est une mise à jour
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) showUpdateBar(); });
+  }
 })();
 
+// Nouvelle version installée en arrière-plan : on le dit et on laisse recharger d'un clic (jamais de rechargement forcé en pleine question).
+function showUpdateBar() {
+  if (document.getElementById('updbar')) return;
+  const b = document.createElement('div'); b.id = 'updbar'; b.className = 'updbar'; b.setAttribute('role', 'status');
+  b.innerHTML = `<span>Nouvelle version installée.</span><button type="button" class="btn pri" id="updgo">Recharger</button><button type="button" class="linkbtn" id="updlater">Plus tard</button>`;
+  document.body.appendChild(b);
+  b.querySelector('#updgo').onclick = () => location.reload(); b.querySelector('#updlater').onclick = () => b.remove();
+}
 // Erreurs inattendues : consignées (code + lieu, sans donnée personnelle) dans le journal des erreurs.
 window.addEventListener('error', e => { Errors.log('E-APP-JS', `${e.message || ''} ${String(e.filename || '').split('/').pop()}:${e.lineno || 0}`); });
 window.addEventListener('unhandledrejection', e => { const c = Errors.classify(e.reason, 'GEN'); Errors.log(c === 'E-GEN-UNKNOWN' ? 'E-APP-PROMISE' : c, String((e.reason && (e.reason.message || e.reason.code)) || e.reason || '')); });

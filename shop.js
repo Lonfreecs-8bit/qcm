@@ -1,6 +1,7 @@
 // Boutique de thèmes : solde de pièces, achats, aperçu de 15 s, thème actif, éditeur de thèmes perso, code personnel.
 // Les achats et les thèmes perso suivent la sauvegarde ; le thème actif et le code restent propres à chaque appareil.
 import * as T from './themes.js';
+import { suggest as sugHarm } from './suggest.js';
 import * as BG from './bgfx.js';
 import * as Layers from './layers.js';
 import * as Studio from './studio.js';
@@ -366,6 +367,7 @@ function renderBase(box, top) {
     <div class="setrow"><span class="lb">Couleurs</span><p class="desc">Chaque mode a ses propres couleurs : choisis le mode à régler (l'aperçu suit). Le texte reste toujours lisible, les nuances sont calculées pour toi.</p>
       ${C.seg('ce-cm', [['dark', 'Mode sombre'], ['light', 'Mode clair']], cm, '', 'Mode à régler')}
       <div class="cpick"><label><input id="ce-bg" type="color" value="${esc(seed.bg)}"><span>Fond</span></label><label><input id="ce-acc" type="color" value="${esc(seed.acc)}"><span>Accent</span></label></div>
+      <div class="setrow" style="padding:0;border:0"><span class="lb2">Harmonies automatiques d'après le fond</span><div class="bcgrid" id="ce-harm" role="group" aria-label="Harmonies d'accent">${sugHarm(seed.bg, seed.acc).map((h, i) => `<button type="button" class="bcp" data-harm="${i}" title="${esc(h.name)}"><span class="bcsw"><i style="background:${h.barTrack}"></i><i style="background:${h.acc}"></i></span><span>${esc(h.name)}</span></button>`).join('')}</div></div>
       ${cm === 'light' && e.lt ? '<button type="button" class="btn" id="ce-ltauto" style="margin-top:8px">Clair calculé automatiquement</button>' : cm === 'light' ? '<p class="mut" style="margin:8px 0 0">Clair calculé automatiquement d\'après le sombre. Change une couleur pour le régler à la main.</p>' : ''}
       ${fixed ? `<p class="alert">L'accent a été ajusté pour que le texte reste lisible.</p>` : ''}
       ${sugs ? `<p class="lb2" style="margin-top:14px">Palettes assorties à ton image <small class="mut">(sombre et clair, chacune calibrée)</small></p><div class="sugs">${sugs}</div>` : e.image ? '<p class="mut" style="margin-top:12px">Recherche des palettes assorties…</p>' : ''}</div>
@@ -382,6 +384,7 @@ function renderBase(box, top) {
   const setSeed = (k, v) => { if (cm === 'light') { e.lt = { ...ltSeed(e), [k]: v }; } else e[k] = v; };
   $('#ce-bg').oninput = ev => { K.pmode = cm; setSeed('bg', ev.target.value.toUpperCase()); live(); };
   $('#ce-acc').oninput = ev => { K.pmode = cm; setSeed('acc', ev.target.value.toUpperCase()); live(); };
+  box.querySelectorAll('#ce-harm [data-harm]').forEach(b => b.onclick = () => { const h = sugHarm(seed.bg, seed.acc)[+b.dataset.harm]; snapHist(e); K.pmode = cm; setSeed('acc', h.acc); live(); top(); C.toast('Harmonie « ' + h.name + ' » appliquée'); });
   $('#ce-bg').onchange = $('#ce-acc').onchange = () => top(); // le sélecteur est fermé : on met à jour les avertissements et les pastilles, sans perdre la position
   const la = $('#ce-ltauto'); if (la) la.onclick = () => { e.lt = null; live(); top(); };
   const fr = $('#ce-from'); if (fr) fr.onchange = () => { const t = T.allThemes().find(x => x.id === fr.value); if (!t) return; snapHist(e);

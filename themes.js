@@ -223,6 +223,8 @@ export function checkPalette(p, mode) {
   need(p.tx, p.bg, 4.5, 'texte / fond'); need(p.tx, p.s1, 4.5, 'texte / carte'); need(p.tx, p.s2, 4.5, 'texte / bouton');
   need(p.mut, p.s1, 4.5, 'texte secondaire / carte'); need(p.mut, p.bg, 4.5, 'texte secondaire / fond');
   need(p.on, p.acc, 4.5, 'texte du bouton principal'); need(p.acc, p.s1, 3, 'accent / carte');
+  if (p.bar) { need(p.bar, p.s1, 3, 'barre de progression / carte'); if (p.bt) need(p.bar, p.bt, 3, 'barre / piste'); }
+  if (p.cb) need(p.cb, p.s1, 3, 'combo / carte');
   need(p.ok || st.ok, p.s1, 3, 'vert / carte'); need(p.ko || st.ko, p.s1, 3, 'rouge / carte'); need(p.wa || st.wa, p.s1, 3, 'ambre / carte');
   return out;
 }
@@ -275,7 +277,8 @@ export function resolveSkin(id, { purchases = [], unlockAll = false, custom = []
 export function cssVars(p, mode) {
   const st = STATUS[mode];
   return { '--bg': p.bg, '--s1': p.s1, '--s2': p.s2, '--line': p.line, '--line2': p.line2, '--tx': p.tx, '--mut': p.mut, '--dim': p.dim, '--acc': p.acc, '--on-acc': p.on,
-    '--ok': p.ok || st.ok, '--ko': p.ko || st.ko, '--wa': p.wa || st.wa };
+    '--ok': p.ok || st.ok, '--ko': p.ko || st.ko, '--wa': p.wa || st.wa,
+    '--bar': p.bar || '', '--bar-track': p.bt || '', '--combo': p.cb || '' }; // vides = retrait de la variable : l'interface retombe sur l'accent et le trait
 }
 
 /* ---------- code personnel ---------- */

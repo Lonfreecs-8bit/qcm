@@ -95,3 +95,41 @@ test('sauvegarde : barColors et réglages enregistrés exportés puis importés 
   const hostile = planImport({ ...doc, barColors: { hue: 'x', roles: { bar: '<script>' }, ts: 1e15 }, barPresets: [{ id: '<x>', name: 5 }] }, local, 'merge').ops;
   assert.equal(hostile.find(o => o.key === 'barPresets'), undefined);
 });
+
+/* ---------- éditeur de thèmes : barre, piste, combo dans la palette d'un thème ---------- */
+import * as Studio from '../studio.js';
+import * as T from '../themes.js';
+import { PRESETS as PRE } from '../suggest.js';
+Studio.init({ T });
+const baseTheme = (bg, acc) => ({ id: 'c-test1234', name: 'Test', bg, acc, intensity: 70, blur: 0 });
+function lisible(e) { const out = []; for (const m of ['dark', 'light']) { const p = T.paletteOf(e)[m]; out.push(...T.checkPalette({ ...p, ok: p.ok, wa: p.wa, ko: p.ko }, m).map(x => m + ' ' + x)); } return out; }
+
+test('thème : barre, piste et combo gardés, valeurs invalides jetées, variables CSS prêtes', () => {
+  const c = T.cleanCustom({ ...baseTheme('#101820', '#FF8A3C'), ov: { dark: { bar: '#00ff00', bt: '#222222', cb: '#ff00aa', evil: '#000000' }, light: { bar: 'vert', cb: '#112233' } } });
+  assert.deepEqual(c.ov.dark, { bar: '#00FF00', bt: '#222222', cb: '#FF00AA' }); assert.deepEqual(c.ov.light, { cb: '#112233' });
+  const v = T.cssVars(T.paletteOf(c).dark, 'dark'); assert.equal(v['--bar'], '#00FF00'); assert.equal(v['--bar-track'], '#222222'); assert.equal(v['--combo'], '#FF00AA');
+  const none = T.cssVars(T.paletteOf(baseTheme('#101820', '#FF8A3C')).dark, 'dark'); assert.equal(none['--bar'], ''); assert.equal(none['--combo'], '');
+  assert.ok(T.checkPalette({ ...T.paletteOf(c).dark, bar: '#101820' }, 'dark').some(x => /barre/.test(x)));
+});
+test('éditeur : harmonies et modèles donnent un thème lisible dans les deux modes, 7 harmonies × 300 fonds', () => {
+  const r = rnd(4242);
+  for (let i = 0; i < 300; i++) {
+    for (let h = 0; h < 7; h++) {
+      const e = baseTheme(hex(r), hex(r)), mode = r() < 0.5 ? 'dark' : 'light', hue = toHsl(T.paletteOf(e)[mode].acc)[0] + [180, 30, -30, 120, -120, 150, 0][h];
+      Studio.fillRoles(e, mode, hue, true); const c = T.cleanCustom(e); assert.ok(c, 'thème accepté');
+      assert.deepEqual(lisible(c).filter(x => x.startsWith(mode)), [], `fond ${e.bg} mode ${mode} harmonie ${h}`);
+    }
+  }
+});
+test('éditeur : 24 modèles appliqués à des thèmes de départ variés, tous lisibles et acceptés', () => {
+  const r = rnd(7);
+  for (const x of PRE) for (let i = 0; i < 6; i++) { const e = baseTheme(hex(r), hex(r)); e.layers = null; Studio.applyPreset(e, x); const c = T.cleanCustom(e); assert.ok(c, x.id); assert.equal(c.bg, x.bg.toUpperCase()); assert.deepEqual(lisible(c), [], x.id + ' ' + x.bg); assert.ok(c.ov.dark.bar && c.ov.light.bt && c.ov.dark.cb, x.id); }
+});
+test('éditeur : « compléter » ne touche pas aux couleurs déjà choisies', () => {
+  const e = baseTheme('#101820', '#FF8A3C'); e.ov = { dark: { bar: '#00FF00' } };
+  Studio.fillRoles(e, 'dark', 30, false, true); assert.equal(e.ov.dark.bar, '#00FF00'); assert.ok(e.ov.dark.bt && e.ov.dark.cb && e.ov.dark.ok);
+});
+test('profil et prix : les nouvelles clés comptent comme des couleurs retouchées', async () => {
+  const V = await import('../themev2.js'), a = T.cleanCustom({ ...baseTheme('#101820', '#FF8A3C') }), b = T.cleanCustom({ ...baseTheme('#101820', '#FF8A3C'), ov: { dark: { bar: '#00FF00', bt: '#222222', cb: '#FF00AA' } } });
+  assert.equal(V.profile(b).ov - V.profile(a).ov, 3); assert.ok(V.priceBreakdown(b).price >= V.priceBreakdown(a).price);
+});

@@ -3,6 +3,7 @@
 import * as K from './combo.js';
 import * as FX from './fx.js';
 import { reduced } from './motion.js';
+import * as Doudou from './doudou.js';
 
 let P = () => ({}), st = K.initial(), ac = null, pill = null, live = null, hideT = 0, DBref = null, rng = Math.random;
 export const init = ({ prefs, random } = {}) => { if (prefs) P = prefs; if (random) rng = random; };
@@ -22,11 +23,11 @@ function noise(t, dur, freq, q, gain) {
 }
 const voices = {
   pluck(n, t) { // attaque vive, harmonique, déclin court, léger glissando vers le bas : une corde de koto
-    const f = n.f, o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
-    o.type = 'triangle'; o2.type = 'sine'; o.frequency.setValueAtTime(f * 1.012, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.06); o2.frequency.value = f * 2;
+    const pk = FX.packInfo(), f = n.f * (pk ? pk.mul : 1), o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter(), dec = pk && pk.short ? 0.3 : 0.55; // le pack de sons équipé colore le koto
+    o.type = pk ? pk.wave : 'triangle'; o2.type = 'sine'; o.frequency.setValueAtTime(f * 1.012, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.06); o2.frequency.value = f * 2;
     lp.type = 'lowpass'; lp.frequency.setValueAtTime(Math.min(6000, f * 9), t); lp.frequency.exponentialRampToValueAtTime(f * 2.2, t + 0.4);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2 * n.g, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-    o.connect(lp); o2.connect(lp); lp.connect(g).connect(ac.destination); o.start(t); o2.start(t); o.stop(t + 0.6); o2.stop(t + 0.6);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2 * n.g, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+    o.connect(lp); o2.connect(lp); lp.connect(g).connect(ac.destination); o.start(t); o2.start(t); o.stop(t + dec + 0.05); o2.stop(t + dec + 0.05);
     noise(t, 0.02, f * 3, 1.5, 0.05 * n.g);
   },
   taiko(n, t) { // tambour : sinus qui chute et souffle bref
@@ -85,7 +86,9 @@ export function onAnswer(score, burstEl) {
     paint(ev); play(ev);
     if (!reduced()) {
       if (ev.tier) { stamp(ev.tier); FX.buzz(ev.tier.n >= 10 ? 40 : 20); }
-      if ((ev.tier || ev.fortune) && burstEl) FX.burstFrom(burstEl, { n: ev.tier ? 60 : 26, colors: ev.fortune && !ev.tier ? ['#FFD36E', '#FFFFFF', '#FFC1D6'] : ['#FFC1D6', '#FFFFFF', '#FF8FB1', '#FFD36E'] });
+      if ((ev.tier || ev.fortune) && burstEl) FX.burstFrom(burstEl, { n: ev.tier ? 60 : 26, colors: FX.styleColors() || (ev.fortune && !ev.tier ? ['#FFD36E', '#FFFFFF', '#FFC1D6'] : ['#FFC1D6', '#FFFFFF', '#FF8FB1', '#FFD36E']) }); // l'effet équipé donne ses couleurs
+    }
+    if (ev.tier) { try { Doudou.react(ev.tier.n >= 10 ? 'party' : 'perfect'); } catch (e) { /* Doudou masqué */ }
     }
   } else if (ev.type === 'shield') { play(ev); paint({ ...ev, tier: null }); live.textContent = 'Garde utilisée : ta chaîne continue'; }
   else if (ev.type === 'break') { play(ev); ended(ev); }

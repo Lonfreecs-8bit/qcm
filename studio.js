@@ -1,6 +1,7 @@
 // Studio de thèmes : l'éditeur étendu. Onglets : Fond (dans shop.js), Palette, Style, Couches, Pixel art, Prix et publication.
 // Le thème édité (e) est un objet v2 (themev2.js) modifié sur place ; live() l'applique tout de suite à l'app entière.
 import * as V from './themev2.js';
+import { suggest as harmonies, build as buildPal, toHsl, PRESETS, HARMONIES } from './suggest.js';
 import * as PX from './pixel.js';
 import { decodeGif } from './gifdec.js';
 
@@ -18,25 +19,48 @@ const num = (id, label, v, min, max, suffix = '') => `<label class="lb2" for="${
 const chip = (cls, attrs, label) => `<button type="button" class="chip2 ${cls}" ${attrs}>${label}</button>`;
 
 /* ================= palette ================= */
-const KEYS = [['bg', 'Fond'], ['s1', 'Carte'], ['s2', 'Bouton'], ['line', 'Trait'], ['line2', 'Trait fort'], ['tx', 'Texte'], ['mut', 'Texte discret'], ['dim', 'Texte très discret'], ['acc', 'Accent'], ['on', 'Texte sur accent'], ['ok', 'Réussite'], ['wa', 'Alerte'], ['ko', 'Erreur']];
+const KEYS = [['bg', 'Fond'], ['s1', 'Carte'], ['s2', 'Bouton'], ['line', 'Trait'], ['line2', 'Trait fort'], ['tx', 'Texte'], ['mut', 'Texte discret'], ['dim', 'Texte très discret'], ['acc', 'Accent'], ['on', 'Texte sur accent'], ['ok', 'Réussite'], ['wa', 'Alerte'], ['ko', 'Erreur'], ['bar', 'Barre de progression'], ['bt', 'Piste de la barre'], ['cb', 'Combo']];
 function paletteTab(pane, e, hooks) {
   const { esc, ic } = C, mode = ST.pmode || 'dark', pal = C.T.paletteOf(e)[mode], ov = (e.ov && e.ov[mode]) || {}, st = C.T.STATUS ? C.T.STATUS[mode] : {};
-  const val = k => pal[k] || st[k] || '#000000', pp = { ...pal, ok: val('ok'), wa: val('wa'), ko: val('ko') };
+  const val = k => pal[k] || (k === 'bar' || k === 'cb' ? pal.acc : k === 'bt' ? pal.line : st[k]) || '#000000', pp = { ...pal, ok: val('ok'), wa: val('wa'), ko: val('ko') };
+  const hz = harmonies(pal.bg, pal.acc), sw = q => `<span class="bcsw"><i style="background:${q.barTrack}"></i><i style="background:${q.bar}"></i></span>`;
   const issues = C.T.checkPalette(pp, mode);
   pane.innerHTML = `<section class="grp"><div class="ghead"><span>Palette complète</span>${C.seg('pe-mode', [['dark', 'Sombre'], ['light', 'Clair']], mode, '', 'Mode')}</div>
+    <div class="setrow"><span class="lb">Suggestions automatiques</span><p class="desc">À partir du fond actuel (mode ${mode === 'dark' ? 'sombre' : 'clair'}) : choisis une harmonie et tout est recalculé (accent, barre de progression, piste, combo, réussite, alerte, erreur), toujours lisible. Tu peux ensuite retoucher chaque couleur.</p>
+      <div class="bcgrid" id="pe-harm" role="group" aria-label="Harmonies de couleurs">${hz.map((h, i) => `<button type="button" class="bcp" data-harm="${i}" title="${esc(h.name)}">${sw(h)}<span>${esc(h.name)}</span></button>`).join('')}</div>
+      <div class="row" style="gap:10px;margin:10px 0"><button type="button" class="btn" id="pe-complete">${ic('bolt', { size: 18 })}Compléter les couleurs manquantes</button></div>
+      <span class="lb">Modèles</span><p class="desc" style="margin-top:4px">Un modèle règle le fond et toutes les couleurs, dans les deux modes. Tu peux ensuite tout retoucher.</p>
+      <div class="bcgrid" id="pe-pre" role="group" aria-label="Modèles de palettes">${PRESETS.map(x => `<button type="button" class="bcp" data-pre="${x.id}" title="${esc(x.name)}">${sw(x)}<span>${esc(x.name)}</span></button>`).join('')}</div></div>
     <div class="setrow"><p class="desc">Chaque couleur est calculée d'après le fond et l'accent, mais tu peux la retoucher (un point indique les couleurs que tu as modifiées). Un thème n'est mis en vente que si les deux modes restent lisibles.</p>
       <div class="palgrid">${KEYS.map(([k, l]) => `<label class="palc ${ov[k] ? 'mod' : ''}"><input type="color" data-k="${k}" value="${esc(val(k))}"><span>${l}</span>${ov[k] ? `<button type="button" class="chip2" data-reset="${k}" aria-label="Rétablir ${esc(l)}">↺</button>` : ''}</label>`).join('')}</div>
       <div class="row" style="gap:10px;margin-top:12px"><button type="button" class="btn" id="pe-reset">Tout rétablir (${mode === 'dark' ? 'sombre' : 'clair'})</button></div></div>
-    <div class="setrow"><span class="lb">Aperçu</span><div class="palprev" id="pe-prev" style="${prevVars(pp)}"><div class="pp-card"><b>Titre de carte</b><p>Texte courant, <span class="pp-mut">texte discret</span> et <span class="pp-dim">très discret</span>.</p><div class="row" style="gap:8px"><span class="pp-btn">Bouton</span><span class="pp-acc">Principal</span><span class="pp-ok">Réussi</span><span class="pp-wa">Alerte</span><span class="pp-ko">Erreur</span></div></div></div></div>
+    <div class="setrow"><span class="lb">Aperçu</span><div class="palprev" id="pe-prev" style="${prevVars(pp)}"><div class="pp-card"><b>Titre de carte</b><p>Texte courant, <span class="pp-mut">texte discret</span> et <span class="pp-dim">très discret</span>.</p><div class="row" style="gap:8px"><span class="pp-btn">Bouton</span><span class="pp-acc">Principal</span><span class="pp-ok">Réussi</span><span class="pp-wa">Alerte</span><span class="pp-ko">Erreur</span></div><div class="pp-bar"><i></i></div><span class="pp-combo"><b>良</b> ×7</span></div></div></div>
     <div class="setrow"><span class="lb">Lisibilité (${mode === 'dark' ? 'sombre' : 'clair'})</span>${issues.length ? `<ul class="issues">${issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul><button type="button" class="btn" id="pe-fix">${ic('bolt', { size: 18 })}Corriger automatiquement</button>` : '<p class="okc" style="margin:0">Tout est lisible.</p>'}</div></section>`;
+  const redo = msg => { hooks.live(); paletteTab(pane, e, hooks); if (msg) C.toast(msg); };
+  pane.querySelectorAll('[data-harm]').forEach(b => b.onclick = () => { const h = HARMONIES[+b.dataset.harm], hue = toHsl(pal.acc)[0] + h.off; fillRoles(e, mode, hue, true); redo(`Harmonie « ${h.name} » appliquée (${mode === 'dark' ? 'sombre' : 'clair'})`); });
+  pane.querySelector('#pe-complete').onclick = () => { for (const m of ['dark', 'light']) fillRoles(e, m, toHsl(C.T.paletteOf(e)[m].acc)[0], false, true); redo('Couleurs manquantes complétées'); };
+  pane.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const x = PRESETS.find(y => y.id === b.dataset.pre); applyPreset(e, x); redo(`Modèle « ${x.name} » appliqué`); });
   C.bindSeg(pane.querySelector('#pe-mode'), m => { ST.pmode = m; if (hooks.previewMode) hooks.previewMode(m); else paletteTab(pane, e, hooks); });
   pane.querySelectorAll('input[type=color][data-k]').forEach(inp => { inp.oninput = () => { e.ov = e.ov || {}; (e.ov[mode] ||= {})[inp.dataset.k] = inp.value.toUpperCase(); liveSoon(hooks); const pv = pane.querySelector('#pe-prev'); if (pv) pv.style.cssText = prevVars2(C.T.paletteOf(e)[mode], mode); }; inp.onchange = () => paletteTab(pane, e, hooks); });
   pane.querySelectorAll('[data-reset]').forEach(b => b.onclick = e2 => { e2.preventDefault(); delete e.ov[mode][b.dataset.reset]; if (!Object.keys(e.ov[mode]).length) delete e.ov[mode]; if (!Object.keys(e.ov).length) e.ov = null; hooks.live(); paletteTab(pane, e, hooks); });
   pane.querySelector('#pe-reset').onclick = () => { if (e.ov) { delete e.ov[mode]; if (!Object.keys(e.ov).length) e.ov = null; } hooks.live(); paletteTab(pane, e, hooks); };
   const fix = pane.querySelector('#pe-fix'); if (fix) fix.onclick = () => { autoFix(e, mode); hooks.live(); paletteTab(pane, e, hooks); C.toast('Couleurs ajustées pour rester lisibles'); };
 }
-function prevVars2(p, mode) { const st = (C.T.STATUS || {})[mode] || {}; return `--b:${p.bg};--s1:${p.s1};--s2:${p.s2};--l:${p.line};--tx:${p.tx};--mu:${p.mut};--di:${p.dim};--ac:${p.acc};--on:${p.on};--ok:${p.ok || st.ok};--wa:${p.wa || st.wa};--ko:${p.ko || st.ko}`; }
+function prevVars2(p, mode) { const st = (C.T.STATUS || {})[mode] || {}; return `--b:${p.bg};--s1:${p.s1};--s2:${p.s2};--l:${p.line};--tx:${p.tx};--mu:${p.mut};--di:${p.dim};--ac:${p.acc};--on:${p.on};--ok:${p.ok || st.ok};--wa:${p.wa || st.wa};--ko:${p.ko || st.ko};--bar:${p.bar || p.acc};--bt:${p.bt || p.line};--cb:${p.cb || p.acc}`; }
 function prevVars(p) { return prevVars2(p, ST.pmode || 'dark'); }
+// Règle, pour un mode, les couleurs d'après une teinte : accent (si demandé), barre, piste, combo, réussite, alerte, erreur. Tout est calculé sur le fond et la carte réels du thème.
+export function fillRoles(e, mode, hue, withAcc, onlyMissing = false) {
+  const pal = C.T.paletteOf(e)[mode], b = buildPal(pal.bg, hue, { card: pal.s1 }), cur = (e.ov && e.ov[mode]) || {};
+  const set = (k, v) => { if (onlyMissing && cur[k]) return; e.ov = e.ov || {}; (e.ov[mode] ||= {})[k] = v; };
+  if (withAcc) { set('acc', b.acc); set('on', b.on); }
+  set('bar', b.bar); set('bt', b.barTrack); set('cb', b.combo); set('ok', b.ok); set('wa', b.wa); set('ko', b.ko);
+  autoFix(e, mode);
+}
+// Modèle : fond et accent du thème (les deux modes sont recalculés) puis toutes les couleurs d'état.
+export function applyPreset(e, x) {
+  e.bg = x.bg; e.lt = null; e.ov = null; e.acc = buildPal(x.bg, x.hue).acc;
+  for (const m of ['dark', 'light']) fillRoles(e, m, x.hue, false);
+}
 // Corrige les paires illisibles en éclaircissant ou assombrissant la couleur retouchée.
 export function autoFix(e, mode) {
   const T = C.T, p = { ...T.paletteOf(e)[mode] }, st = T.STATUS[mode], set = (k, v) => { e.ov = e.ov || {}; (e.ov[mode] ||= {})[k] = v; p[k] = v; };
@@ -45,6 +69,8 @@ export function autoFix(e, mode) {
   ensure('tx', p.bg, 4.5, fg); ensure('tx', p.s1, 4.5, fg); ensure('tx', p.s2, 4.5, fg); ensure('mut', p.s1, 4.5, fg); ensure('mut', p.bg, 4.5, fg);
   ensure('acc', p.s1, 3, fg); if (T.contrast(p.on, p.acc) < 4.5) set('on', T.contrast('#000000', p.acc) >= T.contrast('#FFFFFF', p.acc) ? '#000000' : '#FFFFFF');
   for (const k of ['ok', 'ko', 'wa']) ensure(k, p.s1, 3, fg);
+  if (p.bar) { ensure('bar', p.s1, 3, fg); if (p.bt && T.contrast(p.bar, p.bt) < 3) set('bt', T.ensureContrast(p.bt, p.bar, 3, dark ? '#000000' : '#FFFFFF')); if (p.bt && T.contrast(p.bar, p.bt) < 3) set('bar', T.ensureContrast(p.bar, p.bt, 3, fg)); }
+  if (p.cb) ensure('cb', p.s1, 3, fg);
 }
 
 /* ================= style ================= */

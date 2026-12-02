@@ -27,7 +27,7 @@ function randomTheme(r, i) {
   if (layers.length) base.layers = layers;
   if (r() < 0.4) base.shape = { r: Math.floor(r() * 4), bw: 1 + Math.floor(r() * 3), sh: Math.floor(r() * 4), gl: Math.floor(r() * 4) };
   if (r() < 0.4) base.type = { h: pick(r, ['inter', 'serif', null]), b: pick(r, ['lexend', null]), w: pick(r, [0, 500, 800]) };
-  if (r() < 0.5) base.ov = { dark: { bg: hex(), acc: hex(), tx: hex() }, ...(r() < 0.5 ? { light: { acc: hex() } } : {}) };
+  if (r() < 0.5) base.ov = { dark: { bg: hex(), acc: hex(), tx: hex(), ...(r() < 0.5 ? { bar: hex(), bt: hex(), cb: hex() } : {}) }, ...(r() < 0.5 ? { light: { acc: hex(), ...(r() < 0.5 ? { bar: hex() } : {}) } } : {}) };
   return cleanCustom(base);
 }
 

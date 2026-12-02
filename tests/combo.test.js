@@ -64,3 +64,8 @@ test('sons : gamme japonaise, notes qui montent puis restent dans une plage douc
   assert.ok(soundPlan({ type: 'break', n: 0, lost: 8 }).every(p => p.g <= 0.5), 'fin de chaîne : son bas et doux');
   assert.equal(soundPlan({ type: 'shield', n: 7 }).length, 1);
 });
+
+import { longestRun } from '../combo.js';
+test('bilan : plus longue suite de réponses parfaites', () => {
+  assert.equal(longestRun([]), 0); assert.equal(longestRun(null), 0); assert.equal(longestRun([1, 1, 0.5, 1, 1, 1, 0, 1]), 3); assert.equal(longestRun([0, 0.9, 0]), 0); assert.equal(longestRun([1, 1, 1, 1]), 4);
+});

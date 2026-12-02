@@ -51,3 +51,15 @@ test('taille de la copie : texte lisible, limite sous celle du serveur, erreur t
   assert.equal(sizeText(0), ''); assert.equal(sizeText(300), '1 Ko'); assert.equal(sizeText(2048), '2 Ko'); assert.equal(sizeText(3.5 * 1048576), '3,5 Mo');
   assert.ok(LIMIT_CHARS < 16000000); assert.match(errorText('too_big'), /E-SYN-BIG/); assert.match(errorText('timeout'), /E-SYN-57014/); assert.equal(errorText(null), '');
 });
+
+import { init as syncInit, ping } from '../sync.js';
+test('test de connexion : durée mesurée, aucune écriture, codes d\'erreur lisibles', async () => {
+  const calls = [];
+  syncInit({ DB: { kvGet: async () => null, kvSet: async () => {} }, rpc: async (fn, args) => { calls.push([fn, args]); return { rev: 0 }; } });
+  const ok = await ping(); assert.equal(ok.ok, true); assert.ok(ok.ms >= 0);
+  assert.equal(calls.length, 1); assert.equal(calls[0][0], 'qcm_sync_get'); assert.match(calls[0][1].p_box, /^[0-9a-f]{64}$/); assert.ok(calls[0][1].p_auth.length >= 32);
+  syncInit({ DB: { kvGet: async () => null, kvSet: async () => {} }, rpc: async () => { throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }); } });
+  assert.deepEqual(await ping(), { ok: false, code: 'E-SYN-57014' });
+  syncInit({ DB: { kvGet: async () => null, kvSet: async () => {} }, rpc: async () => { throw Object.assign(new Error('Could not find the function public.qcm_sync_get'), { code: 'PGRST202' }); } });
+  assert.equal((await ping()).code, 'E-SRV-OLD');
+});

@@ -13,14 +13,18 @@ const cssHex = name => { const v = getComputedStyle(root()).getPropertyValue(nam
 export const readBg = () => cssHex('--bg') || rgbToHex(getComputedStyle(document.body).backgroundColor) || cleanHex(null);
 const readCard = () => cssHex('--s1'), readAcc = () => cssHex('--acc') || '#6FD3FF';
 const compute = () => colorVars(C, readBg(), readCard(), readAcc());
-const sig = () => readBg() + '|' + readCard() + '|' + readAcc() + '|' + JSON.stringify(C);
+const sig = () => readBg() + '|' + readCard() + '|' + readAcc() + '|' + JSON.stringify(C) + '|' + ['--bar', '--bar-track', '--combo', '--ok', '--ko', '--wa'].map(v => root().style.getPropertyValue(v)).join(',');
 
-// Auto : on retire seulement nos propres variables, jamais celles du thème (qui vivent dans les feuilles de style ou sur d'autres éléments).
+// Auto : on retire seulement les variables posées par nous (celles du thème, posées par shop.js, sont rétablies quand on cède la place).
+let mine = [], restore = null;
+export const setRestore = fn => { restore = fn; };
 export function apply() {
-  const d = root();
-  for (const v of ALL_VARS) d.style.removeProperty(v);
-  if (colorsActive(C)) { for (const [k, val] of Object.entries(compute().vars)) d.style.setProperty(k, val); }
-  lastSig = sig(); paintUi();
+  const d = root(), want = colorsActive(C) ? compute().vars : {};
+  const dropped = mine.filter(k => !(k in want));
+  for (const k of mine) d.style.removeProperty(k);
+  if (dropped.length && restore) restore(); // un rôle repasse en auto : le thème reprend sa valeur
+  for (const [k, val] of Object.entries(want)) d.style.setProperty(k, val);
+  mine = Object.keys(want); lastSig = sig(); paintUi();
 }
 async function commit() { C = { ...C, ts: Date.now() }; apply(); try { await DB.kvSet('barColors', C); } catch (e) { /* l'app reste utilisable sans enregistrement */ } }
 async function saveMine() { try { await DB.kvSet('barPresets', MINE); } catch (e) { /* idem */ } }

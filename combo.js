@@ -72,3 +72,6 @@ export function soundPlan(ev, scale = 'hirajoshi') {
   else if (ev.type === 'break') { plan.push({ f: freqOf(3, 0, scale), t: 0, k: 'pluck', g: 0.45 }, { f: freqOf(0, 0, scale), t: 0.16, k: 'pluck', g: 0.4 }); }
   return plan;
 }
+
+// Plus longue suite de réponses parfaites dans une liste de notes (bilan d'une séance).
+export function longestRun(scores) { let best = 0, cur = 0; for (const s of scores || []) { if (s >= 1) { cur++; if (cur > best) best = cur; } else cur = 0; } return best; }
