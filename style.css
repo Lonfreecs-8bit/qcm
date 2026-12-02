@@ -1252,3 +1252,9 @@ html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 2
 .bcsave { display: flex; gap: 10px; margin: 8px 0 12px; } .bcsave input { flex: 1; min-width: 0; }
 .bclist { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .bcm { display: flex; align-items: center; gap: 6px; } .bcm .bcp { flex: 1; width: auto; min-width: 0; } .bcnone { grid-column: 1 / -1; margin: 0; }
+
+/* ---------- équiper depuis la révélation du gacha ---------- */
+.gov-eq { min-height: 40px; padding: 6px 14px; font-size: 15px; margin-top: 2px; }
+.gov-eq.hit { animation: goveq .5s var(--ease-out); }
+@keyframes goveq { 0% { transform: scale(1); } 35% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .gov-eq.hit { animation: none; } }

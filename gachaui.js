@@ -36,11 +36,23 @@ function reveal(rec, fresh) {
     <div class="row" style="gap:10px;justify-content:center"><button type="button" class="btn" id="gov-skip" hidden>Tout révéler</button><button type="button" class="btn pri big" id="gov-ok" hidden>Super !</button></div></div>`;
   document.body.appendChild(el);
   const $ = s => el.querySelector(s), grid = $('#gov-g'); let opened = 0;
+  // Équiper tout de suite l'objet gagné (thème, accessoire du doudou, cadre, titre, effet, son). Un objet déjà équipé peut être retiré (retour au réglage par défaut).
+  const EQ = ['theme', 'acc', 'frame', 'title', 'fx', 'sound'], canEq = it => EQ.includes(it.kind), eqOn = it => { try { return !!Shop.isEquipped(it); } catch (e) { return false; } };
+  const eqBtn = (it, i) => { const on = eqOn(it); return `<button type="button" class="btn gov-eq${on ? ' pri' : ''}" data-eq="${i}" aria-pressed="${on}">${on ? 'Équipé' : 'Équiper'}</button>`; };
+  const syncEq = () => grid.querySelectorAll('[data-eq]').forEach(b => { const on = eqOn(items[+b.dataset.eq]); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Équipé' : 'Équiper'; b.classList.toggle('pri', on); b.disabled = false; });
+  grid.addEventListener('click', async e => {
+    const b = e.target.closest('[data-eq]'); if (!b || b.disabled) return; e.stopPropagation();
+    const it = items[+b.dataset.eq], was = eqOn(it); b.disabled = true;
+    try { await Shop.equipItem(it, true); } catch (err) { console.error(err); C.toast('Impossible d\'équiper pour le moment : réessaie depuis la Boutique.'); syncEq(); return; }
+    syncEq();
+    if (!was && eqOn(it)) { b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); FX.chime('badge'); const slot = b.closest('.gov-it'); if (slot) FX.burstFrom(slot, { n: 14, colors: [Cat.RARITY_COLOR[it.tier], '#FFFFFF'] }); C.toast(`« ${it.name} » équipé`); }
+    else if (was) C.toast(`« ${it.name} » retiré`);
+  });
   const done = () => { $('#gov-t').textContent = items.length > 1 ? 'Tirage terminé' : (flags[0] ? 'Nouveau !' : 'Doublon'); $('#gov-skip').hidden = true; const ok = $('#gov-ok'); ok.hidden = false; ok.focus(); if (rec.dup) $('#gov-t').insertAdjacentHTML('afterend', `<p class="gov-dup num">${ic('sparkle', { size: 16 })} +${rec.dup} éclat${rec.dup > 1 ? 's' : ''} grâce aux doublons</p>`); };
   const open = i => {
-    const slot = grid.children[i]; if (!slot || slot.dataset.open) return; slot.dataset.open = '1'; const it = items[i], r = Cat.RARITY_COLOR[it.tier], hi = Cat.rankOf(it.tier) >= 3;
+    const slot0 = grid.children[i]; if (!slot0 || slot0.dataset.open) return; const slot = document.createElement('div'); slot0.replaceWith(slot); slot.dataset.open = '1'; const it = items[i], r = Cat.RARITY_COLOR[it.tier], hi = Cat.rankOf(it.tier) >= 3;
     slot.className = `gov-it ${it.tier} ${flags[i] ? 'new' : 'dup'} open`; slot.style.setProperty('--col', r);
-    slot.innerHTML = `<div class="gov-pv">${previewHTML(it)}</div><b>${esc(it.name)}</b><small><span class="tier ${{ common: 'c', rare: 'r', epic: 'e', legend: 'l', mythic: 'm' }[it.tier]}">${Cat.RARITY_NAME[it.tier]}</span> ${flags[i] ? '<span class="tag gnew">NOUVEAU</span>' : `<span class="tag gnew dupt">+${Cat.SHARDS_GAIN[it.tier]} éclats</span>`}</small>`;
+    slot.innerHTML = `<div class="gov-pv">${previewHTML(it)}</div><b>${esc(it.name)}</b><small><span class="tier ${{ common: 'c', rare: 'r', epic: 'e', legend: 'l', mythic: 'm' }[it.tier]}">${Cat.RARITY_NAME[it.tier]}</span> ${flags[i] ? '<span class="tag gnew">NOUVEAU</span>' : `<span class="tag gnew dupt">+${Cat.SHARDS_GAIN[it.tier]} éclats</span>`}</small>${canEq(it) ? eqBtn(it, i) : ''}`;
     drawAcc(slot); FX.burstFrom(slot, { n: hi ? 50 : 18, colors: [r, '#FFFFFF'] }); FX.chime(Cat.rankOf(it.tier) >= 3 ? 'level' : Cat.rankOf(it.tier) >= 2 ? 'badge' : 'perfect'); if (hi) FX.buzz(30);
     if (++opened === items.length) done();
   };
