@@ -92,8 +92,8 @@ export function planFreeze({ days, inventory, today }) {
 
 /* ---------- fusion (sauvegarde, synchro) ---------- */
 // Par identifiant. Coffre : la version ouverte gagne (la plus ancienne ouverture) ; boss : première victoire, plus de victoires, meilleur score.
-// Types d'enregistrements : c coffre, u gel utilisé, b boss, g tirage du gacha, x échange d'éclats, e étape d'événement réclamée.
-export const KINDS = ['c', 'u', 'b', 'g', 'x', 'e'];
+// Types d'enregistrements : c coffre, u gel utilisé, b boss, g tirage du gacha, r rachat contre des éclats, e étape d'événement réclamée.
+export const KINDS = ['c', 'u', 'b', 'g', 'r', 'e'];
 export function mergeChests(a, b) {
   const m = new Map();
   for (const x of [...(a || []), ...(b || [])]) {
