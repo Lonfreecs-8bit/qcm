@@ -18,6 +18,9 @@ import * as Cloud from './cloud.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
 import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 import * as Shop from './shop.js';
+import * as ColorUI from './colorui.js';
+import * as Errors from './errors.js';
+import * as ComboUI from './comboui.js';
 import * as GachaUI from './gachaui.js';
 import * as GuideUI from './guideui.js';
 import * as Guide from './guide.js';
@@ -62,7 +65,7 @@ const ACCENTS = [ // id, libellé, sombre, clair, texte sur sombre, texte sur cl
   ['graphite', 'Graphite', '#E7E9ED', '#14171C', '#04141C', '#FFFFFF'],
 ];
 const FONTS = [['inter', 'Inter', "La police de l'app"], ['atkinson', 'Atkinson Hyperlegible', 'Lettres très distinctes'], ['dyslexic', 'OpenDyslexic', 'Pensée pour la dyslexie'], ['lexend', 'Lexend', 'Ronde et aérée'], ['serif', 'Literata', 'Façon livre'], ['system', 'Système', "La police de l'iPad ou du Mac"]];
-const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'],
+const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], combo: ['on', 'off'], comboSound: ['on', 'off'], swipe: ['on', 'off'],
   intro: INTRO_OPTS.map(o => o[0]), introLen: ['full', 'short'], introGate: ['on', 'off'], introSound: ['on', 'off'],
   font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
   navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
@@ -71,7 +74,7 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   animFps: ['auto', '120', '60', '30', 'off'], animStyle: ['balanced', 'rich', 'sober'], animQ: ['sober', 'same', 'none'], animTrans: ['on', 'off'], animSpeed: ['normal', 'fast', 'slow'], animMicro: ['on', 'off'],
   animSpring: ['normal', 'soft', 'vivid'], animBg: ['100', '75', '50', '25', '0'], animBattery: ['on', 'off'], animAdapt: ['on', 'off'], animHud: ['off', 'on'],
   fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'], tips: ['on', 'off'] };
-const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
+const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', combo: 'on', comboSound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
   ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on', ddTalk: 'normal', ddAct: 'on', ddSayHome: 'on', ddSayResult: 'on', ddSayQ: 'on', ddSayElse: 'on',
   animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
   fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show', fxStyle: 'default', soundPack: 'default', tips: 'on' };
@@ -114,7 +117,7 @@ function applyPrefs() {
   d.toggleAttribute('data-navhide', p.navHide === 'on'); syncNavShow();
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
-  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); Shop.applyCosmetics();
+  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); Shop.applyCosmetics(); ColorUI.apply();
   applyAnim();
   const light = isLight(), bg = Shop.apply(p, light, M.reduced());
   const m = document.querySelector('meta[name=theme-color]');
@@ -338,6 +341,7 @@ async function load() {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
   S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
+  await ColorUI.load(toast); await Errors.init(DB); ComboUI.init({ prefs: () => S.prefs }); await ComboUI.load(DB);
   // Passage à FSRS (une seule fois) : l'état de chaque QCM est recalculé en rejouant tout l'historique.
   if ((await DB.kvGet('srs')) !== 'fsrs-1') {
     const all = await DB.getAll('attempts');
@@ -440,7 +444,7 @@ function route() {
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
   const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou'), gacha: () => GachaUI.view(), guide: a => GuideUI.view(a) };
   const view = V[name] ? name : 'home';
-  document.body.dataset.route = view;
+  document.body.dataset.route = view; if (view !== 'q') ComboUI.hide();
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
   toggleMore(false); const tm = $('#tabmore'); if (tm) tm.classList.toggle('on', !TAB_MAIN.includes(active));
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -488,7 +492,7 @@ function syncHTML() {
   if (!Cloud.enabled()) return `<section class="grp"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span></div><div class="setrow"><p class="desc">Demande le mode en ligne : renseigne l'adresse et la clé publique de ton projet Supabase dans config.js (voir le README).</p></div></section>`;
   const st = S.syncSt || { on: false };
   return `<section class="grp" id="syncset"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span><span>chiffrée de bout en bout</span></div>
-    ${st.on ? `<div class="setrow"><span class="lb">État</span><p class="desc num" id="syncst">${st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.`} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.</p>
+    ${st.on ? `<div class="setrow"><span class="lb">État</span><p class="desc num" id="syncst">${st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.`}${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.</p>
         <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn pri" id="syncnow">${ic('sync', { size: 18 })}Synchroniser maintenant</button></div></div>
       <div class="setrow"><span class="lb">Ton code de synchro</span><p class="desc">À saisir sur l'autre appareil (ou envoie-lui le lien par AirDrop). C'est la seule clé de tes données en ligne : garde-le pour toi.</p>
         <p class="synccode num" id="synccode">${SYNC_UI.show ? esc(Sync.showCode(st.code)) : '••••-••••-••••-••••-••••'}</p>
@@ -919,8 +923,9 @@ function reward(a, it = {}) {
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
     BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.signal({ streak: streak(S.days), mood: Doudou.moodNow() }); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
-    if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
+    if (a.score === 1) { FX.burstFrom(sc); if (!ComboUI.enabled() || !ComboUI.state().n) FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
     else if (a.score > 0) FX.chime('partial');
+    ComboUI.onAnswer(a.score, sc);
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
   }, M.reduced() ? 0 : 300);
 }
@@ -1366,6 +1371,10 @@ const FP_ROWS = [
   ['fpQ', 'Pendant les questions', "Affiche ou masque le minuteur pendant un entraînement.", [['show', 'Visible'], ['hide', 'Masquée']]],
   ['fpExam', 'Pendant un examen blanc', "Affiche ou masque le minuteur pendant un examen (toujours masqué en simulation concours).", [['show', 'Visible'], ['hide', 'Masquée']]],
 ];
+const CB_ROWS = [
+  ['combo', 'Combos de réponses parfaites', "Une pastille avec une jauge vers le prochain palier (3, 5, 10, 20, 35, 50), un tampon de kanji aux paliers et des pétales de temps en temps. Une erreur sur une chaîne n'est jamais punie : la garde en pardonne une, la fin est annoncée avec douceur. Jamais pendant un examen blanc.", [['on', 'Activés'], ['off', 'Désactivés']]],
+  ['comboSound', 'Sons des combos', 'Gamme japonaise : une note de koto de plus à chaque réponse parfaite, un coup de taiko aux paliers, des clochettes pour la fortune.', [['on', 'Activés'], ['off', 'Désactivés']]],
+];
 const rowsHTML = (rows, P) => rows.map(([k, label, desc, opts]) => `<div class="setrow"><span class="lb">${esc(label)}</span><p class="desc">${esc(desc)}</p>${seg('p-' + k, opts, P[k], '', label)}</div>`).join('\n');
 const doudouSetHTML = P => rowsHTML(DD_ROWS, P) + `<div class="setrow"><button type="button" class="btn block big" id="ddreset">${ic('move')}Remettre Doudou à sa place</button></div>`;
 const focusSetHTML = P => `<div class="setrow"><span class="lb">Durée du travail</span>${seg('p-focusWork', Focus.WORK.map(m => [String(m), m + ' min']), P.focusWork, '', 'Durée du travail')}</div>
@@ -1373,6 +1382,7 @@ const focusSetHTML = P => `<div class="setrow"><span class="lb">Durée du travai
   ${rowsHTML(FP_ROWS, P)}<div class="setrow"><button type="button" class="btn block big" id="fpreset">${ic('move')}Remettre la mini-fenêtre à sa place</button></div>`;
 function bindPrefRows(v) {
   for (const [k] of [...DD_ROWS, ...FP_ROWS]) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); if (k.startsWith('dd')) Doudou.place(currentRoute(), S.session); else Focus.render(); }); }
+  for (const [k] of CB_ROWS) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); if (k === 'combo' && x === 'off') ComboUI.hide(); }); }
   for (const [k] of AN_ROWS) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); const i = $('#aninfo'); if (i) i.innerHTML = animInfo(); }); }
   const ai = v.querySelector('#aninfo'); if (ai) { const t = setInterval(() => { if (!ai.isConnected) return clearInterval(t); if (!ai.closest('[hidden]')) ai.innerHTML = animInfo(); }, 1000); Anim.subscribe('settings-probe', () => { if (!ai.isConnected) Anim.unsubscribe('settings-probe'); }, { still: false }); }
   for (const k of ['focusWork', 'focusBreak']) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, x => setPref(k, x)); }
@@ -1383,6 +1393,18 @@ const reportsSetHTML = () => Reports.settingsHTML();
 const SET_TABS = [['general', 'Général', 'settings'], ['apparence', 'Apparence', 'palette'], ['animations', 'Animations', 'bolt'], ['lecture', 'Lecture', 'eye'], ['doudou', 'Doudou', 'heart'], ['focus', 'Focus', 'clock'],
   ['sons', 'Sons et ouverture', 'bell'], ['donnees', 'Synchro et sauvegarde', 'sync'], ['signal', 'Signalements', 'flag'], ['avance', 'Avancé', 'lock']];
 const setHead = (t, sub = 'propre à cet appareil') => `<div class="ghead"><span>${t}</span>${sub ? `<span>${sub}</span>` : ''}</div>`;
+function errListHTML() {
+  const l = Errors.entries().slice().reverse();
+  return l.length ? l.map(x => { const d = Errors.describe(x.code); return `<div class="erow"><span class="num mut">${esc(new Date(x.ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span><b class="num">${esc(x.code)}${x.n > 1 ? ' ×' + x.n : ''}</b><span>${esc(d.msg)} <span class="mut">${esc(d.fix)}</span></span></div>`; }).join('') : '<p class="mut" style="margin:6px 0">Aucune erreur enregistrée.</p>';
+}
+function bindErrors(v) {
+  const copy = v.querySelector('#errcopy'), clr = v.querySelector('#errclear'), list = v.querySelector('#errlist'); if (!copy) return;
+  copy.onclick = async () => {
+    const txt = Errors.report(Errors.entries(), { version: 'v10', ua: navigator.userAgent });
+    try { await navigator.clipboard.writeText(txt); toast('Rapport copié'); } catch (e) { download('qcm-rapport-erreurs.txt', txt, 'text/plain'); toast('Copie impossible : rapport téléchargé'); }
+  };
+  clr.onclick = async () => { await Errors.clear(); list.innerHTML = errListHTML(); toast('Journal vidé'); };
+}
 function viewSettings(arg) {
   const v = $('#view'), n = scorables().length, P = S.prefs;
   const cur = SET_TABS.some(t => t[0] === arg) ? arg : (SET_TABS.some(t => t[0] === S.setTab) ? S.setTab : 'general'); S.setTab = cur;
@@ -1402,6 +1424,7 @@ function viewSettings(arg) {
       <div class="setrow"><span class="lb">Mode</span><p class="desc">Sombre ou clair. Auto suit le réglage de l'iPad ou du Mac. Chaque thème a les deux versions.</p>${seg('pt', [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']], P.theme, '', 'Mode')}</div>
       <div class="setrow${Shop.isClassic() ? '' : ' dis'}" id="accrow"><span class="lb">Couleur d'accent</span><p class="desc">${Shop.isClassic() ? 'Appliquée aux boutons, aux sélections et à la progression.' : 'Réservée au thème Classique : les autres thèmes ont leur propre accent.'}</p>
         <div class="swatches" role="radiogroup" aria-label="Couleur d'accent">${ACCENTS.map(([id, label, dk, lt, od, ol]) => `<button type="button" class="swa brk" role="radio" aria-checked="${P.accent === id}" aria-label="${esc(label)}" title="${esc(label)}" data-v="${id}" style="--cd:${dk};--cl:${lt};--od:${od};--ol:${ol}"><i></i>${ic('check', { size: 20, w: 3 })}</button>`).join('')}</div></div>
+      ${ColorUI.html()}
       <div class="setrow"><span class="lb">Navigation</span><p class="desc">Auto : barre latérale sur grand écran (iPad en paysage, PC), bandeau en bas sinon. Latérale ou horizontale : toujours le même mode.</p>${seg('pn', [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']], P.nav, '', 'Navigation')}</div>
       <div class="setrow"><span class="lb">Menu</span><p class="desc">Masque la barre latérale ou le bandeau du bas pour plus de place. Pour le rappeler : le petit bouton dans le coin, un glissement depuis le bord, ou ${MOD} \\.</p>${seg('pnh', [['off', 'Visible'], ['on', 'Masqué']], P.navHide, '', 'Menu')}</div>
       <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
@@ -1422,7 +1445,7 @@ function viewSettings(arg) {
       ${doudouSetHTML(P)}</section>`)}
     ${pane('focus', `<section class="grp">${setHead('Focus')}
       ${focusSetHTML(P)}</section>`)}
-    ${pane('sons', `<section class="grp">${setHead('Sons')}
+    ${pane('sons', `<section class="grp">${setHead('Combos')}${rowsHTML(CB_ROWS, P)}</section><section class="grp">${setHead('Sons')}
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div></section>
     <section class="grp" id="iset"><div class="ghead"><span>Ouverture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Intro à l'ouverture</span><p class="desc">Jouée à chaque lancement de l'app. Flip : montage de cartes qui accélère jusqu'au logo. Pulse : cœur de particules, ECG, choc. Concours : chrono 45:00, 36 cartes, A à E. Aléatoire : une autre à chaque fois. Toucher l'écran ou Échap la passe.</p>${seg('pi', INTRO_OPTS, P.intro, '', "Intro à l'ouverture")}</div>
@@ -1438,11 +1461,12 @@ function viewSettings(arg) {
     ${pane('signal', `${reportsSetHTML()}`)}
     ${pane('avance', `<section class="grp">${setHead('Accès', '')}
       ${Shop.codeHTML()}</section>
+    <section class="grp"><div class="setrow" id="errbox"><span class="lb">Journal des erreurs</span><p class="desc">Les 20 dernières erreurs techniques de cet appareil, chacune avec son code. Aucune donnée personnelle n'y figure. Copie le rapport pour le partager.</p><div id="errlist">${errListHTML()}</div><div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="errcopy">Copier le rapport</button><button type="button" class="btn" id="errclear">Vider le journal</button></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Astuces</span><p class="desc">Une petite astuce sur l'accueil, et de temps en temps dans la bouche de Doudou.</p>${seg('p-tips', [['on', 'Afficher'], ['off', 'Masquer']], S.prefs.tips, '', 'Astuces')}</div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
         <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
     </div></div></div>`;
-  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v);
+  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v); ColorUI.bind(v); bindErrors(v);
   bindSeg($('#p-tips'), x => setPref('tips', x));
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
@@ -1537,7 +1561,7 @@ async function exportBackup(includeBase = true) {
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
   return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
-    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 } };
+    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [] };
 }
 async function exportCSV() {
   download(`qcm-reponses-${stamp()}.csv`, toCSV(await DB.getAll('attempts'), S.byId), 'text/csv;charset=utf-8');
@@ -1583,7 +1607,7 @@ function commands() {
   NAV.forEach(([id, label, icon, k]) => nav(id, label, icon, k));
   if (has) c.push({ label: "Réviser mes erreurs", icon: 'errors', words: 'carnet', run: () => { S.sureOnly = false; go('errors'); } });
   c.push({ label: 'Ouvrir le groupe', icon: 'group', words: 'classement course amis collegues', run: () => go('group') });
-  if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : 'Synchronisation impossible pour le moment') });
+  if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : Errors.text(Errors.classify({ code: Cloud.status().lastError }, 'CLD'))) });
   c.push({ label: 'Ouvrir mes statistiques', icon: 'stats', words: 'stats graphique progression', run: () => go('stats') });
   c.push({ label: 'Affronter un boss de chapitre', icon: 'boss', words: 'combat defi chapitre coffre', run: () => go('boss') });
   c.push({ label: 'Ouvrir mes coffres et mes gels de série', icon: 'gift', words: 'recompense loot gel serie', run: () => go('rewards') });
@@ -1770,7 +1794,7 @@ window.addEventListener('hashchange', route);
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
-  Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}. Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
+  Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '8', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
@@ -1812,3 +1836,7 @@ window.addEventListener('hashchange', route);
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+// Erreurs inattendues : consignées (code + lieu, sans donnée personnelle) dans le journal des erreurs.
+window.addEventListener('error', e => { Errors.log('E-APP-JS', `${e.message || ''} ${String(e.filename || '').split('/').pop()}:${e.lineno || 0}`); });
+window.addEventListener('unhandledrejection', e => { const c = Errors.classify(e.reason, 'GEN'); Errors.log(c === 'E-GEN-UNKNOWN' ? 'E-APP-PROMISE' : c, String((e.reason && (e.reason.message || e.reason.code)) || e.reason || '')); });

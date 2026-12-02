@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newCode, validCode, normCode, showCode, deriveKeys, seal, open, merge, digest } from '../sync.js';
+import { newCode, validCode, normCode, showCode, deriveKeys, seal, open, merge, digest, sizeText, LIMIT_CHARS, errorText } from '../sync.js';
 
 test('code de synchro : 20 caractères lisibles, saisie tolérante', () => {
   const c = newCode(); assert.equal(c.length, 20); assert.ok(validCode(c));
@@ -45,4 +45,9 @@ test('suppressions et remise à zéro se propagent', () => {
   const r = merge({ ...A, tomb: { sessions: [], attempts: [], resetTs: 25 } }, B);
   assert.deepEqual(r.attempts.map(a => a.itemId), ['c']); // tout ce qui précède la remise à zéro disparaît partout
   assert.equal(merge(null, null).attempts.length, 0);
+});
+
+test('taille de la copie : texte lisible, limite sous celle du serveur, erreur trop grosse explicite', () => {
+  assert.equal(sizeText(0), ''); assert.equal(sizeText(300), '1 Ko'); assert.equal(sizeText(2048), '2 Ko'); assert.equal(sizeText(3.5 * 1048576), '3,5 Mo');
+  assert.ok(LIMIT_CHARS < 16000000); assert.match(errorText('too_big'), /E-SYN-BIG/); assert.match(errorText('timeout'), /E-SYN-57014/); assert.equal(errorText(null), '');
 });

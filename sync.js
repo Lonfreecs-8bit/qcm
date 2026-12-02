@@ -5,6 +5,7 @@
 // Les suppressions sont mémorisées (« pierres tombales ») pour qu'une session supprimée sur un appareil ne revienne pas depuis l'autre.
 import { mergePurchases, mergeCustom } from './themes.js';
 import { mergeNote } from './study.js';
+import * as Errors from './errors.js';
 import { mergeReports } from './reports.js';
 import { mergeChests } from './loot.js';
 
@@ -59,7 +60,7 @@ export function merge(A, B) {
     v: 1, ts: Math.max(A.ts || 0, B.ts || 0), tomb, attempts, sessions: [...sm.values()], notes: [...nm.values()],
     tf: union(A.tf, B.tf, tkey).filter(t => alive(t.ts)), purchases: mergePurchases(A.purchases || [], B.purchases || []), customThemes: mergeCustom(A.customThemes || [], B.customThemes || []),
     questsDone: union(A.questsDone, B.questsDone, q => q.id), focusLog: union(A.focusLog, B.focusLog, f => f.start + '|' + f.end).sort((x, y) => x.end - y.end), reports: mergeReports(A.reports, B.reports), chests: mergeChests(A.chests, B.chests),
-    doudou: latest(A.doudou, B.doudou), plan: latest(A.plan, B.plan), profile: latest(A.profile, B.profile), showcase: latest(A.showcase, B.showcase), settings: latest(A.settings, B.settings),
+    doudou: latest(A.doudou, B.doudou), plan: latest(A.plan, B.plan), profile: latest(A.profile, B.profile), showcase: latest(A.showcase, B.showcase), settings: latest(A.settings, B.settings), barColors: latest(A.barColors, B.barColors),
     lastExam: (A.lastExam && B.lastExam) ? (A.lastExam.ts >= B.lastExam.ts ? A.lastExam : B.lastExam) : (A.lastExam || B.lastExam || null),
   };
 }
@@ -67,7 +68,7 @@ export function merge(A, B) {
 export const digest = s => [s.attempts.length, s.sessions.length, s.notes.length, s.tf.length, s.purchases.length, s.customThemes.length, s.questsDone.length, s.focusLog.length, (s.reports || []).length, (s.reports || []).reduce((t, x) => t + (x.u || 0), 0), (s.chests || []).length, (s.chests || []).reduce((t, x) => t + (x.open || 0) + (x.n || 0), 0),
   s.tomb.sessions.length, s.tomb.attempts.length, s.tomb.resetTs, s.attempts.length ? s.attempts[s.attempts.length - 1].ts : 0,
   s.sessions.reduce((t, x) => t + (x.updatedTs || 0) + (x.answered || 0), 0), s.notes.reduce((t, x) => t + (x.ts || 0), 0), s.customThemes.reduce((t, x) => t + (x.updatedTs || 0), 0),
-  s.doudou && s.doudou.ts, s.plan && s.plan.ts, s.profile && s.profile.ts, s.showcase && s.showcase.ts, s.settings && s.settings.ts, s.lastExam && s.lastExam.ts].join(',');
+  s.doudou && s.doudou.ts, s.plan && s.plan.ts, s.profile && s.profile.ts, s.showcase && s.showcase.ts, s.settings && s.settings.ts, s.barColors && s.barColors.ts, s.lastExam && s.lastExam.ts].join(',');
 
 /* ---------- branchement sur l'app ---------- */
 let C = null;
@@ -95,7 +96,7 @@ export async function snapshot() {
     attempts: await DB.getAll('attempts'), sessions: await DB.sessAll(), notes: await DB.getAll('notes'), tf: await DB.getAll('tf'),
     purchases: (await kv('purchases')) || [], customThemes: (await kv('customThemes')) || [], questsDone: (await kv('questsDone')) || [], focusLog: (await kv('focusLog')) || [], reports: (await kv('reports')) || [], chests: (await kv('chests')) || [],
     doudou: (await kv('doudou')) || null, plan: (await kv('plan')) || null, profile: (await kv('profile')) || null, showcase: showcase ? { ids: showcase, ts: (await kv('showcaseTs')) || 0 } : null,
-    settings: { examDate: settings.examDate, retention: settings.retention, ts: settings.ts || 0 }, lastExam: (await kv('lastExam')) || null,
+    settings: { examDate: settings.examDate, retention: settings.retention, ts: settings.ts || 0 }, barColors: (await kv('barColors')) || null, lastExam: (await kv('lastExam')) || null,
   };
 }
 // Écrit dans la base locale ce que la fusion apporte (en une transaction), puis recharge l'app si besoin.
@@ -118,6 +119,7 @@ async function apply(local, merged) {
   if (merged.profile && !same(local.profile, merged.profile)) { kvp('profile', merged.profile); changed = true; }
   if (merged.showcase && !same(local.showcase, merged.showcase)) { kvp('showcase', merged.showcase.ids); kvp('showcaseTs', merged.showcase.ts); changed = true; }
   if (merged.settings && merged.settings.ts > (local.settings.ts || 0)) { const cur = (await C.DB.kvGet('settings')) || {}; kvp('settings', { ...cur, examDate: merged.settings.examDate || cur.examDate, retention: merged.settings.retention || cur.retention, ts: merged.settings.ts }); changed = true; }
+  if (merged.barColors && !same(local.barColors, merged.barColors)) { kvp('barColors', merged.barColors); changed = true; }
   if (merged.lastExam && !same(local.lastExam, merged.lastExam)) { kvp('lastExam', merged.lastExam); changed = true; }
   if (!same(local.tomb, merged.tomb)) kvp('syncTomb', merged.tomb);
   if (!ops.length) return false;
@@ -140,15 +142,20 @@ async function run(first) {
       const changed = await apply(local, merged);
       if (theirs && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
       const blob = await seal(merged, k.key);
+      if (blob.length > LIMIT_CHARS) { await saveState({ size: blob.length }); throw new Error('too_big'); } // inutile d'envoyer : le serveur refuserait (16 Mo)
       const r = await C.rpc('qcm_sync_put', { p_box: k.box, p_auth: k.auth, p_rev: remote ? remote.rev || 0 : 0, p_blob: blob }, 30000);
-      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
+      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null, size: blob.length }); return { ok: true, changed }; }
       // quelqu'un a écrit entre-temps : on recommence avec la nouvelle version
     }
     await saveState({ error: 'busy' }); return { ok: false };
   } catch (e) {
-    const code = /statement timeout|57014/i.test(String(e.message || e.code || '')) ? 'timeout' : /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
+    const code = e.message === 'too_big' ? 'too_big' : /statement timeout|57014/i.test(String(e.message || e.code || '')) ? 'timeout' : /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
+    if (code !== 'offline') Errors.log(Errors.fromSyncState(code), 'sync');
     await saveState({ error: code }); return { ok: false, error: code };
   }
 }
 export function schedule(ms = 20000) { clearTimeout(Z.timer); Z.timer = setTimeout(() => { state().then(st => { if (st.on) syncNow(); }); }, ms); }
-export const errorText = e => ({ offline: 'Hors-ligne : la synchro reprendra au retour du réseau.', server_old: 'Le serveur doit être mis à jour : relance supabase/schema.sql dans Supabase (SQL Editor).', auth: 'Ce code ne correspond pas à la copie en ligne.', key: 'Impossible de déchiffrer la copie en ligne avec ce code.', timeout: 'Le serveur a coupé la requête (copie trop lourde ou trop lente) : relance supabase/schema.sql dans Supabase (SQL Editor), puis réessaie. [E-SYN-57014]', busy: "L'autre appareil écrit en même temps : nouvel essai bientôt.", disabled: "Le mode en ligne n'est pas configuré (config.js)." }[e] || (e ? 'Synchro impossible pour le moment.' : ''));
+// Le serveur refuse au-delà de 16 000 000 caractères ; on s'arrête un peu avant.
+export const LIMIT_CHARS = 15500000;
+export const sizeText = n => !n ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1048576).toFixed(1).replace('.', ',')} Mo`;
+export const errorText = e => { const c = Errors.fromSyncState(e); return c ? Errors.text(c) : ''; };

@@ -161,8 +161,8 @@ kbd { font: 600 15px/1 var(--font); color: var(--mut); background: var(--s2); bo
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .badge { display: inline-block; border-radius: 999px; padding: 3px 13px; font-size: 17px; font-weight: 700; border: 1px solid var(--line2); color: var(--mut); background: var(--s2); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); } .badge.ko { background: var(--ko-bg); color: var(--ko); border-color: var(--ko-line); } .badge.wa { background: var(--wa-bg); color: var(--wa); border-color: var(--wa-line); }
-.pb { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; position: relative; }
-.pb i { position: absolute; inset: 0; border-radius: 3px; background: var(--c, var(--acc)); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); transition-delay: calc(var(--i, 0) * 40ms); }
+.pb { height: 6px; border-radius: 3px; background: var(--bar-track, var(--line)); overflow: hidden; position: relative; }
+.pb i { position: absolute; inset: 0; border-radius: 3px; background: var(--c, var(--bar, var(--acc))); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); transition-delay: calc(var(--i, 0) * 40ms); }
 .segs { display: flex; gap: 4px; margin-top: 10px; } .segs b { flex: 1; height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
 .segs b.on { background: var(--acc); }
 .alert { border: 1px solid var(--wa-line); background: var(--wa-bg); color: var(--wa); border-radius: 12px; padding: 11px 14px; margin: 12px 0; font-size: 18px; }
@@ -207,8 +207,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--acc); outli
 .qwrap { max-width: 780px; margin: 0 auto; }
 .qgrid { display: block; }
 @container view (min-width: 940px) { .qwrap { max-width: 1100px; } .qgrid.rev { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; } .qgrid.rev .panel { position: sticky; top: 24px; bottom: auto; margin: 0; } }
-.prog { position: sticky; top: 0; height: 3px; background: var(--line); z-index: 4; margin: -26px -24px 0; }
-.prog i { position: absolute; inset: 0; background: var(--acc); box-shadow: 0 0 12px var(--acc); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); }
+.prog { position: sticky; top: 0; height: 3px; background: var(--bar-track, var(--line)); z-index: 4; margin: -26px -24px 0; }
+.prog i { position: absolute; inset: 0; background: var(--bar, var(--acc)); box-shadow: 0 0 12px var(--bar, var(--acc)); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); }
 .crumb { display: flex; justify-content: space-between; align-items: center; padding: 26px 0 0; font-size: 19px; color: var(--mut); gap: 12px; min-height: 76px; }
 .crumb b { color: var(--tx); font-weight: 600; } .crumb .grow { min-width: 0; }
 .crumb .quit { position: relative; display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; color: var(--mut); font: 600 18px var(--font); cursor: pointer; padding: 8px 10px; border-radius: 10px; }
@@ -1230,3 +1230,60 @@ h1, h2, .bigscore { font-family: var(--font-h, var(--font)); }
 .accprev { width: 120px; height: 120px; } .itm .itmv { min-height: 140px; }
 #tabs { overflow-x: clip; } #tabs .tab, #tabs #tabmore { min-width: 0; } @media (max-width: 480px) { #tabs .tab span { white-space: nowrap; font-size: 11px; } }
 html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 24 px : jamais de défilement horizontal passager */
+
+/* ---------- couleurs des barres et des réponses (Réglages → Apparence) ---------- */
+.bcprev { height: 10px; border-radius: 5px; margin: 10px 0 12px; }
+.bcstate { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.bcdot { padding: 6px 12px; border-radius: 999px; font: 600 14px var(--font); border: 1px solid; }
+.bcdot.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); } .bcdot.ko { color: var(--ko); background: var(--ko-bg); border-color: var(--ko-line); } .bcdot.wa { color: var(--wa); background: var(--wa-bg); border-color: var(--wa-line); }
+.bcrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
+.bcname { margin: 4px 0 10px; font-size: 15px; }
+.bcroles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; margin-bottom: 14px; }
+.bcr { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.bcr label { flex: 1; font: 600 16px var(--font); color: var(--tx); }
+.bcr input[type=color] { width: 48px; height: 44px; padding: 2px; border-radius: 10px; border: 1px solid var(--line2); background: var(--s2); cursor: pointer; flex: none; }
+.bcreset { font-size: 15px; padding: 8px 10px; min-width: 52px; }
+.bcgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.bcp { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--line2); background: var(--s1); color: var(--tx); font: 600 15px var(--font); cursor: pointer; text-align: left; width: 100%; }
+.bcp[aria-pressed="true"] { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, var(--s1)); }
+.bcsw { display: inline-flex; flex-direction: column; gap: 3px; width: 34px; flex: none; }
+.bcsw i { display: block; height: 8px; border-radius: 4px; background: var(--line2); }
+.bcmine { margin-top: 18px; }
+.bcsave { display: flex; gap: 10px; margin: 8px 0 12px; } .bcsave input { flex: 1; min-width: 0; }
+.bclist { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.bcm { display: flex; align-items: center; gap: 6px; } .bcm .bcp { flex: 1; width: auto; min-width: 0; } .bcnone { grid-column: 1 / -1; margin: 0; }
+
+/* ---------- équiper depuis la révélation du gacha ---------- */
+.gov-eq { min-height: 40px; padding: 6px 14px; font-size: 15px; margin-top: 2px; }
+.gov-eq.hit { animation: goveq .5s var(--ease-out); }
+@keyframes goveq { 0% { transform: scale(1); } 35% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .gov-eq.hit { animation: none; } }
+
+/* ---------- journal des erreurs (Réglages → Avancé) ---------- */
+#errlist { margin: 8px 0 12px; max-height: 320px; overflow: auto; }
+.erow { display: grid; grid-template-columns: 110px 150px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; align-items: start; } .erow:first-child { border-top: 0; }
+@media (max-width: 600px) { .erow { grid-template-columns: 1fr; gap: 2px; } }
+
+/* ---------- combos de réponses parfaites ---------- */
+.combo-pill { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 74px); right: 20px; z-index: 40; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 10px; border-radius: 999px; background: color-mix(in srgb, var(--combo, var(--acc)) 18%, var(--s1)); border: 1px solid color-mix(in srgb, var(--combo, var(--acc)) 60%, var(--line2)); color: var(--tx); box-shadow: 0 6px 24px color-mix(in srgb, var(--combo, var(--acc)) 28%, transparent); pointer-events: none; opacity: 0; transform: translateY(-10px); transition: opacity .2s, transform .25s var(--ease-out); max-width: calc(100vw - 24px); }
+.combo-pill.show { opacity: 1; transform: none; }
+.combo-pill .cb-k { font: 700 24px/1 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; color: var(--combo, var(--acc)); }
+.combo-pill .cb-n { font: 700 20px var(--font); }
+.combo-pill .cb-bar { width: 64px; height: 6px; border-radius: 3px; background: var(--bar-track, var(--line)); overflow: hidden; position: relative; } .combo-pill .cb-bar i { position: absolute; inset: 0; background: var(--combo, var(--acc)); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .3s var(--ease-out); }
+.combo-pill .cb-sh { font: 700 15px "Hiragino Mincho ProN", "Yu Mincho", serif; color: var(--combo, var(--acc)); border: 1px solid currentColor; border-radius: 6px; padding: 0 4px; }
+.combo-pill .cb-msg { font: 600 15px var(--font); }
+.combo-pill.end { background: var(--s1); border-color: var(--line2); box-shadow: none; } .combo-pill.end .cb-k { color: var(--mut); }
+.combo-pill.pulse { animation: cbpulse .38s var(--ease-out); }
+@keyframes cbpulse { 0% { scale: 1; } 40% { scale: 1.14; } 100% { scale: 1; } }
+.combo-stamp { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; pointer-events: none; text-align: center; }
+.combo-stamp b { font: 700 min(38vw, 220px)/1 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; color: var(--combo, var(--acc)); text-shadow: 0 0 40px color-mix(in srgb, var(--combo, var(--acc)) 60%, transparent); animation: cbstamp 1s var(--ease-out) forwards; }
+.combo-stamp span { font: 700 22px var(--font); letter-spacing: .2em; text-transform: uppercase; color: var(--tx); animation: cbfade 1s ease-out forwards; }
+@keyframes cbstamp { 0% { opacity: 0; transform: scale(2.4) rotate(-6deg); } 22% { opacity: .95; transform: scale(1) rotate(-3deg); } 70% { opacity: .9; transform: scale(1) rotate(-3deg); } 100% { opacity: 0; transform: scale(1.06) rotate(-3deg); } }
+@keyframes cbfade { 0%, 25% { opacity: 0; } 40%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.cb-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .combo-pill.pulse, .combo-stamp b, .combo-stamp span { animation: none; } .combo-stamp { display: none; } }
+@media (max-width: 600px) {
+  .combo-pill { top: calc(env(safe-area-inset-top, 0px) + 3px); right: auto; left: 50%; padding: 2px 12px 2px 8px; gap: 8px; transform: translate(-50%, -8px); }
+  .combo-pill.show { transform: translate(-50%, 0); }
+  .combo-pill .cb-k { font-size: 20px; } .combo-pill .cb-n { font-size: 17px; } .combo-pill .cb-bar { width: 44px; }
+}

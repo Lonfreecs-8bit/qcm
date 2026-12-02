@@ -185,6 +185,18 @@ Réglages → Signalements → Exporter produit un fichier JSON compact (ou `.js
 | `sw.js`, `manifest.json`, icônes | Mode hors-ligne et installation |
 | `tests/`, `package.json` | Tests des fonctions pures (`npm test`, Node 20+), inutiles pour utiliser l'app |
 
+## Nouveautés de la v10
+
+- **Couleurs** (Réglages, Apparence) : couleur des barres de progression, de la piste, du combo et des réponses (bonne, erreur, attention). Le bouton « Suggérer » propose 7 harmonies à partir du fond actuel, 24 préréglages sont fournis, et tu peux enregistrer jusqu'à 12 réglages à toi. Chaque couleur est recalculée sur le fond et la carte du moment : barre et piste restent lisibles (3:1 au moins), en clair comme en sombre, sur tous les thèmes. Les réglages suivent la synchro et la sauvegarde. Code : `suggest.js` (calcul), `colorui.js` (écran).
+- **Gacha** : chaque objet révélé a un bouton « Équiper » (thème, accessoire du doudou, cadre, titre, effet, son) ; un second appui le retire.
+- **Codes d'erreur** : chaque erreur technique a un code `E-…` avec un message et une piste de réparation (par exemple `E-SYN-57014` : le serveur a coupé la synchro). Réglages, Avancé : journal des 20 dernières erreurs (sans aucune donnée personnelle), bouton « Copier le rapport ». Code : `errors.js`.
+- **Combos japonais** : à partir de 2 réponses parfaites de suite, une pastille avec une jauge vers le prochain palier (3, 5, 10, 20, 35, 50 : 良 優 秀 極 神 天), un tampon de kanji aux paliers et des sons synthétisés (koto, taiko, clochettes sur une gamme japonaise). Une erreur totale consomme d'abord la « garde » (une au plus, gagnée aux paliers) ; une réponse partielle laisse la chaîne telle quelle ; la fin d'une chaîne est annoncée sans blâme. Les éclats « fortune » sont décoratifs (aucun gain). Pas de combo à l'examen blanc. Réglages, Sons et ouverture, Combos. Code : `combo.js` (logique), `comboui.js` (affichage et sons).
+- **Synchro** : la copie en ligne affiche sa taille dans Réglages ; elle n'est plus envoyée au-delà de 15 Mo (code `E-SYN-BIG`).
+
+### Serveur du groupe (v10) : à relancer une fois
+
+La synchro chiffrée pouvait échouer avec `57014 canceling statement due to statement timeout` : Supabase coupe par défaut les requêtes du rôle anonyme au bout de 3 secondes, trop court pour une copie de plusieurs Mo. **Exécute à nouveau `supabase/schema.sql`** dans le SQL Editor (le script peut être relancé sans risque) : les deux fonctions de synchro ont maintenant leur propre délai de 90 secondes.
+
 ## Mise à jour du serveur du groupe (v9)
 
 La v9 ajoute au serveur la **palette claire propre d'un thème** (clé `lt` : fond et accent du mode clair) et retire aux **administrateurs du groupe** les limites de quantité à la vente (un thème par jour, 5 en vente, minimum de QCM). Exécute à nouveau `supabase/schema.sql` comme pour la v7. Tant que le serveur n'est pas à jour, l'app retente la mise en vente sans la palette claire (le mode clair est alors calculé automatiquement).
