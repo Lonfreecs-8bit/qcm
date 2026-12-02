@@ -1,5 +1,6 @@
 // Boutique de thèmes : catalogue, pièces, achats, contraste et thèmes perso. Fonctions pures (testées dans tests/themes.test.js).
 import { cleanExtras, hasV2 } from './themev2.js';
+import { THEME_ITEMS, find as catFind, rankOf } from './catalog.js';
 // Les pièces ne sont jamais stockées : elles se recalculent à partir de la progression, comme l'XP. Seuls les achats sont enregistrés.
 
 /* ---------- couleurs ---------- */
@@ -121,10 +122,15 @@ export const ACCESSORIES = [
 ];
 export const EDITOR = { id: 'editor', name: 'Éditeur de thèmes', price: 800, desc: 'Crée autant de thèmes que tu veux : couleurs, animation, et ta propre image en fond.' };
 export const SHOP = [...THEMES.filter(t => t.price > 0), EDITOR];
+// Capsule du gacha : l'achat d'un tirage s'enregistre comme un achat (identifiant unique, prix = pièces dépensées).
+export const isPullId = id => typeof id === 'string' && /^pull-[a-z0-9]{4,16}$/.test(id);
+// Thèmes du catalogue : palettes sombre et claire calculées à partir de leurs deux graines (derive garantit la lisibilité).
+export const CAT_THEMES = THEME_ITEMS.map(x => { const d = derive(x.bg, x.acc), l = x.lt ? derive(x.lt.bg, x.lt.acc) : d, ex = cleanExtras(x); return { ...x, layers: ex.layers || null, shape: ex.shape || null, type: ex.type || null, dark: d.dark, light: l.light }; });
+export const allThemes = () => [...THEMES, ...CAT_THEMES];
 // Gel de série : se rachète à volonté (identifiant unique à chaque achat, stock limité côté interface).
 export const FREEZE_PRICE = 150;
 export const isFreezeId = id => typeof id === 'string' && /^freeze-[a-z0-9]{4,14}$/.test(id);
-export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || (isFreezeId(id) ? { id, name: 'Gel de série', price: FREEZE_PRICE } : null) || (isMarketId(id) ? { id, name: 'Thème du groupe', price: 0 } : null);
+export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || (isFreezeId(id) ? { id, name: 'Gel de série', price: FREEZE_PRICE } : null) || (isMarketId(id) ? { id, name: 'Thème du groupe', price: 0 } : null) || (isPullId(id) ? { id, name: 'Tirage', price: 0 } : null) || CAT_THEMES.find(t => t.id === id) || catFind(id);
 // Scènes animées utilisables dans un thème perso (une scène se débloque en possédant un thème qui l'utilise).
 export const SCENES = THEMES.filter(t => t.scene).map(t => ({ scene: t.scene, from: t.id, name: t.name }));
 
@@ -161,10 +167,12 @@ export const balance = (earned, purchases) => Math.max(0, earned - spent(purchas
 /* ---------- possession et achat ---------- */
 export const owns = (id, purchases, unlockAll = false) => id === 'classic' || !!unlockAll || (purchases || []).some(p => p.id === id);
 // Renvoie { ok, reason } : reason = 'owned' | 'unknown' | 'badge' | 'coins'.
-export function canBuy(id, { purchases = [], earned = 0, badges = [] } = {}) {
+export function canBuy(id, { purchases = [], earned = 0, badges = [], unlimited = false } = {}) {
   const t = byId(id);
-  if (!t || !t.price) return { ok: false, reason: 'unknown' };
+  if (!t || (!t.price && t.src !== 'gacha' && t.src !== 'event')) return { ok: false, reason: 'unknown' };
   if (owns(id, purchases)) return { ok: false, reason: 'owned' };
+  if (t.src === 'event' || t.src === 'gacha') return { ok: false, reason: t.src }; // objets non vendus : capsules ou événement
+  if (unlimited) return { ok: true };
   if (t.badge && !badges.some(b => b.id === t.badge && b.got)) return { ok: false, reason: 'badge' };
   if (balance(earned, purchases) < t.price) return { ok: false, reason: 'coins', missing: t.price - balance(earned, purchases) };
   return { ok: true };
@@ -239,11 +247,11 @@ export function mergeCustom(a = [], b = []) {
 // Renvoie ce que l'interface doit appliquer : { id, dark, light, scene, intensity, image, blur, fx } ou null pour Classique.
 // Palette d'un thème perso : dérivée de (fond, accent), puis retouchée couleur par couleur (ov).
 export function paletteOf(c) {
-  const d = derive(c.bg, c.acc), ov = c.ov || {};
-  return { dark: { ...d.dark, ...(ov.dark || {}) }, light: { ...d.light, ...(ov.light || {}) }, fixed: d.fixed };
+  const d = derive(c.bg, c.acc), ov = c.ov || {}, l = c.lt ? derive(c.lt.bg, c.lt.acc) : d; // lt : graine propre au mode clair (sinon dérivé du sombre)
+  return { dark: { ...d.dark, ...(ov.dark || {}) }, light: { ...l.light, ...(ov.light || {}) }, fixed: d.fixed || (c.lt ? l.fixed : false) };
 }
 // Ce qu'un thème perso ajoute au rendu : couches, formes, polices.
-export const extrasOf = c => ({ layers: c.layers || null, shape: c.shape || null, type: c.type || null });
+export const extrasOf = c => ({ layers: c.layers && c.layers.length ? c.layers : null, shape: c.shape || null, type: c.type || null });
 export function resolveSkin(id, { purchases = [], unlockAll = false, custom = [], market = [] } = {}) {
   if (!id || id === 'classic') return null;
   if (isMarketId(id)) {
@@ -257,9 +265,9 @@ export function resolveSkin(id, { purchases = [], unlockAll = false, custom = []
     const d = paletteOf(c), sceneOwned = c.scene && THEMES.some(t => t.scene === c.scene && owns(t.id, purchases, unlockAll));
     return { id, dark: d.dark, light: d.light, scene: sceneOwned ? c.scene : null, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null, pixel: false, ...extrasOf(c) };
   }
-  const t = THEMES.find(x => x.id === id);
+  const t = THEMES.find(x => x.id === id) || CAT_THEMES.find(x => x.id === id);
   if (!t || !t.dark || !owns(id, purchases, unlockAll)) return null;
-  return { id, dark: t.dark, light: t.light, scene: t.scene || null, intensity: 1, image: null, blur: 0, fx: t.fx || null, pixel: !!t.pixel };
+  return { id, dark: t.dark, light: t.light, scene: t.scene || null, intensity: 1, image: null, blur: 0, fx: t.fx || null, pixel: !!t.pixel, ...(t.kind === 'theme' ? extrasOf(t) : {}) };
 }
 // Variables CSS d'une palette (appliquées en style sur <html>).
 export function cssVars(p, mode) {
@@ -270,13 +278,19 @@ export function cssVars(p, mode) {
 
 /* ---------- code personnel ---------- */
 // Seule l'empreinte SHA-256 du code est dans le dépôt, jamais le code lui-même.
+// Niveau 1 (ADMIN100) : tous les thèmes. Niveau 2 (ADMIN200) : passe-droit total sur l'appareil (pièces et tirages illimités, tout le catalogue,
+// limites de quantité levées). Les limites de FORMAT (couches, poids des images) restent en place pour que tes thèmes s'affichent partout.
 export const CODE_HASH = 'ea6bbc8bfccd3e0c54c5eade9c871dc218a663f5ab5a5e33a545a4dfb0f9e371';
+export const CODE_HASH_2 = '3cae377f7b85908eac9ca6243626472fd5b1e2b7a461534e9ecba83e0f1c665c';
 export const normCode = s => String(s || '').trim().toUpperCase();
 export async function sha256Hex(s) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-export const checkCode = async s => (await sha256Hex(normCode(s))) === CODE_HASH;
+export async function codeLevel(s) { const h = await sha256Hex(normCode(s)); return h === CODE_HASH_2 ? 2 : h === CODE_HASH ? 1 : 0; }
+export const checkCode = async s => (await codeLevel(s)) > 0;
+// Ce qu'a été stocké sur l'appareil (true = ancien code, 1 ou 2) -> niveau 0, 1 ou 2.
+export const levelOf = v => (v === 2 || v === '2' ? 2 : v ? 1 : 0);
 
 /* ---------- palettes proposées d'après une image ---------- */
 // pixels : [[r, g, b], …] (image réduite). k-moyennes simples, puis combinaisons fond + accent lisibles (derive() garantit le contraste).
@@ -297,5 +311,14 @@ export function suggestPalettes(pixels, n = 5) {
   const out = [], seen = new Set();
   for (const bg of bgs) for (const ac of vivid) { if (!bg || ac.hex === bg.hex || contrast(ac.hex, bg.hex) < 1.4) continue; const key = bg.hex + ac.hex; if (seen.has(key)) continue; seen.add(key); out.push({ bg: bg.hex, acc: ac.hex }); break; }
   for (const ac of vivid) { if (out.length >= n) break; const key = '#14171C' + ac.hex; if (!seen.has(key)) { seen.add(key); out.push({ bg: mix(ac.hex, '#0A0A0F', 0.85), acc: ac.hex }); } }
-  return out.slice(0, n);
+  return out.slice(0, n).map(p => ({ ...p, lt: lightSeed(cl, vivid, p) }));
+}
+// Graine du mode clair d'une suggestion : fond = couleur la plus claire de l'image (ou la dominante très éclaircie),
+// accent = couleur vive de l'image qui contraste assez avec ce fond (derive() l'assombrit au besoin pour rester lisible).
+function lightSeed(cl, vivid, p) {
+  const lightest = cl.slice().sort((a, b) => b.l - a.l)[0];
+  const bg = lightest && lightest.l > 0.62 ? lightest.hex : mix(p.bg, '#FFFFFF', 0.9);
+  let acc = p.acc; for (const v of vivid) if (contrast(v.hex, bg) >= 2.2) { acc = v.hex; break; }
+  if (contrast(acc, bg) < 1.2) acc = p.acc;
+  return { bg, acc };
 }
