@@ -18,6 +18,7 @@ import * as Cloud from './cloud.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
 import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 import * as Shop from './shop.js';
+import * as ColorUI from './colorui.js';
 import * as GachaUI from './gachaui.js';
 import * as GuideUI from './guideui.js';
 import * as Guide from './guide.js';
@@ -114,7 +115,7 @@ function applyPrefs() {
   d.toggleAttribute('data-navhide', p.navHide === 'on'); syncNavShow();
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
-  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); Shop.applyCosmetics();
+  M.setMotion(p.motion); FX.setSound(p.sound !== 'off'); Shop.applyCosmetics(); ColorUI.apply();
   applyAnim();
   const light = isLight(), bg = Shop.apply(p, light, M.reduced());
   const m = document.querySelector('meta[name=theme-color]');
@@ -338,6 +339,7 @@ async function load() {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
   S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
+  await ColorUI.load(toast);
   // Passage à FSRS (une seule fois) : l'état de chaque QCM est recalculé en rejouant tout l'historique.
   if ((await DB.kvGet('srs')) !== 'fsrs-1') {
     const all = await DB.getAll('attempts');
@@ -1402,6 +1404,7 @@ function viewSettings(arg) {
       <div class="setrow"><span class="lb">Mode</span><p class="desc">Sombre ou clair. Auto suit le réglage de l'iPad ou du Mac. Chaque thème a les deux versions.</p>${seg('pt', [['auto', 'Auto'], ['dark', 'Sombre'], ['light', 'Clair']], P.theme, '', 'Mode')}</div>
       <div class="setrow${Shop.isClassic() ? '' : ' dis'}" id="accrow"><span class="lb">Couleur d'accent</span><p class="desc">${Shop.isClassic() ? 'Appliquée aux boutons, aux sélections et à la progression.' : 'Réservée au thème Classique : les autres thèmes ont leur propre accent.'}</p>
         <div class="swatches" role="radiogroup" aria-label="Couleur d'accent">${ACCENTS.map(([id, label, dk, lt, od, ol]) => `<button type="button" class="swa brk" role="radio" aria-checked="${P.accent === id}" aria-label="${esc(label)}" title="${esc(label)}" data-v="${id}" style="--cd:${dk};--cl:${lt};--od:${od};--ol:${ol}"><i></i>${ic('check', { size: 20, w: 3 })}</button>`).join('')}</div></div>
+      ${ColorUI.html()}
       <div class="setrow"><span class="lb">Navigation</span><p class="desc">Auto : barre latérale sur grand écran (iPad en paysage, PC), bandeau en bas sinon. Latérale ou horizontale : toujours le même mode.</p>${seg('pn', [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']], P.nav, '', 'Navigation')}</div>
       <div class="setrow"><span class="lb">Menu</span><p class="desc">Masque la barre latérale ou le bandeau du bas pour plus de place. Pour le rappeler : le petit bouton dans le coin, un glissement depuis le bord, ou ${MOD} \\.</p>${seg('pnh', [['off', 'Visible'], ['on', 'Masqué']], P.navHide, '', 'Menu')}</div>
       <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
@@ -1442,7 +1445,7 @@ function viewSettings(arg) {
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
         <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
     </div></div></div>`;
-  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v);
+  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v); ColorUI.bind(v);
   bindSeg($('#p-tips'), x => setPref('tips', x));
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
