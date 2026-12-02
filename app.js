@@ -34,6 +34,7 @@ import * as Profile from './profile.js';
 import * as Reports from './reports.js';
 import * as Loot from './loot.js';
 import * as Anim from './anim.js';
+import * as Layers from './layers.js';
 import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
@@ -95,7 +96,7 @@ function applyAnim() {
   d.style.setProperty('--spring', (Anim.SPRING[p.animSpring] || Anim.SPRING.normal).ease);
   M.T.base = Math.round(DUR.base * k); M.T.slow = Math.round(DUR.slow * k); M.T.fast = Math.round(DUR.fast * k);
   Anim.configure({ pref: p.animFps, style: p.animStyle, adapt: p.animAdapt !== 'off', battery: p.animBattery !== 'off', hud: p.animHud === 'on', reduced: M.reduced(), spring: p.animSpring, freeze: document.body.dataset.route === 'q' && p.animQ === 'none' });
-  BG.setGain((+p.animBg || 0) / 100);
+  BG.setGain((+p.animBg || 0) / 100); Layers.setGain((+p.animBg || 0) / 100);
 }
 function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
@@ -862,7 +863,7 @@ function reward(a, it = {}) {
   const sc = $('#score'), p = $('#panel');
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
-    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
+    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.signal({ streak: streak(S.days), mood: Doudou.moodNow() }); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
     if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
     else if (a.score > 0) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');

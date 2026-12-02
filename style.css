@@ -1120,3 +1120,18 @@ body[data-route="q"] .navshow, body.sim .navshow { display: none; }
 .ddbar { display: grid; grid-template-columns: 110px 1fr 34px; align-items: center; gap: 10px; margin: 6px 0; font-size: 16px; } .ddbar b { text-align: right; font-size: 15px; }
 .ddbar .pb { height: 8px; border-radius: 999px; background: var(--s2); overflow: hidden; } .ddbar .pb i { display: block; height: 100%; width: calc(var(--p) * 100%); background: var(--acc); border-radius: inherit; transition: width var(--dur-slow) var(--ease-out); }
 .ddjournal { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .ddjournal li { font-size: 16px; } .ddjournal .num { display: inline-block; min-width: 64px; }
+
+/* ---------- Studio : couches de thème, formes ---------- */
+#bgl { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; } #bgl[hidden] { display: none; }
+.bgl { position: absolute; left: 0; right: 0; overflow: hidden; transition: opacity var(--dur-slow); }
+.bgl-in { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bgl-pix { image-rendering: pixelated; image-rendering: crisp-edges; object-fit: cover; }
+:root[data-bw] .grp, :root[data-bw] .btn, :root[data-bw] .item, :root[data-bw] .chip2, :root[data-bw] .bosscard, :root[data-bw] .chestcard, :root[data-bw] .opt { border-width: var(--bw); }
+:root[data-sh="0"] .grp, :root[data-sh="0"] .btn, :root[data-sh="0"] .item { box-shadow: none !important; }
+:root[data-sh="2"] .grp, :root[data-sh="2"] .btn, :root[data-sh="2"] .item { box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
+:root[data-sh="3"] .grp, :root[data-sh="3"] .btn, :root[data-sh="3"] .item { box-shadow: 0 12px 34px rgba(0, 0, 0, .3); }
+:root[data-gl="1"] .grp, :root[data-gl="1"] .item { background: color-mix(in srgb, var(--s1) 78%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+:root[data-gl="2"] .grp, :root[data-gl="2"] .item { background: color-mix(in srgb, var(--s1) 62%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+:root[data-gl="3"] .grp, :root[data-gl="3"] .item { background: color-mix(in srgb, var(--s1) 45%, transparent); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+h1, h2, .bigscore { font-family: var(--font-h, var(--font)); }
+:root[data-tfw] h1, :root[data-tfw] h2, :root[data-tfw] .bigscore { font-weight: var(--fw-h); }

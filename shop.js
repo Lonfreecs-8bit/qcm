@@ -2,6 +2,7 @@
 // Les achats et les thèmes perso suivent la sauvegarde ; le thème actif et le code restent propres à chaque appareil.
 import * as T from './themes.js';
 import * as BG from './bgfx.js';
+import * as Layers from './layers.js';
 
 let C = null; // contexte fourni par app.js
 const K = {
@@ -31,10 +32,10 @@ export function wallet() {
 }
 
 /* ---------- application du thème ---------- */
-const resolve = id => T.resolveSkin(id, { purchases: K.purchases, unlockAll: K.unlockAll, custom: K.custom });
+const resolve = id => T.resolveSkin(id, { purchases: K.purchases, unlockAll: K.unlockAll, custom: K.custom, market: K.market || [] });
 function resolvePreview() {
   const p = K.preview; if (!p) return undefined;
-  if (p.custom) { const c = T.cleanCustom(p.custom); if (!c) return null; const d = T.derive(c.bg, c.acc); return { id: c.id, dark: d.dark, light: d.light, scene: c.scene, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null }; }
+  if (p.custom) { const c = T.cleanCustom(p.custom); if (!c) return null; const d = T.paletteOf(c); return { id: c.id, dark: d.dark, light: d.light, ...T.extrasOf(c), scene: c.scene, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null }; }
   const t = T.THEMES.find(x => x.id === p.id); if (!t) return null;
   return t.dark ? { id: t.id, dark: t.dark, light: t.light, scene: t.scene || null, intensity: 1, image: null, blur: 0, fx: t.fx || null } : null;
 }
@@ -46,12 +47,13 @@ export function apply(prefs, light, reduced) {
   const mode = light ? 'light' : 'dark';
   if (!sk) {
     VAR_KEYS.forEach(k => d.style.removeProperty(k)); delete d.dataset.skin; delete d.dataset.anim; delete d.dataset.fx;
-    BG.set(null); if (!K.preview) store(null); return null;
+    BG.set(null); Layers.set(null); Layers.applyStyle(null, null); if (!K.preview) store(null); return null;
   }
   const v = varsOf(sk, mode); for (const k of VAR_KEYS) d.style.setProperty(k, v[k]);
   d.dataset.skin = sk.id; if (sk.fx) d.dataset.fx = sk.fx; else delete d.dataset.fx;
-  const anim = !!(sk.scene || sk.image); d.toggleAttribute('data-anim', anim);
-  BG.set(anim ? { scene: sk.scene, image: sk.image, poster: sk.poster, blur: sk.blur, intensity: sk.intensity, mode: light ? 'day' : 'night', pal: sk[mode], reduced: !!reduced } : null);
+  const anim = !!(sk.scene || sk.image || (sk.layers && sk.layers.length)); d.toggleAttribute('data-anim', anim);
+  Layers.set(sk.layers || null, { reduced: !!reduced }); Layers.applyStyle(sk.shape || null, sk.type || null);
+  BG.set(sk.scene || sk.image ? { scene: sk.scene, image: sk.image, poster: sk.poster, blur: sk.blur, intensity: sk.intensity, mode: light ? 'day' : 'night', pal: sk[mode], reduced: !!reduced } : null);
   if (!K.preview) store(sk, anim);
   return sk[mode].bg;
 }
@@ -94,7 +96,7 @@ export function endPreview(reapply = true) {
 export function onRoute(view) {
   if (view === 'q') endPreview();
   if (K.editing && view !== 'shop') { K.editing = null; endPreview(); }
-  BG.setDim(view === 'q');
+  BG.setDim(view === 'q'); Layers.setDim(view === 'q');
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && K.preview && !K.editing) endPreview(); });
 

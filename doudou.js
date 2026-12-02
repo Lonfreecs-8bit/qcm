@@ -160,6 +160,7 @@ export function talk(kind, extra = {}, force = false) {
   say(d.text, d.act ? 6500 : 3800, d.act); return d;
 }
 export const facts = () => F.facts;
+export const moodNow = () => (F.st && F.st.mood) || 'happy';
 export const data = () => F.data;
 export async function save(patch) { F.data = { ...F.data, ...patch, ts: Date.now() }; await C.DB.kvSet('doudou', F.data); refresh(); }
 const P = () => C.S.prefs;
