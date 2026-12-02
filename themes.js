@@ -1,4 +1,5 @@
 // Boutique de thèmes : catalogue, pièces, achats, contraste et thèmes perso. Fonctions pures (testées dans tests/themes.test.js).
+import { cleanExtras, hasV2 } from './themev2.js';
 // Les pièces ne sont jamais stockées : elles se recalculent à partir de la progression, comme l'XP. Seuls les achats sont enregistrés.
 
 /* ---------- couleurs ---------- */
@@ -123,7 +124,7 @@ export const SHOP = [...THEMES.filter(t => t.price > 0), EDITOR];
 // Gel de série : se rachète à volonté (identifiant unique à chaque achat, stock limité côté interface).
 export const FREEZE_PRICE = 150;
 export const isFreezeId = id => typeof id === 'string' && /^freeze-[a-z0-9]{4,14}$/.test(id);
-export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || (isFreezeId(id) ? { id, name: 'Gel de série', price: FREEZE_PRICE } : null);
+export const byId = id => THEMES.find(t => t.id === id) || (id === EDITOR.id ? EDITOR : null) || ACCESSORIES.find(a => a.id === id) || (isFreezeId(id) ? { id, name: 'Gel de série', price: FREEZE_PRICE } : null) || (isMarketId(id) ? { id, name: 'Thème du groupe', price: 0 } : null);
 // Scènes animées utilisables dans un thème perso (une scène se débloque en possédant un thème qui l'utilise).
 export const SCENES = THEMES.filter(t => t.scene).map(t => ({ scene: t.scene, from: t.id, name: t.name }));
 
@@ -216,15 +217,16 @@ export function checkPalette(p, mode) {
   return out;
 }
 // Nettoie un thème perso venu d'un fichier ou du stockage (jamais de valeur inattendue appliquée à l'interface).
+export const isMarketId = id => typeof id === 'string' && /^m-[0-9a-f]{8}$/.test(id);
 export function cleanCustom(c) {
-  if (!c || typeof c.id !== 'string' || !/^c-[a-z0-9-]{4,40}$/.test(c.id)) return null;
+  if (!c || typeof c.id !== 'string' || !(/^c-[a-z0-9-]{4,40}$/.test(c.id) || isMarketId(c.id))) return null;
   const sceneOk = s => s == null || SCENES.some(x => x.scene === s);
   return {
     id: c.id, name: String(c.name || 'Mon thème').slice(0, 40), bg: isHex(c.bg) ? c.bg.toUpperCase() : '#14171C', acc: isHex(c.acc) ? c.acc.toUpperCase() : '#6FD3FF',
     scene: sceneOk(c.scene) ? c.scene || null : null, intensity: Math.max(10, Math.min(100, Math.round(+c.intensity || 70))),
     image: typeof c.image === 'string' && (/^data:image\/(jpeg|png|webp);base64,/.test(c.image) && c.image.length < 2.2e6 || /^data:image\/(gif|webp);base64,/.test(c.image) && c.image.length < 6e6) ? c.image : null,
     poster: typeof c.poster === 'string' && /^data:image\/jpeg;base64,/.test(c.poster) && c.poster.length < 7e5 ? c.poster : null,
-    blur: Math.max(0, Math.min(20, Math.round(+c.blur || 0))), updatedTs: +c.updatedTs || 0,
+    blur: Math.max(0, Math.min(20, Math.round(+c.blur || 0))), updatedTs: +c.updatedTs || 0, ...cleanExtras(c),
   };
 }
 export function mergeCustom(a = [], b = []) {
@@ -235,13 +237,25 @@ export function mergeCustom(a = [], b = []) {
 
 /* ---------- résolution du thème actif ---------- */
 // Renvoie ce que l'interface doit appliquer : { id, dark, light, scene, intensity, image, blur, fx } ou null pour Classique.
-export function resolveSkin(id, { purchases = [], unlockAll = false, custom = [] } = {}) {
+// Palette d'un thème perso : dérivée de (fond, accent), puis retouchée couleur par couleur (ov).
+export function paletteOf(c) {
+  const d = derive(c.bg, c.acc), ov = c.ov || {};
+  return { dark: { ...d.dark, ...(ov.dark || {}) }, light: { ...d.light, ...(ov.light || {}) }, fixed: d.fixed };
+}
+// Ce qu'un thème perso ajoute au rendu : couches, formes, polices.
+export const extrasOf = c => ({ layers: c.layers || null, shape: c.shape || null, type: c.type || null });
+export function resolveSkin(id, { purchases = [], unlockAll = false, custom = [], market = [] } = {}) {
   if (!id || id === 'classic') return null;
+  if (isMarketId(id)) {
+    if (!(purchases || []).some(p => p.id === id)) return null; // un thème du groupe n'est utilisable que s'il a été acheté
+    const c = market.find(x => x.id === id); if (!c) return null;
+    const d = paletteOf(c); return { id, dark: d.dark, light: d.light, scene: c.scene, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null, pixel: false, ...extrasOf(c) };
+  }
   if (id.startsWith('c-')) {
     if (!owns('editor', purchases, unlockAll)) return null;
     const c = custom.find(x => x.id === id); if (!c) return null;
-    const d = derive(c.bg, c.acc), sceneOwned = c.scene && THEMES.some(t => t.scene === c.scene && owns(t.id, purchases, unlockAll));
-    return { id, dark: d.dark, light: d.light, scene: sceneOwned ? c.scene : null, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null, pixel: false };
+    const d = paletteOf(c), sceneOwned = c.scene && THEMES.some(t => t.scene === c.scene && owns(t.id, purchases, unlockAll));
+    return { id, dark: d.dark, light: d.light, scene: sceneOwned ? c.scene : null, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null, pixel: false, ...extrasOf(c) };
   }
   const t = THEMES.find(x => x.id === id);
   if (!t || !t.dark || !owns(id, purchases, unlockAll)) return null;
@@ -251,7 +265,7 @@ export function resolveSkin(id, { purchases = [], unlockAll = false, custom = []
 export function cssVars(p, mode) {
   const st = STATUS[mode];
   return { '--bg': p.bg, '--s1': p.s1, '--s2': p.s2, '--line': p.line, '--line2': p.line2, '--tx': p.tx, '--mut': p.mut, '--dim': p.dim, '--acc': p.acc, '--on-acc': p.on,
-    '--ok': st.ok, '--ko': st.ko, '--wa': st.wa };
+    '--ok': p.ok || st.ok, '--ko': p.ko || st.ko, '--wa': p.wa || st.wa };
 }
 
 /* ---------- code personnel ---------- */
