@@ -34,6 +34,7 @@ import * as Profile from './profile.js';
 import * as Reports from './reports.js';
 import * as Loot from './loot.js';
 import * as Anim from './anim.js';
+import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
@@ -58,12 +59,12 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
   navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
   doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'],
-  ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'],
+  ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'], ddTalk: ['normal', 'chatty', 'quiet', 'mute'], ddAct: ['on', 'off'], ddSayHome: ['on', 'off'], ddSayResult: ['on', 'off'], ddSayQ: ['on', 'off'], ddSayElse: ['on', 'off'],
   animFps: ['auto', '120', '60', '30', 'off'], animStyle: ['balanced', 'rich', 'sober'], animQ: ['sober', 'same', 'none'], animTrans: ['on', 'off'], animSpeed: ['normal', 'fast', 'slow'], animMicro: ['on', 'off'],
   animSpring: ['normal', 'soft', 'vivid'], animBg: ['100', '75', '50', '25', '0'], animBattery: ['on', 'off'], animAdapt: ['on', 'off'], animHud: ['off', 'on'],
   fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'] };
 const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
-  ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on',
+  ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on', ddTalk: 'normal', ddAct: 'on', ddSayHome: 'on', ddSayResult: 'on', ddSayQ: 'on', ddSayElse: 'on',
   animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
   fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
@@ -326,6 +327,7 @@ async function load() {
   try { await Shop.load(); } catch (e) { console.error(e); }
   Shop.validate(); applyPrefs();
   try { await applyFreezes(); } catch (e) { console.error(e); }
+  refreshBrain(true);
 }
 
 /* ---------- navigation ---------- */
@@ -532,7 +534,7 @@ function viewHome() {
       </div></section>
     </div></div>`;
   homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills'));
-  Plan.current().then(pl => Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : '' })).catch(() => {});
+  Plan.current().then(pl => { S.planToday = pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
   v.querySelectorAll('.rsinfo').forEach(b => b.onclick = async () => { const d = v.querySelector(`.rsdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return; const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) d.innerHTML = await sessionDetails(b.dataset.id); });
@@ -571,7 +573,7 @@ async function viewLauncher() {
   // léger effet de profondeur qui suit le doigt ou la souris
   const grid = $('#ltiles');
   if (!M.reduced()) grid.onpointermove = e => { const r = grid.getBoundingClientRect(); grid.style.setProperty('--rx', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); grid.style.setProperty('--ry', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); };
-  Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: '' });
+  Doudou.greet();
 }
 
 /* ---------- SESSIONS ---------- */
@@ -851,16 +853,16 @@ function reveal(anim) {
   renderPanel(anim);
   renderDock();
   fitQuestion();
-  if (anim) reward(a);
+  if (anim) reward(a, it);
   say(`Note ${fmt(a.score)} sur 1, ${a.fautes} faute${plural(a.fautes, '', 's')}`);
   if (doAnim) { Q.revealing = true; clearTimeout(Q.revealTimer); Q.revealTimer = setTimeout(endReveal, 640); }
 }
 // Récompense immédiate : éclats + son pour un sans-faute, « +XP » qui s'envole, vibration légère.
-function reward(a) {
+function reward(a, it = {}) {
   const sc = $('#score'), p = $('#panel');
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
-    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Doudou.onAnswer(a.score);
+    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
     if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
     else if (a.score > 0) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
@@ -950,7 +952,7 @@ async function advance() {
     if (S.session !== s) return;
     if (s.boss) { const fx = Loot.bossApply(s.boss, a.score, it.id); a.bossFx = fx; if (fx.requeue) { s.list.push(it); s.ans.push({ picked: [], conf: null, done: false, score: null }); } updateChrome(); }
     persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge(); Sync.schedule(20000);
-    if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); if (Doudou.STAGES.some(st => st.lv === a.lvUp)) setTimeout(() => { Doudou.refresh(); Doudou.react('party'); Doudou.say(Doudou.line('level')); }, 1400); }
+    if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); const stg = Doudou.STAGES.some(st => st.lv === a.lvUp); setTimeout(() => { Doudou.refresh(); if (stg) Doudou.react('party'); Doudou.talk('answer', { levelUp: a.lvUp, stageUp: stg }, true); }, 1400); }
     setTimeout(checkBadges, a.lvUp ? 900 : 700);
     return;
   }
@@ -996,6 +998,42 @@ async function finishExam() {
   updateFoot(); go('result'); checkQuests(); updateAppBadge();
   if (lv) setTimeout(() => celebrate(`Niveau ${lv} atteint`, levelFor(S.xp).title, 'level'), 900);
   setTimeout(checkBadges, 1200);
+}
+
+/* ---------- CERVEAU DE DOUDOU : contexte, faits, actions ---------- */
+// Situation du moment, donnée au cerveau de Doudou à chaque décision (rapide : rien n'est lu dans la base ici).
+function brainCtx() {
+  const sc = scorables(), seen = sc.reduce((t, it) => t + (S.stats.has(it.id) ? 1 : 0), 0), now = new Date();
+  return { streak: streak(S.days), best: bestNow(), due: S.items.length ? dueCount() : 0, daysLeft: examDays(), plan: S.planToday || '', coverage: sc.length ? seen / sc.length : null,
+    risk: !!Loot.streakRisk(S.days, dayKey(Date.now())), freeze: S.items.length ? freezeStock() : 0, chests: Loot.unopened(S.chests).length, bossName: S.bossReady || '',
+    bossWins: Loot.bossRecords(S.chests).length, questsLeft: S.questsLeft || 0, weekday: now.getDay(), hour: now.getHours(), path: Doudou.data().path || null };
+}
+// Faits du cerveau : recalculés au chargement, après chaque séance et au retour dans l'app (au plus toutes les 5 minutes).
+let brainAt = 0;
+async function refreshBrain(force = false) {
+  if (!S.items.length || (!force && Date.now() - brainAt < 5 * 60e3)) return; brainAt = Date.now();
+  try {
+    const [attempts, tfs, cfg] = [await DB.getAll('attempts'), await DB.getAll('tf'), (await DB.kvGet('plan')) || {}], rest = new Set(cfg.rest || []), restDays = [];
+    for (let k = 1; k <= 60; k++) { const t = Date.now() - k * Brain.DAY; if (rest.has(new Date(t).getDay())) restDays.push(dayKey(t)); }
+    const m = mastery().ch, cnt = new Map(); for (const it of S.items) if (scorable(it) && it.tut && it.tut.ch) cnt.set(it.tut.ch, (cnt.get(it.tut.ch) || 0) + 1);
+    const ready = S.chapters.find(c => (cnt.get(c.n) || 0) >= Loot.BOSS.n && !Loot.bossWins(S.chests, c.n) && m[c.n] && (m[c.n].tier || (m[c.n].total && m[c.n].seen / m[c.n].total >= 0.5)));
+    S.bossReady = ready ? (ready.name || 'chapitre ' + ready.n) : '';
+    try { const q = await questsState(); S.questsLeft = q.g.daily.filter(x => !q.done.has(x.id)).length; } catch (e) { S.questsLeft = 0; }
+    Doudou.setFacts(Brain.facts({ attempts, byId: S.byId, chapters: S.chapters, tfs, sessions: S.sessions, restDays, now: Date.now() }));
+  } catch (e) { console.error(e); }
+}
+// Action proposée dans une bulle de Doudou (un toucher la lance).
+function doudouAction(act) {
+  const daily = () => { go('home'); setTimeout(() => { const b = $('#daily'); if (b && !b.disabled) b.click(); else toast('Séance du jour terminée : bravo !'); }, 80); };
+  switch (act.do) {
+    case 'daily': return daily();
+    case 'weak': { const list = S.items.filter(it => scorable(it) && it.tut && it.tut.ch === act.ch).sort((x, y) => ((S.stats.get(x.id) || { last: 0.5 }).last) - ((S.stats.get(y.id) || { last: 0.5 }).last)).slice(0, 10);
+      return list.length ? startSession('train', list, 'train', `Avec ${Doudou.data().name || 'Doudou'} : chapitre ${act.ch}`) : go('train'); }
+    case 'errors': S.sureOnly = true; S.errTab = 'err'; return go('errors');
+    case 'focus': return openFocus();
+    case 'plan': case 'rewards': case 'boss': case 'tf': case 'train': case 'exam': case 'stats': return go(act.do);
+    default: return go('home');
+  }
 }
 
 /* ---------- COFFRES, GELS DE SÉRIE, BOSS ---------- */
@@ -1081,7 +1119,7 @@ async function settleBoss(s) {
   if (b.over === 'win') {
     b.first = Loot.bossWins(S.chests, b.ch) === 0;
     await saveChests([Loot.recordBossWin(S.chests, b.ch, b.hearts).find(x => x.id === 'b:' + b.ch)]);
-    FX.chime('perfect'); setTimeout(() => { Doudou.react('party'); Doudou.say('Boss vaincu ! Quel combat !'); }, 600);
+    FX.chime('perfect'); setTimeout(() => Doudou.react('party'), 600);
   }
 }
 const bossFxHTML = (fx, b) => {
@@ -1134,6 +1172,7 @@ function viewResult() {
     <div class="trbar"><span class="grow"></span><button type="button" class="btn big" id="home">${s.fromHistory ? 'Historique' : 'Accueil'}</button><button type="button" class="btn pri big brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
   mountChest();
+  if (!s.fromHistory && !s.ddSaid && done.length) { s.ddSaid = true; refreshBrain(true).then(() => setTimeout(() => Doudou.talk('result', { session: { n: done.length, avg: sum / done.length, mode: s.mode, boss: s.boss ? s.boss.over : null } }), 1100)); }
   if (!s.fromHistory && xp) M.countTo($('#xpg'), xp, { fmtFn: x => `+${Math.round(x)} XP` });
   if (!s.fromHistory && done.length && perfect === done.length && !s.celebrated) { s.celebrated = true; setTimeout(() => { FX.burstFrom($('#tot'), { n: 60 }); FX.chime('level'); }, 500); }
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
@@ -1238,6 +1277,12 @@ const DD_ROWS = [
   ['ddQ', 'Pendant les questions', "Visible pendant un entraînement. Les réglages « Masquer » et « Partout » plus haut restent prioritaires.", [['on', 'Visible'], ['off', 'Masqué']]],
   ['ddExam', 'Pendant un examen blanc', "Jamais pendant une simulation concours, quoi que tu choisisses.", [['off', 'Masqué'], ['on', 'Visible']]],
   ['ddWalk', 'Promenade autonome', "Quand rien ne se passe, Doudou va faire un petit tour de temps en temps (jamais pendant une question, ni s'il dort).", [['off', 'Désactivée'], ['on', 'Activée']]],
+  ['ddTalk', 'Bavardage', "Bavard : un mot toutes les 20 s au plus. Normal : toutes les minutes. Discret : toutes les 3 minutes. Muet : il ne parle que si tu le touches.", [['normal', 'Normal'], ['chatty', 'Bavard'], ['quiet', 'Discret'], ['mute', 'Muet']]],
+  ['ddAct', 'Messages cliquables', "Quand Doudou propose quelque chose (5 QCM sur ton chapitre faible, revoir tes erreurs…), un bouton dans sa bulle le lance. Il propose moins souvent ce que tu ignores.", [['on', 'Activés'], ['off', 'Désactivés']]],
+  ['ddSayHome', "Parler sur l'accueil", "Un mot à l'arrivée sur l'accueil.", [['on', 'Oui'], ['off', 'Non']]],
+  ['ddSayResult', 'Parler dans les bilans', 'Un mot sur ta séance à la fin.', [['on', 'Oui'], ['off', 'Non']]],
+  ['ddSayQ', 'Parler pendant les questions', 'Une réaction après certaines réponses (jamais pendant un examen).', [['on', 'Oui'], ['off', 'Non']]],
+  ['ddSayElse', 'Parler ailleurs', 'Pendant ses promenades et sur les autres écrans.', [['on', 'Oui'], ['off', 'Non']]],
   ['ddReact', 'Réactions physiques', "Il s'exclame quand tu le soulèves et rit quand tu le secoues.", [['on', 'Activées'], ['off', 'Désactivées']]],
 ];
 const AN_ROWS = [
@@ -1657,7 +1702,7 @@ window.addEventListener('hashchange', route);
   Reports.start();
   Duel.init({ S, DB, $, esc, ic, toast, fmt, seg, bindSeg, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
     pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
-  Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
+  Doudou.init({ S, DB, esc, ic, toast, level, brainCtx, doAction: doudouAction, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
   Focus.init({ S, DB, ic, seg, bindSeg, setPref, reduced: M.reduced, openPanel: openFocus,
     onDone: e => { if (e.type === 'work') { celebrate('Session de focus terminée', `${e.mins} min · fais une vraie pause`, 'focus'); checkQuests(); checkBadges(); } else celebrate('Pause terminée', 'On repart pour une session ?', 'focus'); FX.buzz([30, 60, 30]); FX.chime('level'); Doudou.react('party'); } });
@@ -1675,7 +1720,7 @@ window.addEventListener('hashchange', route);
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); refreshBrain(); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
   appReady(); Learn.warmIndex(); updateAppBadge();
