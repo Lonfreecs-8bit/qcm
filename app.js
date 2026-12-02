@@ -1540,7 +1540,7 @@ async function exportBackup(includeBase = true) {
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
   return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
-    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 } };
+    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [] };
 }
 async function exportCSV() {
   download(`qcm-reponses-${stamp()}.csv`, toCSV(await DB.getAll('attempts'), S.byId), 'text/csv;charset=utf-8');

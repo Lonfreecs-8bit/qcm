@@ -6,13 +6,14 @@ import { mergePurchases, mergeCustom } from './themes.js';
 import { mergeNote } from './study.js';
 import { mergeReports, validateList } from './reports.js';
 import { mergeChests, validChests } from './loot.js';
+import { cleanColors, cleanPresets, colorsActive } from './suggest.js';
 
 export const BACKUP_VERSION = 4; // 3 : achats de la boutique et thèmes perso ; 4 : Vrai/Faux, quêtes, focus, Doudou, planning, vitrine
 
-export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, purchases = [], customThemes = [], tf = [], questsDone = [], focusLog = [], doudou = null, plan = null, showcase = null, profile = null, reports = [], chests = [], includeBase = true, now = Date.now() }) {
+export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, purchases = [], customThemes = [], tf = [], questsDone = [], focusLog = [], doudou = null, plan = null, showcase = null, profile = null, reports = [], chests = [], barColors = null, barPresets = [], includeBase = true, now = Date.now() }) {
   const doc = {
     kind: 'qcm-backup', schemaVersion: BACKUP_VERSION, app: 'qcm-trainer', ts: now, settings, lastExam: lastExam || null,
-    attempts, state, notes, sessions, purchases, customThemes, tf, questsDone, focusLog, doudou, plan, showcase, profile, reports, chests,
+    attempts, state, notes, sessions, purchases, customThemes, tf, questsDone, focusLog, doudou, plan, showcase, profile, reports, chests, barColors, barPresets,
     corrections: items.filter(i => i.ksrc === 'claude').map(i => ({ id: i.id, key: i.key })),
   };
   if (pending && pending.endAt && !pending.race) doc.examSession = { ...pending, pausedAt: undefined, leftMs: Math.max(0, pending.endAt - (pending.pausedAt || now)) };
@@ -123,5 +124,7 @@ export function planImport(doc, local, mode, now = Date.now()) {
   if (newer(local.plan, doc.plan)) ops.push({ store: 'kv', put: doc.plan, key: 'plan' });
   if (doc.profile && typeof doc.profile === 'object' && newer(local.profile, doc.profile)) ops.push({ store: 'kv', put: doc.profile, key: 'profile' });
   if (doc.showcase && Array.isArray(doc.showcase.ids) && newer(local.showcase, doc.showcase)) { ops.push({ store: 'kv', put: doc.showcase.ids.slice(0, 3), key: 'showcase' }); ops.push({ store: 'kv', put: doc.showcase.ts, key: 'showcaseTs' }); }
+  if (doc.barColors && typeof doc.barColors === 'object') { const c = cleanColors(doc.barColors); if (colorsActive(c) && c.ts > ((local.barColors && local.barColors.ts) || 0)) ops.push({ store: 'kv', put: c, key: 'barColors' }); }
+  if (Array.isArray(doc.barPresets) && doc.barPresets.length) { const have = cleanPresets(local.barPresets), ids = new Set(have.map(p => p.id)), m = cleanPresets([...have, ...cleanPresets(doc.barPresets).filter(p => !ids.has(p.id))]); if (m.length !== have.length) ops.push({ store: 'kv', put: m, key: 'barPresets' }); }
   return { ops, sum };
 }

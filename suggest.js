@@ -50,9 +50,9 @@ export const ROLES = [
 export const ROLE_VARS = { acc: '--acc', bar: '--bar', barTrack: '--bar-track', barDone: '--bar-done', combo: '--combo', ok: '--ok', ko: '--ko', wa: '--wa' };
 
 // Palette complète pour un fond et une teinte d'accent (en degrés) : tous les rôles, tous garantis lisibles.
-export function build(bgIn, hue, { sat = 0.78 } = {}) {
+export function build(bgIn, hue, { sat = 0.78, card: cardIn } = {}) {
   const bg = cleanHex(bgIn), dark = isDarkBg(bg), fg = dark ? '#FFFFFF' : '#0B0B10';
-  const card = mix(bg, dark ? '#FFFFFF' : '#000000', dark ? 0.045 : 0.03);
+  const card = isHex(cardIn) ? cleanHex(cardIn) : mix(bg, dark ? '#FFFFFF' : '#000000', dark ? 0.045 : 0.03);
   const { acc, on } = withOn(fitHue(hue, card, 3.2, sat), card);
   const track = ensureContrast(mix(bg, fg, 0.14), bg, 1.15, fg);
   const bar = fitBoth(hue, card, track, 3.2, sat);
@@ -109,3 +109,48 @@ const SEEDS = [
   ['olive', 'Olive', '#1B1D0F', 70], ['bordeaux', 'Bordeaux', '#1E0A12', 350], ['acier', 'Acier', '#2A2F36', 200], ['gris', 'Gris moyen', '#777777', 210],
 ];
 export const PRESETS = SEEDS.map(([id, name, bg, hue]) => ({ id, name, hue, ...build(bg, hue) }));
+
+/* ---------- réglages de couleurs enregistrés (barres de progression, couleurs d'état) ---------- */
+export const COLOR_ROLES = [
+  { id: 'bar', name: 'Barre de progression', vars: ['--bar'] }, { id: 'barTrack', name: 'Piste de la barre', vars: ['--bar-track'] },
+  { id: 'ok', name: 'Bonne réponse', vars: ['--ok', '--ok-bg', '--ok-line'] }, { id: 'ko', name: 'Mauvaise réponse', vars: ['--ko', '--ko-bg', '--ko-line'] }, { id: 'wa', name: 'Attention', vars: ['--wa', '--wa-bg', '--wa-line'] },
+];
+const ROLE_IDS = COLOR_ROLES.map(r => r.id);
+export const ALL_VARS = COLOR_ROLES.flatMap(r => r.vars);
+const cleanRoles = r => { const o = {}; for (const k of ROLE_IDS) if (r && isHex(r[k])) o[k] = r[k].toUpperCase(); return o; };
+export function cleanColors(o) {
+  const H = HARMONIES.length, hue = o && typeof o.hue === 'number' && isFinite(o.hue) ? ((o.hue % 360) + 360) % 360 : null;
+  return { hue, preset: o && PRESETS.some(p => p.id === o.preset) ? o.preset : null, roles: cleanRoles(o && o.roles), step: o && Number.isInteger(o.step) ? ((o.step % H) + H) % H : 0, ts: o && Number.isFinite(o.ts) && o.ts > 0 ? o.ts : 0 };
+}
+export const colorsActive = c => c.hue != null || Object.keys(c.roles).length > 0;
+export function cleanPresets(a) {
+  if (!Array.isArray(a)) return [];
+  const seen = new Set(), out = [];
+  for (const x of a) {
+    if (!x || typeof x.id !== 'string' || !/^u-[a-z0-9]{4,12}$/.test(x.id) || seen.has(x.id)) continue;
+    const c = cleanColors(x); if (!colorsActive(c)) continue;
+    seen.add(x.id); out.push({ id: x.id, name: String(x.name || 'Mon réglage').replace(/[<>]/g, '').trim().slice(0, 24) || 'Mon réglage', hue: c.hue, roles: c.roles });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+// Variables CSS à poser pour un réglage, sur un fond et une carte donnés. Les états (vert, rouge, ambre) reçoivent aussi leur fond et leur trait.
+export function colorVars(c, bgIn, cardIn, accIn) {
+  const bg = cleanHex(bgIn), hue = c.hue != null ? c.hue : toHsl(cleanHex(accIn, '#6FD3FF'))[0], base = build(bg, hue, { card: cardIn }), card = base.card, dark = base.dark, warn = [];
+  const { palette } = applyRoles(base, cleanRoles(c.roles).bar || cleanRoles(c.roles).barTrack ? { bar: c.roles.bar, barTrack: c.roles.barTrack } : {});
+  const vars = {}, r = c.roles || {};
+  if (c.hue != null || r.bar || r.barTrack) {
+    // La barre doit se voir sur la carte et sur sa piste, même si l'une des deux couleurs vient d'un choix libre.
+    const toward = dark ? '#FFFFFF' : '#000000', away = dark ? '#000000' : '#FFFFFF';
+    let bar = ensureContrast(palette.bar, card, 3, toward), track = palette.barTrack;
+    if (contrast(bar, track) < 3) track = ensureContrast(track, bar, 3, away);
+    if (contrast(bar, track) < 3) bar = ensureContrast(bar, track, 3, toward);
+    if (bar !== palette.bar || track !== palette.barTrack) warn.push('bar');
+    vars['--bar'] = bar; vars['--bar-track'] = track;
+  }
+  for (const k of ['ok', 'ko', 'wa']) if (isHex(r[k])) {
+    const col = ensureContrast(r[k].toUpperCase(), card, 3, dark ? '#FFFFFF' : '#000000'); if (col !== r[k].toUpperCase()) warn.push(k);
+    vars['--' + k] = col; vars['--' + k + '-bg'] = mix(card, col, dark ? 0.16 : 0.12); vars['--' + k + '-line'] = mix(card, col, dark ? 0.45 : 0.4);
+  }
+  return { vars, palette, warn };
+}

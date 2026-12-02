@@ -42,3 +42,55 @@ test('personnalisation : valeur invalide ignorée, barre illisible corrigée, va
 });
 test('tous les rôles sont couverts par des variables CSS', () => { const v = cssVars(build('#101010', 10)); for (const r of ROLES) assert.ok(Object.keys(v).length >= ROLES.length, r.id); });
 test('cleanHex', () => { assert.equal(cleanHex('#abcdef'), '#ABCDEF'); assert.equal(cleanHex('x'), '#14171C'); assert.equal(mix('#000000', '#FFFFFF', 0.5), '#808080'); });
+
+/* ---------- réglages enregistrés : nettoyage, variables, synchro, sauvegarde ---------- */
+import { cleanColors, cleanPresets, colorVars, colorsActive, COLOR_ROLES, ALL_VARS } from '../suggest.js';
+import { merge, digest } from '../sync.js';
+import { buildBackup, validateBackup, planImport } from '../backup.js';
+
+test('cleanColors : valeurs inattendues neutralisées', () => {
+  assert.deepEqual(cleanColors(null), { hue: null, preset: null, roles: {}, step: 0, ts: 0 });
+  const c = cleanColors({ hue: 725, preset: 'inconnu', roles: { bar: '#ff0000', ok: 'rouge', evil: '#000000', ko: '#12345' }, step: -1, ts: -5 });
+  assert.equal(c.hue, 5); assert.equal(c.preset, null); assert.deepEqual(c.roles, { bar: '#FF0000' }); assert.equal(c.step, 6); assert.equal(c.ts, 0);
+  assert.equal(cleanColors({ hue: NaN, roles: 5 }).hue, null); assert.equal(cleanColors({ preset: 'sakura' }).preset, 'sakura');
+  assert.equal(colorsActive(cleanColors(null)), false); assert.equal(colorsActive(cleanColors({ hue: 0 })), true);
+});
+test('cleanPresets : identifiants valides, noms propres, 12 au plus, jamais de réglage vide', () => {
+  const ok = { id: 'u-abc12345', name: '<b>Mon</b> réglage très très très long nom', hue: 40, roles: { bar: '#00FF00' } };
+  const out = cleanPresets([ok, ok, { id: 'x', hue: 1 }, { id: 'u-vide0000', roles: {} }, null, ...Array.from({ length: 20 }, (_, i) => ({ id: 'u-p' + String(i).padStart(6, '0'), hue: i * 10 }))]);
+  assert.equal(out.length, 12); assert.ok(out[0].name.length <= 24 && !/[<>]/.test(out[0].name)); assert.equal(new Set(out.map(p => p.id)).size, 12);
+  assert.deepEqual(cleanPresets('x'), []);
+});
+test('colorVars : 1000 réglages aléatoires, états lisibles sur la vraie carte, variables connues seulement', () => {
+  const r = rnd(99);
+  for (let i = 0; i < 1000; i++) {
+    const bg = hex(r), dark = contrast(bg, '#FFFFFF') > contrast(bg, '#000000'), card = mix(bg, dark ? '#FFFFFF' : '#000000', 0.06);
+    const c = cleanColors({ hue: r() < 0.5 ? r() * 360 : null, roles: { ...(r() < 0.5 ? { bar: hex(r) } : {}), ...(r() < 0.5 ? { barTrack: hex(r) } : {}), ...(r() < 0.5 ? { ok: hex(r) } : {}), ...(r() < 0.5 ? { ko: hex(r) } : {}), ...(r() < 0.5 ? { wa: hex(r) } : {}) } });
+    const { vars } = colorVars(c, bg, card, hex(r));
+    for (const [k, v] of Object.entries(vars)) { assert.ok(ALL_VARS.includes(k), k); assert.ok(isHex(v), k + ' ' + v); }
+    if (vars['--bar']) { assert.ok(contrast(vars['--bar'], vars['--bar-track']) >= 3 - 0.01, `barre/piste ${bg}`); assert.ok(contrast(vars['--bar'], card) >= 3 - 0.01, `barre/carte ${bg}`); }
+    for (const k of ['ok', 'ko', 'wa']) if (vars['--' + k]) { assert.ok(contrast(vars['--' + k], card) >= 3 - 0.01, `${k} ${bg}`); assert.ok(isHex(vars['--' + k + '-bg']) && isHex(vars['--' + k + '-line'])); }
+    if (!colorsActive(c)) assert.deepEqual(vars, {});
+  }
+  assert.equal(COLOR_ROLES.length, 5);
+});
+test('synchro : barColors, le plus récent gagne, absent des deux côtés sans effet', () => {
+  const base = { attempts: [], sessions: [], notes: [], tf: [], purchases: [], customThemes: [], questsDone: [], focusLog: [], tomb: { sessions: [], attempts: [], resetTs: 0 } };
+  const a = { ...base, barColors: { hue: 10, preset: null, roles: {}, step: 0, ts: 5 } }, b = { ...base, barColors: { hue: 200, preset: null, roles: {}, step: 1, ts: 9 } };
+  assert.equal(merge(a, b).barColors.hue, 200); assert.equal(merge(b, a).barColors.hue, 200); assert.equal(merge(base, base).barColors, undefined);
+  assert.notEqual(digest(merge(a, a)), digest(merge(b, b)));
+});
+test('sauvegarde : barColors et réglages enregistrés exportés puis importés proprement', () => {
+  const colors = { hue: 40, preset: null, roles: { ok: '#00FF00' }, step: 2, ts: 50 }, mine = [{ id: 'u-abc12345', name: 'Doux', hue: 120, roles: {} }];
+  const doc = buildBackup({ attempts: [], state: [], notes: [], settings: {}, sessions: [], items: [], barColors: colors, barPresets: mine, now: 1 });
+  assert.ok(validateBackup(doc).ok);
+  const local = { attempts: [], notes: new Map(), sessions: [], settings: {}, byId: new Map(), examDate: 20270115, barColors: { ...colors, hue: 5, ts: 10 }, barPresets: [] };
+  for (const mode of ['merge', 'replace']) {
+    const ops = planImport(doc, local, mode).ops, bc = ops.find(o => o.key === 'barColors'), bp = ops.find(o => o.key === 'barPresets');
+    assert.equal(bc.put.hue, 40, mode); assert.equal(bp.put.length, 1, mode);
+  }
+  const newer = planImport(doc, { ...local, barColors: { ...colors, hue: 5, ts: 99 } }, 'merge').ops.find(o => o.key === 'barColors');
+  assert.equal(newer, undefined, 'un réglage local plus récent n\'est pas écrasé');
+  const hostile = planImport({ ...doc, barColors: { hue: 'x', roles: { bar: '<script>' }, ts: 1e15 }, barPresets: [{ id: '<x>', name: 5 }] }, local, 'merge').ops;
+  assert.equal(hostile.find(o => o.key === 'barPresets'), undefined);
+});
