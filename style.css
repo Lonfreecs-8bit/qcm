@@ -23,6 +23,8 @@
   --wa: #E8B14A; --wa-bg: #2B2111; --wa-line: #5A4416;
   --glass: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)); --glass-line: rgba(255,255,255,.09);
   --scrim: rgba(5, 6, 8, .6);
+  /* jetons personnalisables (Réglages → Couleurs) : par défaut ils suivent l'accent ou les traits */
+  --bar-fill: var(--acc); --bar-track: var(--line); --xp: var(--acc); --gauge: var(--acc); --combo: var(--wa); --hanko: var(--ko); --sakura: var(--acc);
 }
 @supports (transition-timing-function: linear(0, 1)) {
   :root { --spring: linear(0, .42 6%, .86 14%, 1.03 24%, 1.04 30%, 1 45%, 1); }
@@ -161,10 +163,10 @@ kbd { font: 600 15px/1 var(--font); color: var(--mut); background: var(--s2); bo
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .badge { display: inline-block; border-radius: 999px; padding: 3px 13px; font-size: 17px; font-weight: 700; border: 1px solid var(--line2); color: var(--mut); background: var(--s2); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); } .badge.ko { background: var(--ko-bg); color: var(--ko); border-color: var(--ko-line); } .badge.wa { background: var(--wa-bg); color: var(--wa); border-color: var(--wa-line); }
-.pb { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; position: relative; }
-.pb i { position: absolute; inset: 0; border-radius: 3px; background: var(--c, var(--acc)); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); transition-delay: calc(var(--i, 0) * 40ms); }
-.segs { display: flex; gap: 4px; margin-top: 10px; } .segs b { flex: 1; height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
-.segs b.on { background: var(--acc); }
+.pb { height: 6px; border-radius: 3px; background: var(--bar-track); overflow: hidden; position: relative; }
+.pb i { position: absolute; inset: 0; border-radius: 3px; background: var(--c, var(--bar-fill)); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); transition-delay: calc(var(--i, 0) * 40ms); }
+.segs { display: flex; gap: 4px; margin-top: 10px; } .segs b { flex: 1; height: 6px; border-radius: 3px; background: var(--bar-track); position: relative; overflow: hidden; }
+.segs b.on { background: var(--bar-fill); }
 .alert { border: 1px solid var(--wa-line); background: var(--wa-bg); color: var(--wa); border-radius: 12px; padding: 11px 14px; margin: 12px 0; font-size: 18px; }
 .alert a { color: var(--acc); }
 .toast, #toast { position: fixed; left: 50%; bottom: calc(var(--tabs-h) + 24px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); background: var(--s2); color: var(--tx); border: 1px solid var(--line2);
@@ -443,7 +445,7 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 .lvchip { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; } .lvchip b { font-size: 14px; color: var(--acc); white-space: nowrap; } .lvchip .lvbar { flex: 1; }
 .lvchip.big { width: auto; min-width: 180px; margin: 0; } .lvchip.big b { font-size: 16px; }
 .side-foot { flex-direction: column; }
-.xpg { font-weight: 700; color: var(--acc); font-size: 20px; }
+.xpg { font-weight: 700; color: var(--xp); font-size: 20px; }
 .lvmini { display: flex; align-items: center; gap: 10px; color: var(--mut); font-size: 16px; } .lvmini .lvbar { flex: 1; max-width: 160px; }
 
 /* ---------- entraînement en étapes ---------- */
@@ -470,7 +472,7 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 .lib-tx { flex: 1; min-width: 0; display: grid; gap: 3px; } .lib-tx b { font-weight: 600; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lib-tx small { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-ck { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line2); display: grid; place-items: center; color: transparent; transition: background-color var(--dur-fast), color var(--dur-fast); }
 .lib-it[aria-checked="true"] .lib-ck { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
-.ring { --p: 0; --c: var(--acc); flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 360deg), var(--line) 0); position: relative; }
+.ring { --p: 0; --c: var(--gauge); flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 360deg), var(--bar-track) 0); position: relative; }
 .ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--s1); }
 .ring span { position: relative; font-size: 14px; font-weight: 700; }
 .medal { display: inline-flex; flex: none; margin-left: 6px; vertical-align: middle; } .medal.bronze { color: #C98A4B; } .medal.argent { color: #BFC7D3; } .medal.or { color: #F2C23B; }
@@ -507,7 +509,7 @@ body[data-route="q"] #view { padding-bottom: 0; }
 
 /* ---------- effets de récompense ---------- */
 .fx-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 90; }
-.fx-float { position: fixed; z-index: 91; pointer-events: none; font: 700 24px var(--font); color: var(--acc); transform: translate(-50%, 0); text-shadow: 0 2px 12px rgba(0,0,0,.35); white-space: nowrap; animation: floatUp 1200ms var(--ease-out) forwards; }
+.fx-float { position: fixed; z-index: 91; pointer-events: none; font: 700 24px var(--font); color: var(--xp); transform: translate(-50%, 0); text-shadow: 0 2px 12px rgba(0,0,0,.35); white-space: nowrap; animation: floatUp 1200ms var(--ease-out) forwards; }
 .fx-float.ok { color: var(--ok); }
 @keyframes floatUp { 0% { opacity: 0; transform: translate(-50%, 0) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -16px) scale(1.12); } 100% { opacity: 0; transform: translate(-50%, -76px) scale(1); } }
 .cel { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 18px); z-index: 70; display: flex; align-items: center; gap: 14px; padding: 12px 22px 12px 12px; border-radius: 20px; max-width: 92vw;
