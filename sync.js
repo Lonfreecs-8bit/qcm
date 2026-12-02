@@ -135,7 +135,7 @@ async function run(first) {
   try {
     const k = await keys();
     for (let attempt = 0; attempt < 4; attempt++) {
-      const remote = await C.rpc('qcm_sync_get', { p_box: k.box, p_auth: k.auth }, 20000);
+      const remote = await C.rpc('qcm_sync_get', { p_box: k.box, p_auth: k.auth }, Math.min(240000, 40000 + ((st.size || 0) / 1e6) * 12000)); // plus la copie est lourde, plus on laisse de temps
       const local = await snapshot();
       let theirs = null; if (remote && remote.blob) theirs = await open(remote.blob, k.key);
       const merged = merge(local, theirs);
@@ -143,7 +143,7 @@ async function run(first) {
       if (theirs && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
       const blob = await seal(merged, k.key);
       if (blob.length > LIMIT_CHARS) { await saveState({ size: blob.length }); throw new Error('too_big'); } // inutile d'envoyer : le serveur refuserait (16 Mo)
-      const r = await C.rpc('qcm_sync_put', { p_box: k.box, p_auth: k.auth, p_rev: remote ? remote.rev || 0 : 0, p_blob: blob }, 30000);
+      const r = await C.rpc('qcm_sync_put', { p_box: k.box, p_auth: k.auth, p_rev: remote ? remote.rev || 0 : 0, p_blob: blob }, Math.min(300000, 40000 + (blob.length / 1e6) * 15000));
       if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null, size: blob.length }); return { ok: true, changed }; }
       // quelqu'un a écrit entre-temps : on recommence avec la nouvelle version
     }
@@ -155,6 +155,14 @@ async function run(first) {
   }
 }
 export function schedule(ms = 20000) { clearTimeout(Z.timer); Z.timer = setTimeout(() => { state().then(st => { if (st.on) syncNow(); }); }, ms); }
+// Ce qui pèse dans la copie : taille de chaque rubrique et, pour les thèmes personnels, de chaque thème. Pure : testée.
+export function weighSnapshot(snap) {
+  const size = v => { try { return JSON.stringify(v === undefined ? null : v).length; } catch (e) { return 0; } };
+  const rows = Object.keys(snap || {}).filter(k => snap[k] != null).map(k => ({ k, bytes: size(snap[k]) })).filter(x => x.bytes > 0).sort((a, b) => b.bytes - a.bytes);
+  const themes = Array.isArray(snap && snap.customThemes) ? snap.customThemes.map(t => ({ name: String((t && t.name) || 'Thème'), bytes: size(t) })).sort((a, b) => b.bytes - a.bytes) : [];
+  return { total: rows.reduce((t, x) => t + x.bytes, 0), rows, themes };
+}
+export async function weigh() { return weighSnapshot(await snapshot()); }
 // Test de connexion : lit une boîte qui n'existe pas (aucune écriture, aucune donnée) et mesure le temps de réponse.
 export async function ping() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, code: 'E-NET-OFFLINE' };
