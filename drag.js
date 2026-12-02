@@ -128,7 +128,7 @@ export function draggable(el, o) {
         if (rest && idle > 0.05) { if (snap) { phase = 'spring'; tgt = snapTarget(st.x, st.y, w, h, V, H, M, !!o.corners, rb()); st.vx = st.vy = 0; } else return finish(st.x, st.y); }
       } else {
         if (!tgt) tgt = snap ? snapTarget(st.x, st.y, w, h, V, H, M, !!o.corners, rb()) : { left: st.x, top: st.y };
-        stepSpring(st, tgt.left, tgt.top, dt);
+        stepSpring(st, tgt.left, tgt.top, dt, o.springW ? o.springW() : 22);
         if (arrived(st, tgt.left, tgt.top)) return finish(tgt.left, tgt.top);
       }
       place(st.x, st.y); S.raf = requestAnimationFrame(tick);

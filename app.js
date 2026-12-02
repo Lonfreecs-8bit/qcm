@@ -33,6 +33,7 @@ import * as Duel from './duel.js';
 import * as Profile from './profile.js';
 import * as Reports from './reports.js';
 import * as Loot from './loot.js';
+import * as Anim from './anim.js';
 import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
@@ -58,9 +59,12 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
   doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'],
   ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'],
+  animFps: ['auto', '120', '60', '30', 'off'], animStyle: ['balanced', 'rich', 'sober'], animQ: ['sober', 'same', 'none'], animTrans: ['on', 'off'], animSpeed: ['normal', 'fast', 'slow'], animMicro: ['on', 'off'],
+  animSpring: ['normal', 'soft', 'vivid'], animBg: ['100', '75', '50', '25', '0'], animBattery: ['on', 'off'], animAdapt: ['on', 'off'], animHud: ['off', 'on'],
   fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'] };
 const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
   ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on',
+  animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
   fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
 const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
@@ -81,6 +85,17 @@ const mondayOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate
 let timerId = null;
 const Q = { qhost: null, revealing: false, revealTimer: 0, busy: false, asked: false };
 
+// Moteur d'animation : cadence, style, ressorts, vitesse des transitions, intensité du fond (Réglages → Animations).
+const DUR = { press: 80, fast: 140, base: 200, slow: 320, count: 600 };
+function applyAnim() {
+  const d = document.documentElement, p = S.prefs, k = Anim.SPEED[p.animSpeed] || 1;
+  d.dataset.astyle = p.animStyle; d.dataset.aq = p.animQ; d.toggleAttribute('data-micro', p.animMicro !== 'off'); d.toggleAttribute('data-notrans', p.animTrans === 'off');
+  for (const [n, ms] of Object.entries(DUR)) d.style.setProperty('--dur-' + n, Math.round(ms * k) + 'ms');
+  d.style.setProperty('--spring', (Anim.SPRING[p.animSpring] || Anim.SPRING.normal).ease);
+  M.T.base = Math.round(DUR.base * k); M.T.slow = Math.round(DUR.slow * k); M.T.fast = Math.round(DUR.fast * k);
+  Anim.configure({ pref: p.animFps, style: p.animStyle, adapt: p.animAdapt !== 'off', battery: p.animBattery !== 'off', hud: p.animHud === 'on', reduced: M.reduced(), spring: p.animSpring, freeze: document.body.dataset.route === 'q' && p.animQ === 'none' });
+  BG.setGain((+p.animBg || 0) / 100);
+}
 function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
   if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme;
@@ -89,6 +104,7 @@ function applyPrefs() {
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
+  applyAnim();
   const light = isLight(), bg = Shop.apply(p, light, M.reduced());
   const m = document.querySelector('meta[name=theme-color]');
   if (m && bg !== undefined) m.content = bg || (light ? '#F6F7F9' : '#0D0F12');
@@ -354,6 +370,16 @@ function updateFoot() {
   const fz = S.items.length ? freezeStock() : 0, risk = S.items.length ? Loot.streakRisk(S.days, dayKey(Date.now())) : null;
   f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span>${fz ? `<span class="num fzchip" title="${fz} gel${plural(fz, '', 's')} de série" aria-label="${fz} gel${plural(fz, '', 's')} de série">${ic('snow', { size: 14 })}${fz}</span>` : ''}</span></div>${risk ? `<a class="riskfoot" href="#/train">Série de ${risk.n} j en danger : 1 QCM suffit</a>` : ''}${levelChip()}${ss}`;
 }
+// Transition d'écran : glissé dans le sens du menu (ou du geste), sinon léger fondu montant. Durée selon la vitesse choisie.
+let prevView = '';
+function screenIn(main, view) {
+  const from = prevView; prevView = view;
+  if (!main || S.prefs.animTrans === 'off' || M.reduced() || from === view || (view === 'q' && S.prefs.animQ !== 'same') || from === '') return;
+  const i = NAV.findIndex(n => n[0] === from), j = NAV.findIndex(n => n[0] === view), dir = swipeDir || (i >= 0 && j >= 0 ? Math.sign(j - i) : 0);
+  const rich = S.prefs.animStyle === 'rich', k = Anim.SPEED[S.prefs.animSpeed] || 1;
+  M.animate(main, [{ opacity: 0, transform: dir ? `translateX(${(rich ? 36 : 24) * dir}px)` : `translateY(${rich ? 14 : 8}px) scale(${rich ? 0.985 : 0.995})` }, { opacity: 1, transform: 'none' }],
+    { duration: Math.round((dir ? 240 : 220) * k), easing: dir ? (Anim.SPRING[S.prefs.animSpring] || Anim.SPRING.normal).ease : 'cubic-bezier(.2,.8,.2,1)' });
+}
 let swipeDir = 0; // sens du dernier changement d'écran par glissement (1 : vers l'écran suivant), pour l'animation
 const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
 function route() {
@@ -373,7 +399,8 @@ function route() {
   V[view](arg);
   window.scrollTo(0, 0);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
-  if (swipeDir && main) M.animate(main, [{ opacity: 0, transform: `translateX(${28 * swipeDir}px)` }, { opacity: 1, transform: 'none' }], { duration: 220 });
+  screenIn(main, view);
+  Anim.configure({ freeze: view === 'q' && S.prefs.animQ === 'none' });
   swipeDir = 0;
 }
 const go = h => { if (location.hash === '#/' + h) route(); else location.hash = '#/' + h; };
@@ -1213,6 +1240,21 @@ const DD_ROWS = [
   ['ddWalk', 'Promenade autonome', "Quand rien ne se passe, Doudou va faire un petit tour de temps en temps (jamais pendant une question, ni s'il dort).", [['off', 'Désactivée'], ['on', 'Activée']]],
   ['ddReact', 'Réactions physiques', "Il s'exclame quand tu le soulèves et rit quand tu le secoues.", [['on', 'Activées'], ['off', 'Désactivées']]],
 ];
+const AN_ROWS = [
+  ['animFps', 'Cadence', "Auto : la fréquence de ton écran (120 images par seconde sur iPad Pro, 60 ailleurs). 120, 60 ou 30 : un plafond fixe. Arrêt : fond animé et Doudou figés (les boutons restent réactifs).", [['auto', 'Auto'], ['120', '120'], ['60', '60'], ['30', '30'], ['off', 'Arrêt']]],
+  ['animStyle', 'Style', "Très animé : transitions plus amples, fonds fins à pleine cadence. Équilibré : le bon compromis. Sobre : peu de mouvement décoratif, 30 images par seconde.", [['balanced', 'Équilibré'], ['rich', 'Très animé'], ['sober', 'Sobre']]],
+  ['animQ', 'Pendant les questions et examens', "Sobre : rien ne bouge pour rien, fond ralenti. Comme ailleurs : mêmes animations. Aucune : tout est figé pour une concentration maximale.", [['sober', 'Sobre'], ['same', 'Comme ailleurs'], ['none', 'Aucune']]],
+  ['animTrans', "Transitions d'écran", "Un glissé dans le sens du menu quand tu changes d'écran, un léger fondu sinon.", [['on', 'Activées'], ['off', 'Désactivées']]],
+  ['animSpeed', 'Vitesse des transitions', 'Rapide, normale ou lente, pour toutes les transitions de l\'app.', [['normal', 'Normale'], ['fast', 'Rapide'], ['slow', 'Lente']]],
+  ['animMicro', 'Micro-interactions', "Boutons qui s'enfoncent, listes qui apparaissent en cascade, cartes qui réagissent.", [['on', 'Activées'], ['off', 'Désactivées']]],
+  ['animSpring', 'Ressorts', 'Douceur des rebonds : glisser Doudou et la mini-fenêtre, transitions, bannières.', [['normal', 'Normaux'], ['soft', 'Doux'], ['vivid', 'Vifs']]],
+  ['animBg', 'Fond animé', "Intensité du fond animé des thèmes. 0 % : coupé.", [['100', '100 %'], ['75', '75 %'], ['50', '50 %'], ['25', '25 %'], ['0', '0 %']]],
+  ['animBattery', 'Économie de batterie', "30 images par seconde au plus quand la batterie est faible et que l'appareil n'est pas en charge (si le navigateur donne l'information ; Safari ne la donne pas : choisis alors 60 ou 30).", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['animAdapt', 'Adaptation automatique', "Si l'appareil peine (saccades pendant 2 s), la cadence baisse d'un cran ; elle remonte quand tout redevient fluide.", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['animHud', "Compteur d'images", "Affiche en bas de l'écran les images par seconde réelles, la fréquence détectée et la cadence visée.", [['off', 'Masqué'], ['on', 'Affiché']]],
+];
+const animInfo = () => { const st = Anim.stats(); return `Écran détecté : <b class="num">${st.refresh} Hz</b> · cadence visée : <b class="num">${st.target ? st.target + ' ips' : 'arrêt'}</b>${st.fps ? ` · mesurée : <b class="num">${st.fps} ips</b>` : ''}${st.adapt ? ` · baissée de ${st.adapt} cran${st.adapt > 1 ? 's' : ''} (saccades)` : ''}${st.low ? ' · batterie faible' : ''}`; };
+const animSetHTML = P => `<div class="setrow"><p class="desc num" id="aninfo" style="margin:0">${animInfo()}</p></div>${rowsHTML(AN_ROWS, P)}`;
 const FP_ROWS = [
   ['fpGrab', 'Déplacer la mini-fenêtre', 'Glisser direct : elle suit ton doigt dès que tu bouges (un simple toucher ouvre toujours le panneau). Appui long : maintiens-la avant de la soulever. Verrouillée : elle reste en place. Au clavier : Alt + flèches.', [['direct', 'Glisser direct'], ['long', 'Appui long'], ['off', 'Verrouillée']]],
   ['fpSnap', 'Aimantation aux coins', "Après le lâcher, elle file se coller au coin de l'écran le plus proche.", [['on', 'Activée'], ['off', 'Désactivée']]],
@@ -1229,6 +1271,8 @@ const focusSetHTML = P => `<div class="setrow"><span class="lb">Durée du travai
   ${rowsHTML(FP_ROWS, P)}<div class="setrow"><button type="button" class="btn block big" id="fpreset">${ic('move')}Remettre la mini-fenêtre à sa place</button></div>`;
 function bindPrefRows(v) {
   for (const [k] of [...DD_ROWS, ...FP_ROWS]) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); if (k.startsWith('dd')) Doudou.place(currentRoute(), S.session); else Focus.render(); }); }
+  for (const [k] of AN_ROWS) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); const i = $('#aninfo'); if (i) i.innerHTML = animInfo(); }); }
+  const ai = v.querySelector('#aninfo'); if (ai) { const t = setInterval(() => { if (!ai.isConnected) return clearInterval(t); if (!ai.closest('[hidden]')) ai.innerHTML = animInfo(); }, 1000); Anim.subscribe('settings-probe', () => { if (!ai.isConnected) Anim.unsubscribe('settings-probe'); }, { still: false }); }
   for (const k of ['focusWork', 'focusBreak']) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, x => setPref(k, x)); }
   const d = v.querySelector('#ddreset'); if (d) d.onclick = () => { Doudou.resetPos(); toast('Doudou est revenu à sa place'); };
   const f = v.querySelector('#fpreset'); if (f) f.onclick = () => { Focus.resetPos(); Focus.render(); toast('Mini-fenêtre remise à sa place'); };
@@ -1261,6 +1305,7 @@ function viewSettings(arg) {
       <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>`)}
     ${pane('animations', `<section class="grp">${setHead('Animations')}
+      ${animSetHTML(P)}
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div></section>`)}
     ${pane('lecture', `    <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Police</span><p class="desc">Pour l'énoncé et les propositions (ou toute l'app, voir plus bas). Toutes fonctionnent hors-ligne.</p>

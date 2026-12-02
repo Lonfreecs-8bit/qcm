@@ -2,6 +2,7 @@
 // porte des accessoires achetés avec tes pièces, change d'humeur et réagit à tes réponses. Rien n'est chargé : tout est dessiné ici.
 import { ACCESSORIES } from './themes.js';
 import * as Drag from './drag.js';
+import * as Anim from './anim.js';
 
 let C = null;
 export const init = ctx => { C = ctx; };
@@ -145,7 +146,7 @@ function ensure() {
   document.body.appendChild(F.el); F.cv = F.el.querySelector('canvas'); F.g = F.cv.getContext('2d');
   F.el.querySelector('.dd-btn').onclick = () => { react('tap'); say(line('tap', { name: F.data.name })); };
   F.drag = Drag.draggable(F.el, {
-    id: 'doudou', handle: F.el.querySelector('.dd-btn'), margin: 8,
+    id: 'doudou', handle: F.el.querySelector('.dd-btn'), margin: 8, springW: Anim.springW,
     mode: () => P().ddGrab || 'long', snap: () => P().ddSnap !== 'off', corners: false, physics: () => P().ddPhys || 'inertia',
     perRoute: () => P().ddScope === 'route', route: () => F.route || '', reduced: () => C.reduced(), reserveBottom: Drag.bottomBar,
     avoid: () => document.getElementById('focuspill'),
@@ -183,8 +184,9 @@ export function refresh() {
   F.st.stage = stageOf(lv); F.st.equip = { ...(F.data.equip || {}) };
   F.st.mood = mood({ today: S.days.has(C.todayKey()), streak: C.streakNow(), due: C.dueCount(), party: F.party > Date.now() });
 }
-function start() { if (F.raf || C.reduced()) { frame(performance.now()); return; } const tick = now => { F.raf = requestAnimationFrame(tick); if (now - F.last < 66) return; frame(now); }; F.raf = requestAnimationFrame(tick); }
-function stop() { cancelAnimationFrame(F.raf); F.raf = 0; }
+// Animation pilotée par le moteur commun (anim.js) : jusqu'à 60 images/s, une image fixe en « animations réduites » ou cadence « Arrêt ».
+function start() { if (F.unsub) return; F.last = 0; F.unsub = Anim.subscribe('doudou', now => frame(now), { fps: () => (Anim.style() === 'sober' ? 30 : 60), still: now => frame(now) }); if (C.reduced()) frame(performance.now()); }
+function stop() { if (F.unsub) { F.unsub(); F.unsub = null; } }
 function frame(now) {
   const dt = Math.min(0.2, (now - (F.last || now)) / 1000); F.last = now; F.st.t += dt;
   if (F.ev) { const e = (now - F.ev.t0) / 1000; if (F.ev.kind === 'perfect' || F.ev.kind === 'tap' || F.ev.kind === 'lift') F.st.jump = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) : 0; else if (F.ev.kind === 'good') F.st.jump = e < 0.4 ? Math.sin(e / 0.4 * Math.PI) * 0.4 : 0; F.st.shake = (F.ev.kind === 'bad' && e < 0.6) || (F.ev.kind === 'shake' && e < 1.1); if (e > 1.2) F.ev = null; }
@@ -244,10 +246,10 @@ export function renderSpace(box) {
           : `<button type="button" class="btn pri" data-buy="${a.id}" ${r.ok ? '' : 'disabled'}>${ic('coin', { size: 16 })}<span class="num">${a.price}</span></button>${r.reason === 'badge' ? `<small class="hint">${ic('lock', { size: 13 })} badge requis</small>` : ''}`}</div>`; }).join('')}</div>`).join('')}
     <div class="sech"><h2>Souvenirs</h2></div><section class="grp"><div class="pad2" id="ddmem"><p class="mut">…</p></div></section>`;
   const big = box.querySelector('#ddbig'), bg = big.getContext('2d');
-  cancelAnimationFrame(SPACE.raf);
+  if (SPACE.unsub) SPACE.unsub();
   const st = { stage, equip: { ...equip }, mood: F.st.mood, t: 0 };
-  const loop = now => { if (!big.isConnected) return; SPACE.raf = requestAnimationFrame(loop); st.t = now / 1000; st.blink = (st.t % 4.3) < 0.13; st.equip = SPACE.preview ? { ...equip, [SPACE.preview.slot]: SPACE.preview.id } : { ...equip }; draw(bg, st); };
-  if (C.reduced()) draw(bg, st); else SPACE.raf = requestAnimationFrame(loop);
+  const loop = now => { if (!big.isConnected) { if (SPACE.unsub) { SPACE.unsub(); SPACE.unsub = null; } return; } st.t = now / 1000; st.blink = (st.t % 4.3) < 0.13; st.equip = SPACE.preview ? { ...equip, [SPACE.preview.slot]: SPACE.preview.id } : { ...equip }; draw(bg, st); };
+  SPACE.unsub = Anim.subscribe('doudou-space', loop, { fps: () => 60 }); if (C.reduced()) draw(bg, st);
   box.querySelectorAll('canvas[data-acc]').forEach(cv => { const a = ACCESSORIES.find(x => x.id === cv.dataset.acc); draw(cv.getContext('2d'), { stage: Math.max(2, stage), equip: { [a.slot]: a.id }, mood: 'happy', t: 0 }); });
   box.querySelectorAll('.acc').forEach(el => { const a = ACCESSORIES.find(x => x.id === el.dataset.id); el.onpointerenter = () => { SPACE.preview = { slot: a.slot, id: a.id }; }; el.onpointerleave = () => { SPACE.preview = null; }; });
   box.querySelector('#ddname').onchange = e => { const v = e.target.value.trim().slice(0, 16) || 'Doudou'; save({ name: v }); C.toast(`Il s'appelle maintenant ${v}`); };
