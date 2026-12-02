@@ -828,7 +828,7 @@ function updateChrome() {
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
     ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${s.sim ? '' : Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
-    : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
+    : `<span class="grow num"><span class="cr-mode">${esc(MODE_LABEL[s.mode] || '')} / </span><b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     const cur = $('#knav .cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -924,7 +924,7 @@ function reward(a, it = {}) {
     BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.signal({ streak: streak(S.days), mood: Doudou.moodNow() }); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
     const s0 = S.session, cb = s0 && s0.mode !== 'exam' && !s0.sim ? (ComboUI.startRun(s0.id), ComboUI.onAnswer(a.score, `${s0.id}:${s0.i}`)) : { sounded: false };
     if (a.score === 1) { FX.burstFrom(sc); if (!cb.sounded) FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
-    else if (a.score > 0) FX.chime('partial');
+    else if (a.score > 0 && !cb.sounded) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
   }, M.reduced() ? 0 : 300);
 }

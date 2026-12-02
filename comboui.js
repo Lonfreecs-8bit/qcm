@@ -5,7 +5,7 @@ import * as K from './combo.js';
 import { scoreFor } from './combosound.js';
 import { readableOn } from './colortokens.js';
 
-let C = null, st = null, hud = null, rec = null, lastKey = '', runId = '', recTimer = 0, petalTimer = 0;
+let C = null, st = null, hud = null, rec = null, box = null, lastKey = '', runId = '', recTimer = 0, petalTimer = 0;
 const KEY = 'qcm-combo';
 const PETALS = [6, 8, 10, 12, 14, 18, 24]; // nombre de pétales par palier
 
@@ -25,16 +25,18 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* ignoré */ }
   try { C.DB && C.DB.kvSet && C.DB.kvSet('combo', v).catch(() => {}); } catch (e) { /* ignoré */ }
 }
+// Le bloc est rangé dans l'écran de question (sous la ligne du fil d'Ariane, à droite) : il suit l'écran, ne recouvre ni « Quitter » ni le drapeau.
 function ensureHud() {
-  if (hud && hud.isConnected) return;
+  const wrap = document.querySelector('.qwrap');
+  if (box && box.isConnected && hud && rec) { if (wrap && box.parentNode !== wrap) wrap.appendChild(box); return; }
   hud = document.createElement('div'); hud.className = 'combo-hud'; hud.hidden = true; hud.setAttribute('aria-hidden', 'true');
   hud.innerHTML = '<svg class="cb-brush" viewBox="0 0 124 28" preserveAspectRatio="none" aria-hidden="true"><path d="M3 17 Q28 3 62 12 T121 7 L119 15 Q84 24 54 19 T3 22Z"/></svg><span class="cb-hanko"></span><b class="cb-n"></b><small class="cb-x"></small>';
   rec = document.createElement('div'); rec.className = 'combo-rec'; rec.hidden = true; rec.setAttribute('role', 'status');
-  document.body.append(hud, rec);
+  box = document.createElement('div'); box.className = 'combo-box'; box.append(hud, rec); (wrap || document.body).appendChild(box);
 }
 // Chaque QCM d'une séance qui change : nouvelle série (le filet est rechargé). Le chrono de la séance, lui, continue.
 export function startRun(id) { if (!C) return; if (id !== runId) { runId = id; lastKey = ''; st = K.startRun(st, on('shield')); hide(); } }
-export function hide() { if (hud) { hud.hidden = true; hud.dataset.tier = '-1'; } if (rec) rec.hidden = true; clearTimeout(recTimer); }
+export function hide() { if (hud) { hud.hidden = true; hud.dataset.tier = '-1'; } if (rec) rec.hidden = true; clearTimeout(recTimer); if (box && !box.isConnected) { box = null; hud = null; rec = null; } }
 export function setShield(v) { if (st) st = K.setShield(st, v); }
 
 function paint(ev) {

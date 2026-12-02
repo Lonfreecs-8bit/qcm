@@ -484,6 +484,7 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 body[data-route="q"] #view { padding-bottom: 0; }
 .qwrap { height: calc(100dvh - env(safe-area-inset-top) - 26px); display: flex; flex-direction: column; min-height: 0; }
 .qwrap > .prog, .qwrap > .crumb, .qwrap > .knav, .qwrap > .racebar, .qwrap > .dock { flex: none; }
+.qwrap { position: relative; }
 .crumb { min-height: 60px; padding-top: 18px; }
 .qgrid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .qmain { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; }
@@ -1236,9 +1237,10 @@ html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 2
 .gov-eq { margin-top: 4px; width: 100%; min-height: 40px; font-size: 14px; transition: transform .15s var(--ease-out), background .15s; } .gov-eq:active { transform: scale(.96); } .gov-eq.on { background: var(--acc); color: var(--on-acc, #fff); } .gov-it.open { animation: govin .35s var(--ease-out) both; } @media (prefers-reduced-motion: reduce) { .gov-eq, .gov-it.open { transition: none; animation: none; } }
 
 /* ---------- combo « série parfaite » (comboui.js) : transform et opacity uniquement ---------- */
-.combo-hud { position: fixed; z-index: 60; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 12px; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 14px; background: var(--s2); border: 1px solid var(--line2); color: var(--tx); pointer-events: none; box-shadow: 0 6px 22px rgba(0,0,0,.25); }
+.combo-box { position: absolute; z-index: 30; top: 62px; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; pointer-events: none; }
+body:not([data-route="q"]) .combo-box { display: none; }
+.combo-hud { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 14px; background: var(--s2); border: 1px solid var(--line2); color: var(--tx); pointer-events: none; box-shadow: 0 6px 22px rgba(0,0,0,.25); }
 .combo-hud[hidden], .combo-rec[hidden] { display: none; }
-body:not([data-route="q"]) .combo-hud, body:not([data-route="q"]) .combo-rec { display: none; }
 .cb-brush { position: absolute; inset: 0 0 auto 0; width: 100%; height: 100%; z-index: 0; fill: var(--combo); opacity: .16; transform-origin: left center; border-radius: 14px; }
 .cb-hanko { position: relative; z-index: 1; display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 5px; border-radius: 6px; background: var(--hanko); color: var(--hanko-on, #fff); font: 700 20px/1 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Noto Serif CJK JP", serif; transform: rotate(-5deg); letter-spacing: 0; }
 .cb-hanko[hidden] { display: none; }
@@ -1252,13 +1254,13 @@ body:not([data-route="q"]) .combo-hud, body:not([data-route="q"]) .combo-rec { d
 @keyframes cb-pop { 0% { transform: scale(.92); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
 @keyframes cb-stamp { 0% { transform: rotate(-5deg) scale(2.2); opacity: 0; } 55% { transform: rotate(-5deg) scale(.92); opacity: 1; } 100% { transform: rotate(-5deg) scale(1); opacity: 1; } }
 @keyframes cb-brush { 0% { transform: scaleX(0); opacity: 0; } 100% { transform: scaleX(1); opacity: .16; } }
-.combo-rec { position: fixed; z-index: 60; top: calc(env(safe-area-inset-top, 0px) + 64px); right: 12px; max-width: min(360px, calc(100vw - 24px)); padding: 9px 14px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line2); color: var(--tx); font-size: 17px; pointer-events: none; animation: cb-fade 300ms var(--ease-out); }
+.combo-rec { max-width: min(360px, 100%); text-align: right; padding: 9px 14px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line2); color: var(--tx); font-size: 17px; pointer-events: none; animation: cb-fade 300ms var(--ease-out); }
 .combo-rec::before { content: "♪ "; color: var(--mut); }
 @keyframes cb-fade { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .combo-petals { position: fixed; inset: 0; z-index: 59; pointer-events: none; overflow: hidden; }
 .combo-petals i { position: absolute; top: -24px; left: var(--x); width: 12px; height: 9px; border-radius: 80% 0 80% 0; background: var(--sakura); opacity: 0; animation: cb-petal var(--d) var(--w) ease-in forwards; will-change: transform, opacity; }
 @keyframes cb-petal { 0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0); } 12% { opacity: .9; } 100% { opacity: 0; transform: translate3d(var(--dx), 70vh, 0) rotate(calc(var(--r) + 300deg)); } }
-@media (max-width: 520px) { .combo-hud { top: calc(env(safe-area-inset-top, 0px) + 6px); right: 8px; padding: 4px 9px 4px 6px; } .cb-hanko { min-width: 28px; height: 28px; font-size: 16px; } .cb-n { font-size: 21px; } .combo-rec { top: calc(env(safe-area-inset-top, 0px) + 50px); right: 8px; font-size: 15px; } }
+@media (max-width: 520px) { .combo-box { top: 56px; } .combo-hud { padding: 3px 9px 3px 6px; } .cb-hanko { min-width: 26px; height: 26px; font-size: 15px; } .cb-n { font-size: 20px; } .cb-x { font-size: 14px; } .combo-rec { font-size: 15px; padding: 7px 11px; } }
 @media (prefers-reduced-motion: reduce) { .combo-hud, .combo-hud *, .combo-rec { animation: none !important; } .combo-petals { display: none; } }
 :root[data-motion="reduced"] .combo-hud, :root[data-motion="reduced"] .combo-hud *, :root[data-motion="reduced"] .combo-rec { animation: none !important; } :root[data-motion="reduced"] .combo-petals { display: none; }
 
@@ -1278,3 +1280,6 @@ body:not([data-route="q"]) .combo-hud, body:not([data-route="q"]) .combo-rec { d
 .cl-io { display: grid; gap: 12px; } label.btn[for=cl-imp] { display: grid; place-items: center; cursor: pointer; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 520px) { .cl-hex { width: 100%; } .cl-grid { grid-template-columns: 1fr; padding: 10px; } }
+
+/* petit écran : le fil d'Ariane ne se chevauche plus (le texte était écrasé sous le drapeau et les outils) */
+@media (max-width: 520px) { .crumb { gap: 6px; } .crumb .grow { flex: 1 1 auto; min-width: 3.5em; overflow: hidden; text-overflow: ellipsis; } .crumb .cr-mode, .crumb .quit kbd { display: none; } .crumb .quit { padding: 8px 8px; } }

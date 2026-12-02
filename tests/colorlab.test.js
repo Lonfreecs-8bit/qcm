@@ -185,3 +185,16 @@ test('appliquer un jeu de jetons remplace la personnalisation du mode, et rejett
 test('palette suggérée → jetons applicables : chaque variante passe par le stockage sans perte', () => {
   for (const v of C.suggest('#2255aa')) { const r = K.applyTokens(K.migrate(null).store, v.mode, v.tokens); assert.equal(r.rejected.length, 0); assert.deepEqual(r.store[v.mode], v.tokens); }
 });
+
+/* ---------- hors-ligne : service worker ---------- */
+test('sw.js : chaque fichier listé existe, et chaque module JS de l\'app y figure (sinon l\'app plante hors-ligne)', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), list = [...sw.slice(sw.indexOf('const FILES')).split(']')[0].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(f => f !== './');
+  for (const f of list) assert.ok(readdirSync(new URL('../', import.meta.url)).includes(f.split('/')[0]), `fichier absent : ${f}`);
+  const mods = readdirSync(new URL('../', import.meta.url)).filter(f => f.endsWith('.js') && !['sw.js'].includes(f));
+  for (const m of mods) assert.ok(list.includes(m), `${m} manque dans FILES de sw.js`);
+  assert.equal(new Set(list).size, list.length, 'doublon dans FILES');
+  assert.match(sw, /CACHE = 'qcm-trainer-v(\d+)'/);
+});
+test('index.html : copie locale des couleurs lue au démarrage (pas de flash), valeurs filtrées', () => {
+  const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8'); assert.ok(h.includes("qcm-colorvars")); assert.ok(/\^#\[0-9a-f\]\{6\}\$/.test(h));
+});
