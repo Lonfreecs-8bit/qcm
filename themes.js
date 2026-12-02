@@ -1,5 +1,6 @@
 // Boutique de thèmes : catalogue, pièces, achats, contraste et thèmes perso. Fonctions pures (testées dans tests/themes.test.js).
-import { cleanExtras, hasV2 } from './themev2.js';
+import { cleanExtras, hasV2, LIFT } from './themev2.js';
+export { LIFT, setLift } from './themev2.js';
 import { THEME_ITEMS, find as catFind, rankOf } from './catalog.js';
 // Les pièces ne sont jamais stockées : elles se recalculent à partir de la progression, comme l'XP. Seuls les achats sont enregistrés.
 
@@ -233,8 +234,8 @@ export function cleanCustom(c) {
   return {
     id: c.id, name: String(c.name || 'Mon thème').slice(0, 40), bg: isHex(c.bg) ? c.bg.toUpperCase() : '#14171C', acc: isHex(c.acc) ? c.acc.toUpperCase() : '#6FD3FF',
     scene: sceneOk(c.scene) ? c.scene || null : null, intensity: Math.max(10, Math.min(100, Math.round(+c.intensity || 70))),
-    image: typeof c.image === 'string' && (/^data:image\/(jpeg|png|webp);base64,/.test(c.image) && c.image.length < 2.2e6 || /^data:image\/(gif|webp);base64,/.test(c.image) && c.image.length < 6e6) ? c.image : null,
-    poster: typeof c.poster === 'string' && /^data:image\/jpeg;base64,/.test(c.poster) && c.poster.length < 7e5 ? c.poster : null,
+    image: typeof c.image === 'string' && (/^data:image\/(jpeg|png|webp);base64,/.test(c.image) && (c.image.length < 2.2e6 || LIFT.on) || /^data:image\/(gif|webp);base64,/.test(c.image) && (c.image.length < 6e6 || LIFT.on)) ? c.image : null,
+    poster: typeof c.poster === 'string' && /^data:image\/jpeg;base64,/.test(c.poster) && (c.poster.length < 7e5 || LIFT.on) ? c.poster : null,
     blur: Math.max(0, Math.min(20, Math.round(+c.blur || 0))), updatedTs: +c.updatedTs || 0, ...cleanExtras(c),
   };
 }

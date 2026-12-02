@@ -36,7 +36,7 @@ export async function load() {
   K.purchases = T.mergePurchases(await C.DB.kvGet('purchases') || []);
   K.custom = T.mergeCustom(await C.DB.kvGet('customThemes') || []);
   K.marketMeta = Market.mergeOwned((await C.DB.kvGet('marketOwned')) || []); K.marketGains = (await C.DB.kvGet('marketGains')) || []; rebuildMarket();
-  K.admin = T.levelOf(await C.DB.kvGet('unlockAll')); K.unlockAll = K.admin > 0;
+  K.admin = T.levelOf(await C.DB.kvGet('unlockAll')); K.unlockAll = K.admin > 0; T.setLift(K.admin === 2);
   K.loaded = true;
 }
 export const backupData = (withImages = true) => ({ purchases: K.purchases, customThemes: withImages ? K.custom : K.custom.map(c => ({ ...c, image: null })) });
@@ -53,7 +53,8 @@ export function wallet() {
 /* ---------- application du thème ---------- */
 const resolve = id => T.resolveSkin(id, { purchases: K.purchases, unlockAll: K.unlockAll, custom: K.custom, market: K.market || [] });
 /* ---------- thèmes achetés au marché du groupe ---------- */
-function rebuildMarket() { K.market = (K.marketMeta || []).map(x => T.cleanCustom({ ...(x.data || {}), id: x.id, name: x.name })).filter(Boolean); }
+// Thèmes achetés au marché : acceptés par le serveur (qui contrôle la taille, sauf pour les administrateurs), donc jamais rognés à l'affichage.
+function rebuildMarket() { const was = T.setLift(true); try { K.market = (K.marketMeta || []).map(x => T.cleanCustom({ ...(x.data || {}), id: x.id, name: x.name })).filter(Boolean); } finally { T.setLift(was); } }
 export const marketGains = () => K.marketGains || [];
 async function saveMarket() { try { await C.DB.kvSet('marketOwned', K.marketMeta); await C.DB.kvSet('purchases', K.purchases); await C.DB.kvSet('marketGains', K.marketGains || []); } catch (e) { console.error(e); } rebuildMarket(); }
 export async function addMarketTheme(rec) {
@@ -215,12 +216,12 @@ async function tryCode(input) {
     return C.toast('Code invalide.');
   }
   try { localStorage.removeItem(WAIT_KEY); } catch (e) { /* ignoré */ }
-  K.admin = lvl; K.unlockAll = true; await C.DB.kvSet('unlockAll', lvl); C.onPurchase && C.onPurchase();
+  K.admin = lvl; K.unlockAll = true; T.setLift(lvl === 2); await C.DB.kvSet('unlockAll', lvl); C.onPurchase && C.onPurchase();
   C.celebrate('Code accepté', lvl === 2 ? 'Passe-droit total : pièces et tirages illimités, tout le catalogue, limites de quantité levées (sur cet appareil).' : 'Tous les thèmes sont débloqués sur cet appareil.', 'level'); C.applyPrefs();
   return true;
 }
 async function disableCode() {
-  K.unlockAll = false; K.admin = 0; await C.DB.kvDel('unlockAll'); C.onPurchase && C.onPurchase(); validate(); C.applyPrefs(); C.toast('Code désactivé : la boutique revient à la normale.');
+  K.unlockAll = false; K.admin = 0; T.setLift(false); await C.DB.kvDel('unlockAll'); C.onPurchase && C.onPurchase(); validate(); C.applyPrefs(); C.toast('Code désactivé : la boutique revient à la normale.');
 }
 
 /* ---------- miniatures ---------- */
@@ -323,16 +324,18 @@ function samplePixels(src, w0, h0) {
 }
 async function readImage(file, pixel, cap = 1.4e6) {
   // GIF (ou WebP) animé : gardé tel quel s'il fait moins de 4 Mo, avec une image fixe pour « animations réduites »
-  if (/^image\/(gif|webp)$/.test(file.type) && file.size <= 4e6 && !pixel) {
+  const lift = K.admin === 2; // ADMIN200 : aucune limite de taille d'image ou de GIF sur cet appareil
+  if (/^image\/(gif|webp)$/.test(file.type) && (file.size <= 4e6 || lift) && !pixel) {
     const url = await asDataURL(file), im = new Image(); im.src = url; await im.decode();
     const c = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
     let q = 0.8, poster = c.toDataURL('image/jpeg', q); while (poster.length > 6e5 && q > 0.3) { q -= 0.15; poster = c.toDataURL('image/jpeg', q); }
-    if (file.type === 'image/gif' || url.length < 6e6) return { image: url, poster, pixels: samplePixels(im, im.naturalWidth, im.naturalHeight), animated: true };
+    if (file.type === 'image/gif' || url.length < 6e6 || lift) return { image: url, poster, pixels: samplePixels(im, im.naturalWidth, im.naturalHeight), animated: true };
   }
   return readStill(file, pixel, cap);
 }
 async function readStill(file, pixel, cap = 1.4e6) {
+  if (K.admin === 2) cap = Infinity;
   // On décode d'abord avec un élément <img> : il applique l'orientation EXIF des photos d'iPad (portrait / paysage) sur tous les navigateurs,
   // ce qui n'est pas garanti avec createImageBitmap sur Safari. createImageBitmap ne sert que de secours.
   let bmp, w0, h0; const objUrl = URL.createObjectURL(file);
@@ -345,11 +348,11 @@ async function readStill(file, pixel, cap = 1.4e6) {
   if (pixel) {
     const [sw, sh] = fit(180), small = document.createElement('canvas'); small.width = sw; small.height = sh; small.getContext('2d').drawImage(bmp, 0, 0, sw, sh);
     const [w, h] = fit(1440); out.width = w; out.height = h; const g = out.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(small, 0, 0, w, h);
-  } else { const [w, h] = fit(1600); out.width = w; out.height = h; out.getContext('2d').drawImage(bmp, 0, 0, w, h); }
+  } else { const [w, h] = fit(K.admin === 2 ? 4096 : 1600); out.width = w; out.height = h; out.getContext('2d').drawImage(bmp, 0, 0, w, h); }
   let q = 0.85, url = out.toDataURL('image/jpeg', q);
   while (url.length > cap && q > 0.3) { q -= 0.1; url = out.toDataURL('image/jpeg', q); }
   while (url.length > cap && out.width > 480) { const k = 0.8, c2 = document.createElement('canvas'); c2.width = Math.round(out.width * k); c2.height = Math.round(out.height * k); c2.getContext('2d').drawImage(out, 0, 0, c2.width, c2.height); out.width = c2.width; out.height = c2.height; out.getContext('2d').drawImage(c2, 0, 0); url = out.toDataURL('image/jpeg', 0.7); }
-  if (url.length > 2.1e6) throw new Error('image trop lourde');
+  if (url.length > 2.1e6 && K.admin !== 2) throw new Error('image trop lourde');
   return { image: url, poster: null, pixels: samplePixels(out, out.width, out.height), animated: false };
 }
 // Graine du mode clair affichée dans le sélecteur : celle choisie à la main (lt), sinon celle que l'app calcule.
@@ -369,7 +372,7 @@ function renderBase(box, top) {
     ${owned.length ? `<div class="setrow"><label class="lb" for="ce-from">Partir d'un thème que tu possèdes</label><p class="desc">Copie ses couleurs, son animation et son style, puis modifie ce que tu veux.</p><select id="ce-from"><option value="">Choisir…</option>${owned.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="setrow"><label class="lb" for="ce-sc">Animation</label><p class="desc">${e.image ? 'Désactivée : une image de fond est choisie (retire l\'image pour utiliser une animation).' : scenes.length ? 'Les animations des thèmes que tu possèdes.' : 'Débloque un thème animé pour pouvoir utiliser son animation ici.'}</p>
       <select id="ce-sc" ${e.image ? 'disabled' : ''}><option value="">Aucune</option>${scenes.map(s => `<option value="${s.scene}" ${e.scene === s.scene ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-    <div class="setrow"><span class="lb">Fond perso (ton image)</span><p class="desc">Une photo ou un GIF animé (4 Mo au plus) de ton iPad ou de ton Mac. Il reste sur tes appareils (sauvegardes complètes, synchro chiffrée). Les photos sont réduites automatiquement ; un GIF garde son animation, et une image fixe le remplace en « animations réduites ».</p>
+    <div class="setrow"><span class="lb">Fond perso (ton image)</span><p class="desc">Une photo ou un GIF animé (${K.admin === 2 ? 'sans limite de taille avec ton code' : '4 Mo au plus'}) de ton iPad ou de ton Mac. Il reste sur tes appareils (sauvegardes complètes, synchro chiffrée). Les photos sont réduites automatiquement ; un GIF garde son animation, et une image fixe le remplace en « animations réduites ».</p>
       <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="ce-img">${ic('upload', { size: 18 })}${e.image ? 'Changer d\'image' : 'Choisir une image'}</button>${e.image ? '<button type="button" class="btn" id="ce-noimg">Retirer</button>' : ''}
       <label class="chk"><input type="checkbox" id="ce-px" ${e.pixel ? 'checked' : ''}> Pixeliser</label></div><input id="ce-file" type="file" accept="image/*,image/gif" hidden>
       ${e.image ? `<label class="lb2" for="ce-bl">Flou : <span class="num">${e.blur}</span></label><input id="ce-bl" type="range" min="0" max="20" value="${e.blur}">` : ''}</div>
@@ -407,8 +410,8 @@ async function pickLayerImage(e, idx, hooks) {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,image/gif'; inp.onchange = async () => {
     const f = inp.files[0]; if (!f) { if (e.layers && e.layers[idx] && e.layers[idx].t === 'img' && !e.layers[idx].src) { e.layers.splice(idx, 1); if (!e.layers.length) e.layers = null; hooks.goto('layers'); } return; }
     try {
-      const r = await readImage(f, false, 8e5); if (!e.layers || !e.layers[idx]) return;
-      e.layers[idx].src = r.image; if (r.image.length > 8e5) C.toast('Image lourde : utilisable pour toi, mais trop volumineuse pour la vente (800 Ko au plus).');
+      const r = await readImage(f, false, K.admin === 2 ? Infinity : 8e5); if (!e.layers || !e.layers[idx]) return;
+      e.layers[idx].src = r.image; if (r.image.length > 8e5 && K.admin !== 2) C.toast('Image lourde : utilisable pour toi, mais trop volumineuse pour la vente (800 Ko au plus).');
       hooks.live(); hooks.goto('layers');
     } catch (err) { console.error(err); C.toast('Image illisible ou trop lourde.'); }
   }; inp.click();

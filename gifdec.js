@@ -1,11 +1,11 @@
 // Décodeur de GIF (GIF87a et GIF89a, animés ou non), pour importer un GIF dans l'éditeur de pixel art.
 // Renvoie { w, h, frames: [{ rgba: Uint8ClampedArray, delay (ms) }] } : chaque image est déjà composée (disposal, transparence).
-export function decodeGif(bytes) {
+export function decodeGif(bytes, lift = false) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length < 14 || String.fromCharCode(...b.slice(0, 3)) !== 'GIF') throw new Error('Ce n\'est pas un GIF.');
   let p = 6; const u16 = () => { const v = b[p] | (b[p + 1] << 8); p += 2; return v; };
   const w = u16(), h = u16(), flags = b[p++]; p += 2;
-  if (!w || !h || w * h > 4e6) throw new Error('GIF trop grand.');
+  if (!w || !h || w * h > (lift ? 6e7 : 4e6)) throw new Error('GIF trop grand.');
   const readPal = n => { const t = []; for (let i = 0; i < n; i++) { t.push([b[p], b[p + 1], b[p + 2]]); p += 3; } return t; };
   const gpal = flags & 0x80 ? readPal(2 << (flags & 7)) : null;
   const canvas = new Uint8ClampedArray(w * h * 4), frames = []; let gce = null, prev = null;

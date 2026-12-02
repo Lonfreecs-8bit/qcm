@@ -113,6 +113,12 @@ test('administration + marché de bout en bout', { skip: !RUN }, () => {
   assert.equal(call('qcm_market_publish', T.A, 'lt mauvais', { ...theme(26), lt: { bg: 'rouge', acc: '#B04A00' } }, null).err, 'bad_theme');
   assert.equal(call('qcm_market_publish', T.A, 'lt extra', { ...theme(27), lt: { bg: '#FFF1E0', acc: '#B04A00', x: 1 } }, null).err, 'bad_theme');
   assert.equal(call('qcm_market_publish', T.A, 'lt type', { ...theme(28), lt: 'clair' }, null).err, 'bad_theme');
+  // taille : un administrateur publie un thème énorme (image de 3 Mo, couche image de 3 Mo) ; un simple membre est refusé ; le format reste contrôlé
+  const huge = n => ({ ...theme(n), image: 'data:image/gif;base64,' + 'R'.repeat(3e6), layers: [L({ t: 'img', src: 'data:image/png;base64,' + 'A'.repeat(3e6), fit: 'cover' })] });
+  assert.ok(call('qcm_market_publish', T.A, 'Énorme', huge(40), null).id, 'un administrateur publie sans limite de taille');
+  assert.equal(call('qcm_market_publish', T.A, 'Format', { ...huge(41), image: 'data:text/html;base64,AAAA' }, null).err, 'bad_theme', 'le format reste contrôlé');
+  sql(`update qcm_market_items set created_at = now() - interval '2 days' where seller_id = (select id from qcm_members where token_hash = sha256(convert_to('${T.E}', 'UTF8')));`);
+  assert.ok(['bad_theme', 'too_big'].includes(call('qcm_market_publish', T.E, 'Énorme membre', huge(42), null).err), 'un simple membre garde la limite de taille');
 });
 
 test('le schéma peut être relancé sans risque', { skip: !RUN }, () => {
