@@ -875,7 +875,7 @@ begin
   if d is null or jsonb_typeof(d) <> 'object' then return 'format'; end if;
   if p_market and coalesce(d ->> 'scene', '') <> '' then return 'scene'; end if; -- les scènes intégrées viennent de thèmes payants : non vendables
   for k in select jsonb_object_keys(d) loop
-    if k not in ('id', 'name', 'bg', 'acc', 'scene', 'intensity', 'image', 'poster', 'blur', 'updatedTs', 'ov', 'type', 'shape', 'layers', 'ty') then return 'key:' || k; end if;
+    if k not in ('id', 'name', 'bg', 'acc', 'scene', 'intensity', 'image', 'poster', 'blur', 'updatedTs', 'ov', 'type', 'shape', 'layers', 'ty', 'lt') then return 'key:' || k; end if;
   end loop;
   if not (_qcm_th_hex(d -> 'bg') and _qcm_th_hex(d -> 'acc') and _qcm_th_int(d -> 'intensity', 10, 100) and _qcm_th_int(d -> 'blur', 0, 20)) then return 'colors'; end if;
   if d ? 'scene' and jsonb_typeof(d -> 'scene') <> 'null' and ((d ->> 'scene') !~ '^[a-z]{2,20}$') then return 'scene'; end if;
@@ -889,6 +889,10 @@ begin
         if kk not in ('bg', 's1', 's2', 'line', 'line2', 'tx', 'mut', 'dim', 'acc', 'on', 'ok', 'wa', 'ko') or not _qcm_th_hex(d -> 'ov' -> m -> kk) then return 'ov'; end if;
       end loop;
     end loop;
+  end if;
+  if d ? 'lt' then -- graine du mode clair (fond et accent) : rien d'autre
+    if jsonb_typeof(d -> 'lt') <> 'object' or not (_qcm_th_hex(d -> 'lt' -> 'bg') and _qcm_th_hex(d -> 'lt' -> 'acc')) then return 'lt'; end if;
+    for kk in select jsonb_object_keys(d -> 'lt') loop if kk not in ('bg', 'acc') then return 'lt'; end if; end loop;
   end if;
   if d ? 'type' then
     if jsonb_typeof(d -> 'type') <> 'object' or ((d -> 'type' ->> 'h') is not null and (d -> 'type' ->> 'h') not in ('inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'))
@@ -1280,9 +1284,10 @@ end $$;
 
 create or replace function qcm_market_publish(p_token text, p_name text, p_data jsonb, p_thumb text default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare me qcm_members; nm text := btrim(coalesce(p_name, '')); prob text; prof jsonb; pr int; fp text; fpm text; it qcm_market_items; clean jsonb;
+declare me qcm_members; nm text := btrim(coalesce(p_name, '')); prob text; prof jsonb; pr int; fp text; fpm text; it qcm_market_items; clean jsonb; adm boolean;
 begin
   me := _qcm_me(p_token);
+  adm := exists (select 1 from qcm_admins where group_id = me.group_id and member_id = me.id); -- les administrateurs du groupe créent du contenu pour le groupe : pas de limite de quantité (le format, lui, reste contrôlé)
   if char_length(nm) not between 1 and 40 then raise exception 'bad_name'; end if;
   if p_thumb is not null and (char_length(p_thumb) > 16000 or p_thumb !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') then raise exception 'bad_thumb'; end if;
   prob := _qcm_theme_problem(p_data, true); if prob is not null then raise exception 'bad_theme'; end if;
@@ -1291,9 +1296,9 @@ begin
   prof := _qcm_theme_profile(clean);
   if (prof ->> 'perf')::int >= 110 then raise exception 'too_heavy'; end if;
   if (prof ->> 'imgKb')::int > 800 then raise exception 'too_big'; end if;
-  if (select count(*) from qcm_events where member_id = me.id and mode <> 'tf') < 100 then raise exception 'not_eligible'; end if;
-  if (select count(*) from qcm_market_items where seller_id = me.id and status in ('pending', 'live', 'hidden')) >= 5 then raise exception 'too_many'; end if;
-  if exists (select 1 from qcm_market_items where seller_id = me.id and created_at > now() - interval '24 hours') then raise exception 'rate_limited'; end if;
+  if not adm and (select count(*) from qcm_events where member_id = me.id and mode <> 'tf') < 100 then raise exception 'not_eligible'; end if;
+  if not adm and (select count(*) from qcm_market_items where seller_id = me.id and status in ('pending', 'live', 'hidden')) >= 5 then raise exception 'too_many'; end if;
+  if not adm and exists (select 1 from qcm_market_items where seller_id = me.id and created_at > now() - interval '24 hours') then raise exception 'rate_limited'; end if;
   pr := _qcm_theme_price(prof); fp := md5(clean::text); fpm := _qcm_media_fp(clean);
   if fpm is not null and exists (select 1 from qcm_market_items where group_id = me.group_id and fp_media = fpm and status <> 'removed') then raise exception 'duplicate'; end if;
   begin

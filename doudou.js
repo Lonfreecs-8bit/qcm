@@ -1,6 +1,8 @@
 // Doudou, le compagnon : un petit cœur original (deux vaisseaux sur le dessus), dessiné en pixel art, qui grandit avec ton niveau,
 // porte des accessoires achetés avec tes pièces, change d'humeur et réagit à tes réponses. Rien n'est chargé : tout est dessiné ici.
 import { ACCESSORIES } from './themes.js';
+import { ACC_ITEMS, SLOTS, find as catFind, RARITY_NAME } from './catalog.js';
+export const ACC_ALL = [...ACCESSORIES, ...ACC_ITEMS];
 import * as Drag from './drag.js';
 import * as Anim from './anim.js';
 import * as Brain from './doudou-brain.js';
@@ -33,12 +35,13 @@ export function draw(g, st) {
   const x0 = Math.round((W - size) / 2) + (st.shake ? Math.round(Math.sin(st.t * 40) * 1) : 0), y0 = H - hh - 6 + bob;
   const px = (x, y, c) => { g.fillStyle = c; g.fillRect(x0 + x, y0 + y, 1, 1); };
   const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x0 + x, y0 + y, w, h); };
-  const eq = st.equip || {}, cx = Math.floor(size / 2);
+  const eq = st.equip || {}, cx = Math.floor(size / 2), sk = skinPal(eq.skin, st.t || 0), BODY = sk ? sk.body : PAL.body, HI = sk ? sk.hi : PAL.hi;
   g.clearRect(0, 0, W, H);
   // ombre
   g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x0 + 3, H - 5, size - 6, 1);
   // cape (derrière le corps)
   if (eq.neck === 'acc-cape') { for (let y = Math.round(hh * 0.35); y < hh + 2; y++) { const w = Math.round(size * 0.55 + (y / hh) * size * 0.35); rect(cx - Math.floor(w / 2), y, w, 1, y % 5 === 0 ? '#4B2A7A' : '#5E3594'); } }
+  if (eq.back) backSprite(rect, eq.back, cx, hh, st.t || 0);
   // vaisseaux
   const tube = (x, y1, y2, c) => { for (let y = y1; y <= y2; y++) { px(x - 1, y, PAL.out); px(x, y, c); px(x + 1, y, c); px(x + 2, y, PAL.out); } rect(x - 1, y1 - 1, 4, 1, PAL.out); };
   tube(cx - 3, -4, 2, PAL.aorta); px(cx - 1, -5, PAL.out); px(cx, -5, PAL.out); px(cx - 1, -4, PAL.aorta); px(cx, -4, PAL.out);
@@ -46,12 +49,12 @@ export function draw(g, st) {
   // pieds et bras
   if (stage >= 1) { rect(cx - 5, hh - 1, 3, 2, PAL.out); rect(cx + 2, hh - 1, 3, 2, PAL.out); }
   const armY = Math.round(hh * 0.5);
-  if (stage >= 2) { rect(-2, armY, 3, 2, PAL.out); rect(size - 1, armY, 3, 2, PAL.out); px(-1, armY, PAL.body); px(size, armY, PAL.body); }
+  if (stage >= 2) { rect(-2, armY, 3, 2, PAL.out); rect(size - 1, armY, 3, 2, PAL.out); px(-1, armY, BODY); px(size, armY, PAL.body); }
   // corps
   for (let y = 0; y < hh; y++) for (let x = 0; x < size; x++) {
     if (!mask[y][x]) continue;
     const edge = !mask[y - 1]?.[x] || !mask[y + 1]?.[x] || !mask[y][x - 1] || !mask[y][x + 1];
-    px(x, y, edge ? PAL.out : (x > 1 && x < size * 0.35 && y > 1 && y < hh * 0.35) ? PAL.hi : PAL.body);
+    px(x, y, edge ? PAL.out : (x > 1 && x < size * 0.35 && y > 1 && y < hh * 0.35) ? HI : BODY);
   }
   // blouse (col blanc et revers) à partir du stade 3
   if (stage >= 3) for (let y = Math.round(hh * 0.62); y < hh - 1; y++) for (let x = 0; x < size; x++) { if (!mask[y][x] || !mask[y][x - 1] || !mask[y][x + 1] || !mask[y + 1]?.[x]) continue; const d = Math.abs(x + 0.5 - size / 2); if (d > (y - hh * 0.62) * 0.9 + 1) px(x, y, (x + y) % 7 ? PAL.coat : PAL.coatSh); }
@@ -70,11 +73,55 @@ export function draw(g, st) {
   if (stage >= 5 && !eq.eyes) { ring(px, exL, ey, '#3A3A48'); ring(px, exR, ey, '#3A3A48'); }
   if (stage >= 5) { px(cx + 5, Math.round(hh * 0.72), PAL.gold); px(cx + 4, Math.round(hh * 0.72), PAL.goldSh); }
   // accessoires
-  if (eq.eyes) EYES[eq.eyes] && EYES[eq.eyes](px, rect, exL, exR, ey);
-  if (eq.neck && eq.neck !== 'acc-cape') NECK[eq.neck] && NECK[eq.neck](px, rect, cx, hh, size);
-  if (eq.head) HEAD[eq.head] && HEAD[eq.head](px, rect, cx, size);
-  if (eq.hand) HAND[eq.hand] && HAND[eq.hand](px, rect, size, armY, st.t);
+  if (eq.eyes) { if (EYES[eq.eyes]) EYES[eq.eyes](px, rect, exL, exR, ey); else sprite(px, eq.eyes, { eyes: [exL, exR, ey] }); }
+  if (eq.neck && eq.neck !== 'acc-cape') { if (NECK[eq.neck]) NECK[eq.neck](px, rect, cx, hh, size); else sprite(px, eq.neck, { x: cx, y: Math.round(hh * 0.6) }); }
+  if (eq.head) { if (HEAD[eq.head]) HEAD[eq.head](px, rect, cx, size); else sprite(px, eq.head, { x: cx, top: 0 }); }
+  if (eq.hand) { if (HAND[eq.hand]) HAND[eq.hand](px, rect, size, armY, st.t); else sprite(px, eq.hand, { x: size + 1, hand: armY }); }
+  if (eq.aura) aura(g, eq.aura, st.t || 0, x0, y0, size, hh);
   if (st.emblem) emblem(g, st.emblem);
+}
+/* ---------- accessoires du catalogue : dessins en pixels, dos, auras animées, pelages ---------- */
+const hslHex = (h, sat, l) => { sat /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
+// Couleurs du corps d'un pelage (certains changent avec le temps : arc-en-ciel, glitch). null = pelage normal.
+export function skinPal(id, t) {
+  const it = id && catFind(id); if (!it || it.slot !== 'skin') return null;
+  let { body, hi } = it.pal;
+  if (it.anim === 'rainbow') { const h = (t * 70) % 360; body = hslHex(h, 85, 62); hi = hslHex((h + 30) % 360, 90, 86); }
+  else if (it.anim === 'glitch' && Math.floor(t * 7) % 7 === 6) { [body, hi] = [hi, body]; }
+  return { body, hi };
+}
+// opts : { x, top } tête (centré, au-dessus) · { x, y } cou · { x, hand } main · { eyes: [gauche, droite, y] } yeux
+function sprite(px, id, o) {
+  const it = catFind(id); if (!it || !it.spr) return; const rows = it.spr, w = rows[0].length, h = rows.length;
+  const put = (x0, y0) => rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const c = row[i]; if (c !== '.' && it.pal[c]) px(x0 + i, y0 + j, it.pal[c]); } });
+  if (o.eyes) { const [l, r, y] = o.eyes; if (it.perEye) { put(l + 1 - Math.floor(w / 2), y - Math.floor(h / 2)); put(r + 1 - Math.floor(w / 2), y - Math.floor(h / 2)); } else put(Math.round((l + r + 1) / 2 - w / 2), y - Math.floor(h / 2)); return; }
+  if (o.hand != null) { put(o.x, o.hand - h + 2); return; }
+  if (o.top != null) { put(o.x - Math.floor(w / 2) + (it.ox || 0), -h + (it.oy ?? 1)); if (it.glow) { px(o.x - Math.floor(w / 2) + 1, -h - 1, it.glow); } return; }
+  put(o.x - Math.floor(w / 2), o.y);
+}
+// Dos : dessiné derrière le corps (ailes qui battent, cape, sac).
+function backSprite(rect, id, cx, hh, t) {
+  const it = catFind(id); if (!it || !it.spr) return; const rows = it.spr, w = rows[0].length, flap = it.flap ? Math.round(Math.sin(t * 4)) : 0, y0 = Math.round(hh * (it.oy ?? 0.1)) + flap;
+  rows.forEach((row, j) => { for (let i = 0; i < row.length; i++) { const c = row[i]; if (c !== '.' && it.pal[c]) rect(cx - Math.floor(w / 2) + i, y0 + j, 1, 1, it.pal[c]); } });
+}
+// Aura : petites particules qui montent, tombent ou dansent autour de Doudou (position fixée par le temps : aucune mémoire).
+function aura(g, id, t, x0, y0, size, hh) {
+  const it = catFind(id); if (!it || !it.aura) return; const kind = it.aura, cols = it.pal.c, n = kind === 'fire' ? 11 : 8;
+  for (let i = 0; i < n; i++) {
+    const sp = kind === 'fire' ? 1.1 : kind === 'sparkle' ? 0.9 : 0.5, ph = (t * sp + i / n) % 1, col = cols[i % cols.length], a = Math.sin(ph * Math.PI);
+    let x = x0 + size / 2, y;
+    if (kind === 'petals' || kind === 'snow') { x += Math.sin(i * 2.1 + ph * 6) * size * 0.75; y = y0 - 8 + ph * (hh + 14); }
+    else if (kind === 'fire') { x += (i / n - 0.5) * size * 1.3 + Math.sin(t * 6 + i); y = y0 + hh + 1 - ph * hh * 0.8; }
+    else { x += Math.sin(i * 2.4 + t * 0.9) * size * 0.8; y = y0 + hh - ph * (hh + 10); }
+    x = Math.round(x); y = Math.round(y); g.globalAlpha = Math.max(0, Math.min(1, a * 1.4)); g.fillStyle = col;
+    if (kind === 'hearts') { g.fillRect(x, y, 1, 1); g.fillRect(x + 2, y, 1, 1); g.fillRect(x, y + 1, 3, 1); g.fillRect(x + 1, y + 2, 1, 1); }
+    else if (kind === 'stars' || kind === 'sparkle') { g.fillRect(x, y, 1, 1); if (a > 0.5) { g.fillRect(x - 1, y, 1, 1); g.fillRect(x + 1, y, 1, 1); g.fillRect(x, y - 1, 1, 1); g.fillRect(x, y + 1, 1, 1); } }
+    else if (kind === 'notes') { g.fillRect(x + 1, y, 1, 4); g.fillRect(x, y + 3, 2, 1); g.fillRect(x + 2, y, 1, 1); }
+    else if (kind === 'petals') { g.fillRect(x, y, 2, 1); g.fillRect(x + 1, y + 1, 1, 1); }
+    else if (kind === 'snow') { g.fillRect(x, y, 1, 1); if (i % 2) { g.fillRect(x - 1, y, 3, 1); g.fillRect(x, y - 1, 1, 3); } }
+    else if (kind === 'fire') { g.fillRect(x, y, 1, 2); if (a > 0.6) g.fillRect(x, y - 1, 1, 1); }
+  }
+  g.globalAlpha = 1;
 }
 // Emblème de la voie choisie (en haut à droite) : étoile (petit major), horloge (chrono), loupe (explorateur), bouclier (roc), éclair.
 const EMB = {
@@ -261,7 +308,7 @@ const SPACE = { raf: 0, preview: null };
 export function renderSpace(box) {
   const { S, esc, ic } = C, lv = C.level().n, stage = stageOf(lv), next = STAGES[stage + 1];
   const owned = id => C.owns(id), equip = F.data.equip || {};
-  const slots = [['head', 'Tête'], ['eyes', 'Yeux'], ['neck', 'Cou'], ['hand', 'Main']];
+  const slots = SLOTS, flt = SPACE.f || 'all', shown = a => flt === 'all' || (flt === 'own' ? owned(a.id) : !owned(a.id) && (a.src || 'shop') === 'shop');
   const w = C.wallet();
   box.innerHTML = `<section class="grp"><div class="pad2 ddspace"><div class="ddbig"><canvas id="ddbig" width="40" height="40" aria-label="Doudou"></canvas></div>
       <div class="grow"><label class="lb2" for="ddname" style="margin:0">Son nom</label><input id="ddname" type="text" maxlength="16" value="${esc(F.data.name || 'Doudou')}">
@@ -270,9 +317,11 @@ export function renderSpace(box) {
         <p class="mut" style="margin-top:8px">${esc(F.st.emotion ? EMO_TXT[F.st.emotion] : moodTxt(F.st.mood))}</p>${F.data.path && stage >= 2 ? `<p class="num" style="margin:4px 0 0">Voie : <b>${esc(Brain.PATHS[F.data.path].title)}</b></p>` : ''}</div></div></section>
     ${personalityHTML()}
     <div class="sech"><h2>Garde-robe</h2><span class="mut num">${ic('coin', { size: 16 })} ${w.balance} pièces</span></div>
-    ${slots.map(([slot, label]) => `<h3 style="margin:14px 0 8px">${label}</h3><div class="accgrid">${ACCESSORIES.filter(a => a.slot === slot).map(a => { const own = owned(a.id), on = equip[slot] === a.id, r = own ? null : C.canBuy(a.id);
+    <div class="chips" role="group" aria-label="Filtre">${[['all', 'Tous'], ['own', 'Possédés'], ['buy', 'À acheter']].map(([k, l]) => `<button type="button" class="chip2 ${flt === k ? 'on' : ''}" data-accf="${k}" aria-pressed="${flt === k}">${l}</button>`).join('')}</div>
+    ${slots.map(([slot, label]) => `<h3 style="margin:14px 0 8px">${label}</h3><div class="accgrid">${ACC_ALL.filter(a => a.slot === slot && shown(a)).sort((a, b) => (owned(b.id) - owned(a.id)) || (a.price || 9e9) - (b.price || 9e9)).map(a => { const own = owned(a.id), on = equip[slot] === a.id, r = own ? null : C.canBuy(a.id);
       return `<div class="acc ${on ? 'on' : ''} ${a.tier}" data-id="${a.id}"><canvas class="accprev" width="40" height="40" data-acc="${a.id}"></canvas><b>${esc(a.name)}</b>
         ${own ? `<button type="button" class="btn ${on ? 'pri' : ''}" data-equip="${a.id}" aria-pressed="${on}">${on ? 'Porté' : 'Porter'}</button>`
+          : r.reason === 'gacha' || r.reason === 'event' ? `<a class="btn" href="#/${r.reason === 'gacha' ? 'gacha' : 'rewards'}">${ic('lock', { size: 16 })}${r.reason === 'gacha' ? 'Gacha' : 'Événement'}</a>`
           : `<button type="button" class="btn pri" data-buy="${a.id}" ${r.ok ? '' : 'disabled'}>${ic('coin', { size: 16 })}<span class="num">${a.price}</span></button>${r.reason === 'badge' ? `<small class="hint">${ic('lock', { size: 13 })} badge requis</small>` : ''}`}</div>`; }).join('')}</div>`).join('')}
     <div class="sech"><h2>Souvenirs</h2></div><section class="grp"><div class="pad2" id="ddmem"><p class="mut">…</p></div></section>`;
   const big = box.querySelector('#ddbig'), bg = big.getContext('2d');
@@ -280,13 +329,14 @@ export function renderSpace(box) {
   const st = { stage, equip: { ...equip }, mood: F.st.mood, t: 0, emblem: F.data.path && stage >= 2 ? (Brain.PATHS[F.data.path] || {}).emblem : null };
   const loop = now => { if (!big.isConnected) { if (SPACE.unsub) { SPACE.unsub(); SPACE.unsub = null; } return; } st.t = now / 1000; st.blink = (st.t % 4.3) < 0.13; st.equip = SPACE.preview ? { ...equip, [SPACE.preview.slot]: SPACE.preview.id } : { ...equip }; draw(bg, st); };
   SPACE.unsub = Anim.subscribe('doudou-space', loop, { fps: () => 60 }); if (C.reduced()) draw(bg, st);
-  box.querySelectorAll('canvas[data-acc]').forEach(cv => { const a = ACCESSORIES.find(x => x.id === cv.dataset.acc); draw(cv.getContext('2d'), { stage: Math.max(2, stage), equip: { [a.slot]: a.id }, mood: 'happy', t: 0 }); });
-  box.querySelectorAll('.acc').forEach(el => { const a = ACCESSORIES.find(x => x.id === el.dataset.id); el.onpointerenter = () => { SPACE.preview = { slot: a.slot, id: a.id }; }; el.onpointerleave = () => { SPACE.preview = null; }; });
+  box.querySelectorAll('canvas[data-acc]').forEach(cv => { const a = ACC_ALL.find(x => x.id === cv.dataset.acc); draw(cv.getContext('2d'), { stage: Math.max(2, stage), equip: { [a.slot]: a.id }, mood: 'happy', t: 0 }); });
+  box.querySelectorAll('.acc').forEach(el => { const a = ACC_ALL.find(x => x.id === el.dataset.id); el.onpointerenter = () => { SPACE.preview = { slot: a.slot, id: a.id }; }; el.onpointerleave = () => { SPACE.preview = null; }; });
   box.querySelector('#ddname').onchange = e => { const v = e.target.value.trim().slice(0, 16) || 'Doudou'; save({ name: v }); C.toast(`Il s'appelle maintenant ${v}`); };
   box.onclick = async e => {
-    const eqb = e.target.closest('[data-equip]'), buy = e.target.closest('[data-buy]');
-    if (eqb) { const a = ACCESSORIES.find(x => x.id === eqb.dataset.equip), cur = { ...(F.data.equip || {}) }; if (cur[a.slot] === a.id) delete cur[a.slot]; else cur[a.slot] = a.id; await save({ equip: cur }); renderSpace(box); }
-    else if (buy && !buy.disabled) { const a = ACCESSORIES.find(x => x.id === buy.dataset.buy); if (await C.buyItem(a.id)) { const cur = { ...(F.data.equip || {}), [a.slot]: a.id }; await save({ equip: cur }); renderSpace(box); react('party'); } }
+    const eqb = e.target.closest('[data-equip]'), buy = e.target.closest('[data-buy]'), fb = e.target.closest('[data-accf]');
+    if (fb) { SPACE.f = fb.dataset.accf; return renderSpace(box); }
+    if (eqb) { const a = ACC_ALL.find(x => x.id === eqb.dataset.equip), cur = { ...(F.data.equip || {}) }; if (cur[a.slot] === a.id) delete cur[a.slot]; else cur[a.slot] = a.id; await save({ equip: cur }); renderSpace(box); }
+    else if (buy && !buy.disabled) { const a = ACC_ALL.find(x => x.id === buy.dataset.buy); if (await C.buyItem(a.id)) { const cur = { ...(F.data.equip || {}), [a.slot]: a.id }; await save({ equip: cur }); renderSpace(box); react('party'); } }
   };
   memories(box.querySelector('#ddmem'));
   box.querySelectorAll('[data-path]').forEach(b => b.onclick = async () => { await save({ path: b.dataset.path === F.data.path ? null : b.dataset.path }); renderSpace(box); });

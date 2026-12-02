@@ -92,10 +92,12 @@ export function planFreeze({ days, inventory, today }) {
 
 /* ---------- fusion (sauvegarde, synchro) ---------- */
 // Par identifiant. Coffre : la version ouverte gagne (la plus ancienne ouverture) ; boss : première victoire, plus de victoires, meilleur score.
+// Types d'enregistrements : c coffre, u gel utilisé, b boss, g tirage du gacha, r rachat contre des éclats, e étape d'événement réclamée.
+export const KINDS = ['c', 'u', 'b', 'g', 'r', 'e'];
 export function mergeChests(a, b) {
   const m = new Map();
   for (const x of [...(a || []), ...(b || [])]) {
-    if (!x || typeof x.id !== 'string' || !['c', 'u', 'b'].includes(x.k)) continue;
+    if (!x || typeof x.id !== 'string' || !KINDS.includes(x.k)) continue;
     const o = m.get(x.id); if (!o) { m.set(x.id, x); continue; }
     if (x.k === 'c') { const w = o.open && x.open ? (o.open <= x.open ? o : x) : (o.open ? o : x.open ? x : o); m.set(x.id, { ...w, ts: Math.min(o.ts || 0, x.ts || 0) || w.ts }); }
     else if (x.k === 'b') m.set(x.id, { ...o, ts: Math.min(o.ts || 0, x.ts || 0) || o.ts, n: Math.max(o.n || 0, x.n || 0), h: Math.max(o.h || 0, x.h || 0) });
@@ -103,7 +105,7 @@ export function mergeChests(a, b) {
   }
   return [...m.values()].sort((x, y) => (x.ts || 0) - (y.ts || 0));
 }
-export const validChests = l => Array.isArray(l) && l.every(x => x && typeof x.id === 'string' && ['c', 'u', 'b'].includes(x.k));
+export const validChests = l => Array.isArray(l) && l.every(x => x && typeof x.id === 'string' && KINDS.includes(x.k));
 
 /* ---------- boss de chapitre ---------- */
 export const BOSS = { n: 10, hp: 7, hearts: 3, maxRequeue: 1 };

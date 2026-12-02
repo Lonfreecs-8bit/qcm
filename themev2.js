@@ -78,11 +78,12 @@ export function cleanExtras(c) {
   const out = {}, layers = (Array.isArray(c.layers) ? c.layers : []).slice(0, LIMITS.layers).map(cleanLayer).filter(Boolean);
   if (layers.length) out.layers = layers;
   const sh = cleanShape(c.shape), ty = cleanType(c.type), ov = cleanOverrides(c.ov); if (sh) out.shape = sh; if (ty) out.type = ty; if (ov) out.ov = ov;
+  if (c.lt && isHex(c.lt.bg) && isHex(c.lt.acc)) out.lt = { bg: c.lt.bg.toUpperCase(), acc: c.lt.acc.toUpperCase() }; // graine du mode clair
   if (c.ty && typeof c.ty === 'string') out.ty = String(c.ty).slice(0, 20);
   return out;
 }
 export const bytesOf = t => { try { return JSON.stringify(t).length; } catch (e) { return Infinity; } };
-export const hasV2 = t => !!(t && (t.layers || t.shape || t.type || t.ov));
+export const hasV2 = t => !!(t && (t.layers || t.shape || t.type || t.ov || t.lt));
 
 /* ---------- profil, coût de performance, prix ---------- */
 // Profil : les quelques nombres entiers dont dépendent le coût et le prix (même calcul côté SQL : qcm_theme_profile).
