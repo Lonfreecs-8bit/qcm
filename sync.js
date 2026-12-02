@@ -5,6 +5,7 @@
 // Les suppressions sont mémorisées (« pierres tombales ») pour qu'une session supprimée sur un appareil ne revienne pas depuis l'autre.
 import { mergePurchases, mergeCustom } from './themes.js';
 import { mergeNote } from './study.js';
+import * as Errors from './errors.js';
 import { mergeReports } from './reports.js';
 import { mergeChests } from './loot.js';
 
@@ -148,8 +149,9 @@ async function run(first) {
     await saveState({ error: 'busy' }); return { ok: false };
   } catch (e) {
     const code = /statement timeout|57014/i.test(String(e.message || e.code || '')) ? 'timeout' : /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
+    if (code !== 'offline') Errors.log(Errors.fromSyncState(code), 'sync');
     await saveState({ error: code }); return { ok: false, error: code };
   }
 }
 export function schedule(ms = 20000) { clearTimeout(Z.timer); Z.timer = setTimeout(() => { state().then(st => { if (st.on) syncNow(); }); }, ms); }
-export const errorText = e => ({ offline: 'Hors-ligne : la synchro reprendra au retour du réseau.', server_old: 'Le serveur doit être mis à jour : relance supabase/schema.sql dans Supabase (SQL Editor).', auth: 'Ce code ne correspond pas à la copie en ligne.', key: 'Impossible de déchiffrer la copie en ligne avec ce code.', timeout: 'Le serveur a coupé la requête (copie trop lourde ou trop lente) : relance supabase/schema.sql dans Supabase (SQL Editor), puis réessaie. [E-SYN-57014]', busy: "L'autre appareil écrit en même temps : nouvel essai bientôt.", disabled: "Le mode en ligne n'est pas configuré (config.js)." }[e] || (e ? 'Synchro impossible pour le moment.' : ''));
+export const errorText = e => { const c = Errors.fromSyncState(e); return c ? Errors.text(c) : ''; };

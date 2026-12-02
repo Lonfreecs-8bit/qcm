@@ -1,9 +1,9 @@
 // Stratégie : on sert le cache tout de suite (rapide, hors-ligne), et on le met à jour en arrière-plan.
 // Une mise à jour du code est donc appliquée au lancement suivant, sans avoir à changer cette version.
 // Changer CACHE reste utile pour forcer un nettoyage complet (ajout ou retrait de fichiers).
-const CACHE = 'qcm-trainer-v21';
+const CACHE = 'qcm-trainer-v22';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
-  'app.js', 'suggest.js', 'colorui.js', 'drag.js', 'reports.js', 'loot.js', 'anim.js', 'doudou-brain.js', 'themev2.js', 'pixel.js', 'gifdec.js', 'layers.js', 'studio.js', 'market.js', 'marketui.js', 'admin.js', 'doudou-lines.js', 'catalog.js', 'gacha.js', 'events.js', 'shopx.js', 'gachaui.js', 'guide.js', 'guideui.js', 'db.js', 'scoring.js', 'scheduler.js', 'validate.js', 'select.js',
+  'app.js', 'suggest.js', 'colorui.js', 'errors.js', 'drag.js', 'reports.js', 'loot.js', 'anim.js', 'doudou-brain.js', 'themev2.js', 'pixel.js', 'gifdec.js', 'layers.js', 'studio.js', 'market.js', 'marketui.js', 'admin.js', 'doudou-lines.js', 'catalog.js', 'gacha.js', 'events.js', 'shopx.js', 'gachaui.js', 'guide.js', 'guideui.js', 'db.js', 'scoring.js', 'scheduler.js', 'validate.js', 'select.js',
   'icons.js', 'motion.js', 'stats.js', 'analytics.js', 'backup.js', 'history.js', 'palette.js', 'config.js', 'cloud.js', 'group.js', 'gamify.js', 'recommend.js', 'train.js', 'fx.js', 'intro.js', 'intro-scenes.js', 'themes.js', 'bgfx.js', 'shop.js', 'study.js', 'fsrs.js', 'traps.js', 'search.js', 'learn.js', 'plan.js', 'predict.js', 'print.js', 'quests.js', 'doudou.js', 'focus.js', 'sync.js', 'duel.js', 'profile.js', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2',
   'fonts/atkinson-hyperlegible-400.woff2', 'fonts/atkinson-hyperlegible-700.woff2', 'fonts/opendyslexic-400.woff2', 'fonts/opendyslexic-700.woff2', 'fonts/lexend-400.woff2', 'fonts/lexend-700.woff2', 'fonts/literata-400.woff2', 'fonts/literata-700.woff2'];
 

@@ -1258,3 +1258,8 @@ html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 2
 .gov-eq.hit { animation: goveq .5s var(--ease-out); }
 @keyframes goveq { 0% { transform: scale(1); } 35% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .gov-eq.hit { animation: none; } }
+
+/* ---------- journal des erreurs (Réglages → Avancé) ---------- */
+#errlist { margin: 8px 0 12px; max-height: 320px; overflow: auto; }
+.erow { display: grid; grid-template-columns: 110px 150px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; align-items: start; } .erow:first-child { border-top: 0; }
+@media (max-width: 600px) { .erow { grid-template-columns: 1fr; gap: 2px; } }

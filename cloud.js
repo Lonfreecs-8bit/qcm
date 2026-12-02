@@ -1,6 +1,7 @@
 // Mode en ligne : identité de l'appareil, appels au serveur, synchronisation hors-ligne des réponses, état de la course.
 // Principe : IndexedDB reste la source de vérité. Le serveur ne reçoit que des événements « réponse » (id du QCM, note, chapitre),
 // jamais le texte des QCM. Sans connexion, rien ne change : les réponses attendent et partent dès que le réseau revient.
+import * as Errors from './errors.js';
 import * as DB from './db.js';
 import { CLOUD } from './config.js';
 
@@ -169,7 +170,7 @@ export async function sync() {
     ST.lastSync = Date.now(); ST.lastError = null; await DB.kvSet('lastSync', ST.lastSync);
     ST.pending = await countPending();
     return true;
-  } catch (e) { ST.lastError = e.code || 'erreur'; return false; }
+  } catch (e) { ST.lastError = e.code || 'erreur'; if (!e.offline) Errors.log(Errors.classify(e, 'CLD'), 'groupe'); return false; }
   finally { ST.syncing = false; emit(); }
 }
 // À appeler quand l'historique local change autrement qu'en répondant (import de sauvegarde) : on renverra tout (sans doublons côté serveur).

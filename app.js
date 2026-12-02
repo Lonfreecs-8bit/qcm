@@ -19,6 +19,7 @@ import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGr
 import { introPlan, runIntro, INTRO_OPTS, BRAND } from './intro.js';
 import * as Shop from './shop.js';
 import * as ColorUI from './colorui.js';
+import * as Errors from './errors.js';
 import * as GachaUI from './gachaui.js';
 import * as GuideUI from './guideui.js';
 import * as Guide from './guide.js';
@@ -339,7 +340,7 @@ async function load() {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
   S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
-  await ColorUI.load(toast);
+  await ColorUI.load(toast); await Errors.init(DB);
   // Passage à FSRS (une seule fois) : l'état de chaque QCM est recalculé en rejouant tout l'historique.
   if ((await DB.kvGet('srs')) !== 'fsrs-1') {
     const all = await DB.getAll('attempts');
@@ -1385,6 +1386,18 @@ const reportsSetHTML = () => Reports.settingsHTML();
 const SET_TABS = [['general', 'Général', 'settings'], ['apparence', 'Apparence', 'palette'], ['animations', 'Animations', 'bolt'], ['lecture', 'Lecture', 'eye'], ['doudou', 'Doudou', 'heart'], ['focus', 'Focus', 'clock'],
   ['sons', 'Sons et ouverture', 'bell'], ['donnees', 'Synchro et sauvegarde', 'sync'], ['signal', 'Signalements', 'flag'], ['avance', 'Avancé', 'lock']];
 const setHead = (t, sub = 'propre à cet appareil') => `<div class="ghead"><span>${t}</span>${sub ? `<span>${sub}</span>` : ''}</div>`;
+function errListHTML() {
+  const l = Errors.entries().slice().reverse();
+  return l.length ? l.map(x => { const d = Errors.describe(x.code); return `<div class="erow"><span class="num mut">${esc(new Date(x.ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span><b class="num">${esc(x.code)}${x.n > 1 ? ' ×' + x.n : ''}</b><span>${esc(d.msg)} <span class="mut">${esc(d.fix)}</span></span></div>`; }).join('') : '<p class="mut" style="margin:6px 0">Aucune erreur enregistrée.</p>';
+}
+function bindErrors(v) {
+  const copy = v.querySelector('#errcopy'), clr = v.querySelector('#errclear'), list = v.querySelector('#errlist'); if (!copy) return;
+  copy.onclick = async () => {
+    const txt = Errors.report(Errors.entries(), { version: 'v10', ua: navigator.userAgent });
+    try { await navigator.clipboard.writeText(txt); toast('Rapport copié'); } catch (e) { download('qcm-rapport-erreurs.txt', txt, 'text/plain'); toast('Copie impossible : rapport téléchargé'); }
+  };
+  clr.onclick = async () => { await Errors.clear(); list.innerHTML = errListHTML(); toast('Journal vidé'); };
+}
 function viewSettings(arg) {
   const v = $('#view'), n = scorables().length, P = S.prefs;
   const cur = SET_TABS.some(t => t[0] === arg) ? arg : (SET_TABS.some(t => t[0] === S.setTab) ? S.setTab : 'general'); S.setTab = cur;
@@ -1441,11 +1454,12 @@ function viewSettings(arg) {
     ${pane('signal', `${reportsSetHTML()}`)}
     ${pane('avance', `<section class="grp">${setHead('Accès', '')}
       ${Shop.codeHTML()}</section>
+    <section class="grp"><div class="setrow" id="errbox"><span class="lb">Journal des erreurs</span><p class="desc">Les 20 dernières erreurs techniques de cet appareil, chacune avec son code. Aucune donnée personnelle n'y figure. Copie le rapport pour le partager.</p><div id="errlist">${errListHTML()}</div><div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="errcopy">Copier le rapport</button><button type="button" class="btn" id="errclear">Vider le journal</button></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Astuces</span><p class="desc">Une petite astuce sur l'accueil, et de temps en temps dans la bouche de Doudou.</p>${seg('p-tips', [['on', 'Afficher'], ['off', 'Masquer']], S.prefs.tips, '', 'Astuces')}</div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
         <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
     </div></div></div>`;
-  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v); ColorUI.bind(v);
+  bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v); ColorUI.bind(v); bindErrors(v);
   bindSeg($('#p-tips'), x => setPref('tips', x));
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const syncIntro = () => v.querySelectorAll('#iset .idep').forEach(r => r.classList.toggle('dis', S.prefs.intro === 'off'));
@@ -1586,7 +1600,7 @@ function commands() {
   NAV.forEach(([id, label, icon, k]) => nav(id, label, icon, k));
   if (has) c.push({ label: "Réviser mes erreurs", icon: 'errors', words: 'carnet', run: () => { S.sureOnly = false; go('errors'); } });
   c.push({ label: 'Ouvrir le groupe', icon: 'group', words: 'classement course amis collegues', run: () => go('group') });
-  if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : 'Synchronisation impossible pour le moment') });
+  if (Cloud.me()) c.push({ label: 'Synchroniser avec le groupe', icon: 'upload', words: 'envoyer en ligne', run: async () => toast((await Cloud.sync()) ? 'Synchronisé' : Errors.text(Errors.classify({ code: Cloud.status().lastError }, 'CLD'))) });
   c.push({ label: 'Ouvrir mes statistiques', icon: 'stats', words: 'stats graphique progression', run: () => go('stats') });
   c.push({ label: 'Affronter un boss de chapitre', icon: 'boss', words: 'combat defi chapitre coffre', run: () => go('boss') });
   c.push({ label: 'Ouvrir mes coffres et mes gels de série', icon: 'gift', words: 'recompense loot gel serie', run: () => go('rewards') });
@@ -1815,3 +1829,7 @@ window.addEventListener('hashchange', route);
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+// Erreurs inattendues : consignées (code + lieu, sans donnée personnelle) dans le journal des erreurs.
+window.addEventListener('error', e => { Errors.log('E-APP-JS', `${e.message || ''} ${String(e.filename || '').split('/').pop()}:${e.lineno || 0}`); });
+window.addEventListener('unhandledrejection', e => { const c = Errors.classify(e.reason, 'GEN'); Errors.log(c === 'E-GEN-UNKNOWN' ? 'E-APP-PROMISE' : c, String((e.reason && (e.reason.message || e.reason.code)) || e.reason || '')); });
