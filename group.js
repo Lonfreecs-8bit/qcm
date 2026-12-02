@@ -67,6 +67,9 @@ function renderJoin(arg) {
       <details style="margin:14px 0 0"><summary class="mut" style="cursor:pointer">J'ai déjà rejoint depuis un autre appareil</summary>
         <p class="mut" style="margin:10px 0">Colle ici la clé de l'autre appareil (Groupe, en bas de page) : les deux appareils compteront pour une seule personne.</p>
         <input id="jk" type="text" autocomplete="off" spellcheck="false" placeholder="Clé d'appareil"></details>
+      <details style="margin:10px 0 0"><summary class="mut" style="cursor:pointer">J'ai perdu mon appareil (code de récupération)</summary>
+        <p class="mut" style="margin:10px 0">Un administrateur du groupe peut créer un code à ton nom ; il devient utilisable 24 h plus tard. Il rattache cet appareil à ta place dans le groupe.</p>
+        <div class="row" style="gap:8px"><input id="jr" type="text" autocomplete="off" spellcheck="false" maxlength="14" autocapitalize="characters" placeholder="Code de récupération"><button type="button" class="btn" id="jr-go">Récupérer ma place</button></div></details>
       <p class="mut" style="margin:14px 0;font-size:16px">En rejoignant, ton historique de réponses (identifiant du QCM, note, chapitre, date) est envoyé au groupe. Jamais le texte des QCM.</p>
       <button type="button" class="btn pri big block brk" id="join">Rejoindre</button></div></section>
     <section class="grp"><div class="ghead"><span>Créer un groupe</span></div><div class="pad2">
@@ -74,6 +77,7 @@ function renderJoin(arg) {
       <label class="f" for="cp">Ton pseudo</label><input id="cp" type="text" maxlength="24" autocomplete="off">
       <p style="margin-top:16px"><button type="button" class="btn big block brk" id="create">${ic('plus')}Créer le groupe</button></p></div></section></div>`;
   const gen = G.gen, off = C.$('#g-off');
+  C.$('#jr-go').onclick = async () => { try { await Cloud.rescueUse(C.$('#jr').value); C.toast('Place retrouvée : bienvenue de nouveau'); C.go('group'); } catch (er) { C.toast(er && er.code === 'not_ready' ? 'Ce code n\'est pas encore utilisable (délai de 24 heures).' : er && er.code === 'bad_code' ? 'Code invalide, utilisé ou expiré.' : errMsg(er)); } };
   const sync = () => { if (G.gen === gen && off) off.hidden = navigator.onLine; };
   window.addEventListener('online', sync, { once: true }); window.addEventListener('offline', sync, { once: true });
   DB.kvGet('cloudPseudo').then(p => { if (p && G.gen === gen) for (const id of ['jp', 'cp']) { const i = C.$('#' + id); if (i && !i.value) i.value = p; } }).catch(() => { /* base pas encore ouverte : pseudo non prérempli */ })
@@ -276,6 +280,7 @@ function renderSettings() {
     <div class="setrow"><label class="lb" for="g-pseudo">Mon pseudo</label><div class="row"><input id="g-pseudo" type="text" maxlength="24" value="${esc(id.pseudo)}"><button type="button" class="btn" id="g-pseudo-ok">Changer</button></div></div>
     <div class="setrow"><span class="lb">Utiliser un autre appareil</span><p class="desc">Sur l'autre appareil, choisis « J'ai déjà rejoint depuis un autre appareil » et colle cette clé. Ne la partage avec personne : elle donne accès à ton profil.</p>
       <button type="button" class="btn block big" id="g-key">Afficher la clé de cet appareil</button><p class="num" id="g-keyv" style="word-break:break-all;margin-top:10px"></p></div>
+    <div class="setrow"><span class="lb">Administration et aide</span><p class="desc">Ton journal, demander de l'aide à l'administrateur, changer ta clé, et (pour les administrateurs) exclure, renommer et modérer les thèmes du marché.</p><a class="btn block big" href="#/admin">Ouvrir</a></div>
     <div class="setrow"><span class="lb">Quitter le groupe</span><p class="desc">Supprime ton profil et tes réponses du serveur. Ta progression sur cet appareil reste intacte.</p><button type="button" class="btn ko big block" id="g-leave">Quitter le groupe</button></div>`;
   C.$('#g-sync').onclick = e => withBusy(e.currentTarget, async () => { const ok = await Cloud.sync(); C.toast(ok ? 'Synchronisé' : 'Synchronisation impossible pour le moment'); if (ok) tick(G.gen, true); });
   const sg = C.$('#g-share');

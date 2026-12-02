@@ -1,7 +1,9 @@
 // Fonds animés des thèmes : un seul canvas derrière l'interface (ou une image perso), dessiné en direct, sans aucun fichier.
-// Économe : 30 images/s au plus (15 pendant une question), pause quand l'app est en arrière-plan, image fixe en « animations réduites ».
+// Économe : piloté par le moteur d'animation (anim.js) : pixel art à 30 images/s, scènes fines selon le style choisi, moitié moins pendant une question,
+// pause quand l'app est en arrière-plan, image fixe en « animations réduites » ou cadence « Arrêt ».
 // Les scènes « pixel » sont dessinées en très basse résolution puis agrandies sans lissage : net sur écran Retina et léger pour l'iPad.
 
+import * as Anim from './anim.js';
 const rng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const TAU = Math.PI * 2;
 const hex = h => { h = String(h).replace('#', ''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -394,7 +396,7 @@ export const SCENE_DEFS = {
 
 /* ---------- moteur ---------- */
 const POINTER = { x: 0, y: 0, on: false };
-const E = { host: null, cv: null, g: null, def: null, st: null, cfg: null, raf: 0, last: 0, t0: 0, t: 0, acc: 0, dim: false, scale: 1, key: '', resizeT: 0 };
+const E = { gain: 1, host: null, cv: null, g: null, def: null, st: null, cfg: null, raf: 0, last: 0, t0: 0, t: 0, acc: 0, dim: false, scale: 1, key: '', resizeT: 0 };
 const res = (def, vw, vh) => {
   if (def.kind === 'pixel') { const W = Math.round(Math.max(160, Math.min(260, vw / 5))); return { W, H: Math.round(W * vh / vw), s: 1 }; }
   if (def.kind === 'soft') { const W = 120; return { W, H: Math.round(W * vh / vw), s: 1 }; }
@@ -409,9 +411,9 @@ function host() {
 }
 function build() {
   const c = E.cfg, h = host();
-  cancelAnimationFrame(E.raf); E.raf = 0;
-  h.style.opacity = c ? String(c.intensity ?? 1) : '';
-  if (!c) { h.innerHTML = ''; h.hidden = true; E.cv = E.g = E.def = E.st = null; return; }
+  stopLoop();
+  h.style.opacity = c ? String((c.intensity ?? 1) * E.gain) : '';
+  if (!c || E.gain <= 0) { h.innerHTML = ''; h.hidden = true; E.cv = E.g = E.def = E.st = null; return; }
   h.hidden = false;
   if (c.image) {
     h.innerHTML = ''; const d = document.createElement('div'); d.className = 'bgimg';
@@ -438,15 +440,12 @@ function frame(now, once = false) {
 }
 function loop() {
   stopLoop();
-  const tick = now => {
-    E.raf = requestAnimationFrame(tick);
-    const fps = E.dim ? 15 : 30, s = now / 1000;
-    if (E.last && s - E.last < 1 / fps - 0.004) return;
-    frame(now);
-  };
-  E.raf = requestAnimationFrame(tick);
+  const kind = E.def ? E.def.kind : '';
+  E.unsub = Anim.subscribe('bg', now => frame(now), { fps: () => { const cap = Anim.sceneCap(kind, Anim.style()); return E.dim ? Math.max(15, cap / 2) : cap; }, still: now => frame(now, true) });
 }
-function stopLoop() { cancelAnimationFrame(E.raf); E.raf = 0; }
+function stopLoop() { cancelAnimationFrame(E.raf); E.raf = 0; if (E.unsub) { E.unsub(); E.unsub = null; } }
+// Intensité générale du fond (Réglages → Animations), de 0 (coupé) à 1.
+export function setGain(g) { g = Math.max(0, Math.min(1, +g)); if (g === E.gain) return; E.gain = g; if (E.cfg) build(); }
 
 // cfg : { scene, mode: 'day' | 'night', pal, intensity, image, blur, reduced } ou null.
 export function set(cfg) {

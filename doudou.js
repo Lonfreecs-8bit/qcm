@@ -2,6 +2,8 @@
 // porte des accessoires achetés avec tes pièces, change d'humeur et réagit à tes réponses. Rien n'est chargé : tout est dessiné ici.
 import { ACCESSORIES } from './themes.js';
 import * as Drag from './drag.js';
+import * as Anim from './anim.js';
+import * as Brain from './doudou-brain.js';
 
 let C = null;
 export const init = ctx => { C = ctx; };
@@ -72,7 +74,14 @@ export function draw(g, st) {
   if (eq.neck && eq.neck !== 'acc-cape') NECK[eq.neck] && NECK[eq.neck](px, rect, cx, hh, size);
   if (eq.head) HEAD[eq.head] && HEAD[eq.head](px, rect, cx, size);
   if (eq.hand) HAND[eq.hand] && HAND[eq.hand](px, rect, size, armY, st.t);
+  if (st.emblem) emblem(g, st.emblem);
 }
+// Emblème de la voie choisie (en haut à droite) : étoile (petit major), horloge (chrono), loupe (explorateur), bouclier (roc), éclair.
+const EMB = {
+  star: ['..#..', '.###.', '#####', '.#.#.', '#...#'], clock: ['.###.', '#.#.#', '#.##.', '#...#', '.###.'], lens: ['.##..', '#..#.', '#..#.', '.###.', '....#'],
+  shield: ['#####', '#.#.#', '#.#.#', '.#.#.', '..#..'], bolt: ['..##.', '.##..', '####.', '..##.', '.##..'],
+};
+function emblem(g, kind) { const m = EMB[kind]; if (!m) return; m.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '#') return; g.fillStyle = PAL.goldSh; g.fillRect(33 + x, 3 + y, 1, 1); g.fillStyle = PAL.gold; g.fillRect(33 + x, 2 + y, 1, 1); })); }
 function ring(px, x, y, c) { for (const [dx, dy] of [[-1, -2], [0, -2], [1, -2], [2, -2], [-2, -1], [3, -1], [-2, 0], [3, 0], [-1, 1], [0, 1], [1, 1], [2, 1]]) px(x + dx, y + dy, c); }
 const HEAD = {
   'acc-calot': (px, rect, cx, w) => { rect(cx - 7, -3, 14, 3, '#3E8EF7'); rect(cx - 8, -1, 16, 1, '#2B6CD0'); px(cx - 3, -2, '#9CC4FF'); px(cx + 2, -3, '#9CC4FF'); },
@@ -133,8 +142,25 @@ export function line(kind, ctx = {}) {
 }
 
 /* ---------- compagnon flottant ---------- */
-const F = { el: null, cv: null, g: null, st: { stage: 0, equip: {}, mood: 'happy', t: 0, jump: 0 }, raf: 0, last: 0, hearts: [], bubbleT: 0, lastAuto: 0, ev: null, data: { name: 'Doudou', equip: {} } };
-export async function load() { F.data = Object.assign({ name: 'Doudou', equip: {} }, (await C.DB.kvGet('doudou')) || {}); return F.data; }
+const F = { facts: null, mem: null, el: null, cv: null, g: null, st: { stage: 0, equip: {}, mood: 'happy', t: 0, jump: 0 }, raf: 0, last: 0, hearts: [], bubbleT: 0, lastAuto: 0, ev: null, data: { name: 'Doudou', equip: {} } };
+export async function load() { F.data = Object.assign({ name: 'Doudou', equip: {} }, (await C.DB.kvGet('doudou')) || {}); F.mem = { ...Brain.blankMemory(), ...(F.data.mem || {}) }; return F.data; }
+// Faits du cerveau (recalculés par l'app à partir des réponses) ; mis à jour à chaque réponse entre deux recalculs.
+export function setFacts(f) { F.facts = f; refresh(); }
+const memSave = () => { clearTimeout(F.memT); F.memT = setTimeout(() => save({ mem: F.mem }), 1500); };
+// Parler : le cerveau choisit le message selon la situation, le bavardage et les emplacements autorisés. force : réponse à un toucher (toujours).
+const WHERE = { greet: 'ddSayHome', result: 'ddSayResult', answer: 'ddSayQ', idle: 'ddSayElse' };
+export function talk(kind, extra = {}, force = false) {
+  if (!F.el || F.el.hidden || !F.facts) return null;
+  const P = C.S.prefs, talk = P.ddTalk || 'normal';
+  if (!force) { if (talk === 'mute' || P[WHERE[kind]] === 'off') return null; if (Date.now() - (F.mem.lastAuto || 0) < Brain.TALK[talk] && !extra.levelUp && !extra.stageUp) return null; }
+  const ctx = { ...(C.brainCtx ? C.brainCtx() : {}), kind, name: F.data.name || 'Doudou', ...extra };
+  const mk = Brain.newMarks(F.mem, F.facts, ctx); if (mk.got.length) { ctx.mark = mk.got[0]; F.mem = { ...F.mem, marks: mk.marks }; }
+  const d = Brain.decide(F.facts, ctx, F.mem); if (!d) return null;
+  F.mem = Brain.remember(F.mem, d); if (!force) F.mem.lastAuto = Date.now(); memSave();
+  say(d.text, d.act ? 6500 : 3800, d.act); return d;
+}
+export const facts = () => F.facts;
+export const moodNow = () => (F.st && F.st.mood) || 'happy';
 export const data = () => F.data;
 export async function save(patch) { F.data = { ...F.data, ...patch, ts: Date.now() }; await C.DB.kvSet('doudou', F.data); refresh(); }
 const P = () => C.S.prefs;
@@ -143,9 +169,9 @@ function ensure() {
   F.el = document.createElement('div'); F.el.className = 'dd-float'; F.el.id = 'ddf';
   F.el.innerHTML = '<button type="button" class="dd-btn" aria-label="Doudou, ton compagnon" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"><canvas width="40" height="40"></canvas></button><div class="dd-bubble" role="status" hidden></div>';
   document.body.appendChild(F.el); F.cv = F.el.querySelector('canvas'); F.g = F.cv.getContext('2d');
-  F.el.querySelector('.dd-btn').onclick = () => { react('tap'); say(line('tap', { name: F.data.name })); };
+  F.el.querySelector('.dd-btn').onclick = () => { react('tap'); if (!talk('tap', { event: { kind: 'tap' } }, true)) say(line('tap', { name: F.data.name })); };
   F.drag = Drag.draggable(F.el, {
-    id: 'doudou', handle: F.el.querySelector('.dd-btn'), margin: 8,
+    id: 'doudou', handle: F.el.querySelector('.dd-btn'), margin: 8, springW: Anim.springW,
     mode: () => P().ddGrab || 'long', snap: () => P().ddSnap !== 'off', corners: false, physics: () => P().ddPhys || 'inertia',
     perRoute: () => P().ddScope === 'route', route: () => F.route || '', reduced: () => C.reduced(), reserveBottom: Drag.bottomBar,
     avoid: () => document.getElementById('focuspill'),
@@ -167,7 +193,7 @@ function wander() {
   const r = F.el.getBoundingClientRect(), vw = innerWidth, vh = innerHeight, a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 240;
   F.el.classList.add('walking');
   F.drag.glideTo(r.left + Math.cos(a) * d, r.top + Math.sin(a) * d * 0.6, () => F.el.classList.remove('walking'));
-  if (Math.random() < 0.35) say(line('walk'), 2200);
+  if (Math.random() < 0.35 && !talk('idle')) say(line('walk'), 2200);
 }
 // Où et quand l'afficher : réglage « partout / accueil et bilans / masqué » ; jamais en examen ni en simulation.
 export function place(route, session) {
@@ -181,10 +207,13 @@ export function place(route, session) {
 export function refresh() {
   const S = C.S, lv = C.level().n;
   F.st.stage = stageOf(lv); F.st.equip = { ...(F.data.equip || {}) };
-  F.st.mood = mood({ today: S.days.has(C.todayKey()), streak: C.streakNow(), due: C.dueCount(), party: F.party > Date.now() });
+  if (F.facts) { const n = Brain.needs(F.facts), ctx = C.brainCtx ? C.brainCtx() : {}, em = Brain.emotion(n, F.facts, ctx); F.st.mood = F.party > Date.now() ? 'party' : Brain.drawMood(em.name); F.st.emotion = em.name; F.st.needs = n; }
+  else F.st.mood = mood({ today: S.days.has(C.todayKey()), streak: C.streakNow(), due: C.dueCount(), party: F.party > Date.now() });
+  F.st.emblem = F.data.path && stageOf(lv) >= 2 ? (Brain.PATHS[F.data.path] || {}).emblem : null;
 }
-function start() { if (F.raf || C.reduced()) { frame(performance.now()); return; } const tick = now => { F.raf = requestAnimationFrame(tick); if (now - F.last < 66) return; frame(now); }; F.raf = requestAnimationFrame(tick); }
-function stop() { cancelAnimationFrame(F.raf); F.raf = 0; }
+// Animation pilotée par le moteur commun (anim.js) : jusqu'à 60 images/s, une image fixe en « animations réduites » ou cadence « Arrêt ».
+function start() { if (F.unsub) return; F.last = 0; F.unsub = Anim.subscribe('doudou', now => frame(now), { fps: () => (Anim.style() === 'sober' ? 30 : 60), still: now => frame(now) }); if (C.reduced()) frame(performance.now()); }
+function stop() { if (F.unsub) { F.unsub(); F.unsub = null; } }
 function frame(now) {
   const dt = Math.min(0.2, (now - (F.last || now)) / 1000); F.last = now; F.st.t += dt;
   if (F.ev) { const e = (now - F.ev.t0) / 1000; if (F.ev.kind === 'perfect' || F.ev.kind === 'tap' || F.ev.kind === 'lift') F.st.jump = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) : 0; else if (F.ev.kind === 'good') F.st.jump = e < 0.4 ? Math.sin(e / 0.4 * Math.PI) * 0.4 : 0; F.st.shake = (F.ev.kind === 'bad' && e < 0.6) || (F.ev.kind === 'shake' && e < 1.1); if (e > 1.2) F.ev = null; }
@@ -203,27 +232,29 @@ export function react(kind) {
   if (kind === 'party') { F.party = Date.now() + 8000; refresh(); }
   if (C.reduced()) frame(performance.now());
 }
-export function say(text, ms = 3800) {
+export function say(text, ms = 3800, act = null) {
   if (!F.el || F.el.hidden || !text) return;
-  const b = F.el.querySelector('.dd-bubble'); b.textContent = text; b.hidden = false; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
-  clearTimeout(F.bubbleT); F.bubbleT = setTimeout(() => { b.classList.remove('on'); setTimeout(() => { b.hidden = true; }, 250); }, ms);
+  const b = F.el.querySelector('.dd-bubble'), canAct = act && C.S.prefs.ddAct !== 'off' && C.doAction;
+  if (F.pending) { F.mem = Brain.feedback(F.mem, F.pending, false); F.pending = null; memSave(); } // l'action précédente n'a pas été suivie
+  b.textContent = text; b.classList.toggle('act', !!canAct);
+  if (canAct) {
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dd-act'; btn.textContent = act.label + ' →';
+    btn.onclick = e => { e.stopPropagation(); F.mem = Brain.feedback(F.mem, act, true); F.pending = null; memSave(); hide(); C.doAction(act); };
+    b.appendChild(btn); F.pending = act;
+  }
+  b.hidden = false; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
+  const hide = () => { clearTimeout(F.bubbleT); b.classList.remove('on'); setTimeout(() => { b.hidden = true; }, 250); };
+  clearTimeout(F.bubbleT); F.bubbleT = setTimeout(() => { if (F.pending === act && act) { F.mem = Brain.feedback(F.mem, act, false); F.pending = null; memSave(); } hide(); }, ms);
 }
-// Réaction à une réponse, avec une phrase au plus une fois par minute.
-export function onAnswer(score) {
+// Réaction à une réponse : animation tout de suite, et peut-être un mot (selon le bavardage). ev : { conf, ch, chName }.
+export function onAnswer(score, ev = {}) {
   const kind = score === 1 ? 'perfect' : score > 0 ? 'good' : 'bad'; react(kind);
-  if (Date.now() - F.lastAuto > 60000 && Math.random() < 0.6) { F.lastAuto = Date.now(); say(line(kind)); }
+  const f = F.facts;
+  if (f) { const now = Date.now(); f.total++; f.today++; f.h24++; f.row = score === 1 ? f.row + 1 : 0; f.lastScore = score; f.lastTs = now; f.now = now; if (ev.conf === 'sure' && score < 0.5) f.sureWrong7++; f.absent = 0; refresh(); }
+  if (!talk('answer', { event: { kind: 'answer', score, conf: ev.conf || null, sure: ev.conf === 'sure', ch: ev.ch || null, chName: ev.chName || '' } }) && !f && Date.now() - F.lastAuto > 60000 && Math.random() < 0.6) { F.lastAuto = Date.now(); say(line(kind)); }
 }
-// Phrase d'accueil (une fois par visite de l'accueil, au plus toutes les 2 minutes).
-export function greet(ctx) {
-  if (Date.now() - F.lastAuto < 120000) return; F.lastAuto = Date.now();
-  const opts = [];
-  if (F.st.mood === 'sleepy') opts.push(line('sleepy'));
-  if (ctx.due > 60) opts.push(line('worried', ctx)); else if (ctx.due) opts.push(line('due', ctx));
-  if (ctx.plan) opts.push(line('plan', ctx));
-  if (ctx.streak >= 2) opts.push(line('streak', ctx));
-  if (ctx.days >= 0 && ctx.days <= 30) opts.push(line('exam', ctx));
-  setTimeout(() => say(pickOne(opts.length ? opts : [line('tap', { name: F.data.name })])), 900);
-}
+// Accueil : un mot choisi par le cerveau (selon le bavardage), peu après l'affichage.
+export function greet() { setTimeout(() => talk('greet'), 900); }
 
 /* ---------- espace Doudou (menu Doudou) ---------- */
 const SPACE = { raf: 0, preview: null };
@@ -236,7 +267,8 @@ export function renderSpace(box) {
       <div class="grow"><label class="lb2" for="ddname" style="margin:0">Son nom</label><input id="ddname" type="text" maxlength="16" value="${esc(F.data.name || 'Doudou')}">
         <p class="num" style="margin-top:10px"><b>${esc(STAGES[stage].name)}</b> · stade ${stage + 1} / ${STAGES.length}</p>
         ${next ? `<div class="lvbar big"><i style="--p:${Math.min(1, (lv - STAGES[stage].lv) / (next.lv - STAGES[stage].lv)).toFixed(3)}"></i></div><small class="num">Prochain stade (${esc(next.name)}) au niveau ${next.lv} · tu es niveau ${lv}</small>` : '<small>Stade final atteint. Bravo !</small>'}
-        <p class="mut" style="margin-top:8px">${esc(moodTxt(F.st.mood))}</p></div></div></section>
+        <p class="mut" style="margin-top:8px">${esc(F.st.emotion ? EMO_TXT[F.st.emotion] : moodTxt(F.st.mood))}</p>${F.data.path && stage >= 2 ? `<p class="num" style="margin:4px 0 0">Voie : <b>${esc(Brain.PATHS[F.data.path].title)}</b></p>` : ''}</div></div></section>
+    ${personalityHTML()}
     <div class="sech"><h2>Garde-robe</h2><span class="mut num">${ic('coin', { size: 16 })} ${w.balance} pièces</span></div>
     ${slots.map(([slot, label]) => `<h3 style="margin:14px 0 8px">${label}</h3><div class="accgrid">${ACCESSORIES.filter(a => a.slot === slot).map(a => { const own = owned(a.id), on = equip[slot] === a.id, r = own ? null : C.canBuy(a.id);
       return `<div class="acc ${on ? 'on' : ''} ${a.tier}" data-id="${a.id}"><canvas class="accprev" width="40" height="40" data-acc="${a.id}"></canvas><b>${esc(a.name)}</b>
@@ -244,10 +276,10 @@ export function renderSpace(box) {
           : `<button type="button" class="btn pri" data-buy="${a.id}" ${r.ok ? '' : 'disabled'}>${ic('coin', { size: 16 })}<span class="num">${a.price}</span></button>${r.reason === 'badge' ? `<small class="hint">${ic('lock', { size: 13 })} badge requis</small>` : ''}`}</div>`; }).join('')}</div>`).join('')}
     <div class="sech"><h2>Souvenirs</h2></div><section class="grp"><div class="pad2" id="ddmem"><p class="mut">…</p></div></section>`;
   const big = box.querySelector('#ddbig'), bg = big.getContext('2d');
-  cancelAnimationFrame(SPACE.raf);
-  const st = { stage, equip: { ...equip }, mood: F.st.mood, t: 0 };
-  const loop = now => { if (!big.isConnected) return; SPACE.raf = requestAnimationFrame(loop); st.t = now / 1000; st.blink = (st.t % 4.3) < 0.13; st.equip = SPACE.preview ? { ...equip, [SPACE.preview.slot]: SPACE.preview.id } : { ...equip }; draw(bg, st); };
-  if (C.reduced()) draw(bg, st); else SPACE.raf = requestAnimationFrame(loop);
+  if (SPACE.unsub) SPACE.unsub();
+  const st = { stage, equip: { ...equip }, mood: F.st.mood, t: 0, emblem: F.data.path && stage >= 2 ? (Brain.PATHS[F.data.path] || {}).emblem : null };
+  const loop = now => { if (!big.isConnected) { if (SPACE.unsub) { SPACE.unsub(); SPACE.unsub = null; } return; } st.t = now / 1000; st.blink = (st.t % 4.3) < 0.13; st.equip = SPACE.preview ? { ...equip, [SPACE.preview.slot]: SPACE.preview.id } : { ...equip }; draw(bg, st); };
+  SPACE.unsub = Anim.subscribe('doudou-space', loop, { fps: () => 60 }); if (C.reduced()) draw(bg, st);
   box.querySelectorAll('canvas[data-acc]').forEach(cv => { const a = ACCESSORIES.find(x => x.id === cv.dataset.acc); draw(cv.getContext('2d'), { stage: Math.max(2, stage), equip: { [a.slot]: a.id }, mood: 'happy', t: 0 }); });
   box.querySelectorAll('.acc').forEach(el => { const a = ACCESSORIES.find(x => x.id === el.dataset.id); el.onpointerenter = () => { SPACE.preview = { slot: a.slot, id: a.id }; }; el.onpointerleave = () => { SPACE.preview = null; }; });
   box.querySelector('#ddname').onchange = e => { const v = e.target.value.trim().slice(0, 16) || 'Doudou'; save({ name: v }); C.toast(`Il s'appelle maintenant ${v}`); };
@@ -257,7 +289,25 @@ export function renderSpace(box) {
     else if (buy && !buy.disabled) { const a = ACCESSORIES.find(x => x.id === buy.dataset.buy); if (await C.buyItem(a.id)) { const cur = { ...(F.data.equip || {}), [a.slot]: a.id }; await save({ equip: cur }); renderSpace(box); react('party'); } }
   };
   memories(box.querySelector('#ddmem'));
+  box.querySelectorAll('[data-path]').forEach(b => b.onclick = async () => { await save({ path: b.dataset.path === F.data.path ? null : b.dataset.path }); renderSpace(box); });
 }
+// Personnalité : besoins, traits, voie et journal de ce que Doudou a remarqué.
+function personalityHTML() {
+  const f = F.facts; if (!f) return '';
+  const { esc } = C, name = esc(F.data.name || 'Doudou'), n = Brain.needs(f), em = Brain.emotion(n, f, C.brainCtx ? C.brainCtx() : {}), t = Brain.traits(f), stage = stageOf(C.level().n), choices = Brain.pathChoices(t), path = F.data.path;
+  const bar = (label, v) => `<div class="ddbar"><span>${label}</span><div class="pb"><i style="--p:${(v / 100).toFixed(2)}"></i></div><b class="num">${v}</b></div>`;
+  const journal = ((F.mem && F.mem.journal) || []).slice(-10).reverse(), when = ts => new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  const chip = k => `<button type="button" class="chip2 ${path === k ? 'on' : ''}" data-path="${k}" aria-pressed="${path === k}">${esc(Brain.PATHS[k].title)} · ${esc(Brain.TRAITS[k])}</button>`;
+  return `<div class="sech"><h2>Personnalité</h2><span class="mut">${esc(Brain.EMOTIONS[em.name] || '')}</span></div>
+    <section class="grp"><div class="pad2 ddpers"><div><h3>Besoins</h3>${bar('Énergie', n.energy)}${bar('Humeur', n.mood)}${bar('Curiosité', n.curiosity)}
+      <p class="mut" style="font-size:15px">Ils suivent tes révisions et baissent doucement sans toi. Jamais de punition : au pire, ${name} s'endort et se réveille à ta première séance.</p></div>
+      <div><h3>Traits <small class="mut">(28 derniers jours)</small></h3>${Object.entries(Brain.TRAITS).map(([k, l]) => bar(l, t[k])).join('')}</div></div>
+      <div class="pad2" style="border-top:1px solid var(--line)"><h3 style="margin-top:0">Voie</h3>${stage >= 2
+        ? `<p class="mut" style="margin-top:0">Choisis ce que ${name} devient : un emblème s'affiche et son caractère s'en ressent. Proposées d'après tes 3 traits dominants ; change quand tu veux.</p><div class="rchips">${choices.map(chip).join('')}${path && !choices.includes(path) ? chip(path) : ''}</div>`
+        : `<p class="mut" style="margin:0">Au stade « ${esc(STAGES[2].name)} » (niveau ${STAGES[2].lv}), ${name} pourra choisir une voie selon tes habitudes.</p>`}</div></section>
+    <div class="sech"><h2>Ce que ${name} a remarqué</h2></div><section class="grp"><div class="pad2">${journal.length ? `<ul class="ddjournal">${journal.map(j => `<li><span class="num mut">${when(j.t)}</span> ${esc(j.n)}</li>`).join('')}</ul>` : `<p class="mut" style="margin:0">Rien encore : ${name} observe tes révisions…</p>`}</div></section>`;
+}
+const EMO_TXT = { joie: 'Joyeux : tes révisions lui font plaisir.', fierte: 'Fier de toi : belle série !', inquietude: 'Un peu inquiet : il aimerait que tu révises aujourd\'hui.', fatigue: 'Fatigué : il est tard, ou la journée a été longue.', malice: 'Malicieux : il a envie de jouer et d\'explorer.', tendresse: 'Tendre : il est là pour toi.', sommeil: 'Endormi : il attend ta prochaine séance.' };
 const moodTxt = m => ({ happy: 'Content : tu as révisé aujourd\'hui.', proud: 'Fier de ta série de jours !', sleepy: 'Endormi : il attend ta première séance du jour.', worried: 'Un peu soucieux : beaucoup de QCM sont en retard.', party: 'En fête !' }[m] || '');
 async function memories(el) {
   const att = (await C.DB.getAll('attempts')).sort((a, b) => a.ts - b.ts); if (!el.isConnected) return;

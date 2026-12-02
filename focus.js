@@ -1,6 +1,7 @@
 // Mode focus : minuteur travail / pause (25 / 5 par défaut, longue pause de 15 min toutes les 4 sessions). Sans son d'ambiance.
 // L'état du minuteur reste sur l'appareil (survit à un rechargement) ; les sessions terminées sont enregistrées (journal, synchronisé).
 import * as Drag from './drag.js';
+import * as Anim from './anim.js';
 let C = null;
 export const init = ctx => { C = ctx; };
 const K = { st: null, timer: 0 };
@@ -49,7 +50,7 @@ export function render() {
     pill = document.createElement('button'); pill.type = 'button'; pill.id = 'focuspill'; pill.className = 'focuspill'; pill.onclick = () => C.openPanel(); document.body.appendChild(pill);
     pill.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown');
     K.drag = Drag.draggable(pill, {
-      id: 'focus', margin: 8, mode: () => C.S.prefs.fpGrab || 'direct', snap: () => C.S.prefs.fpSnap !== 'off', corners: true, physics: () => 'inertia',
+      id: 'focus', margin: 8, springW: Anim.springW, mode: () => C.S.prefs.fpGrab || 'direct', snap: () => C.S.prefs.fpSnap !== 'off', corners: true, physics: () => 'inertia',
       perRoute: () => C.S.prefs.fpScope === 'route', route: () => document.body.dataset.route || '', reduced: () => C.reduced(), reserveBottom: Drag.bottomBar,
       avoid: () => document.getElementById('ddf'),
     });

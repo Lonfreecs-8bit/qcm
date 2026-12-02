@@ -33,6 +33,11 @@ import * as Duel from './duel.js';
 import * as Profile from './profile.js';
 import * as Reports from './reports.js';
 import * as Loot from './loot.js';
+import * as Anim from './anim.js';
+import * as Layers from './layers.js';
+import * as Admin from './admin.js';
+import * as Market from './market.js';
+import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
@@ -57,13 +62,16 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
   font: ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'], fsize: ['s', 'm', 'l', 'xl', 'xxl'], lh: ['tight', 'normal', 'loose'], readScope: ['q', 'all'], drawFinger: ['off', 'on'],
   navHide: ['off', 'on'], homeStyle: ['classic', 'launcher'],
   doudou: ['all', 'home', 'off'], focusWork: ['15', '20', '25', '30', '45', '50', '60'], focusBreak: ['3', '5', '10', '15'], appBadge: ['off', 'on'],
-  ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'],
+  ddGrab: ['long', 'direct', 'off'], ddSnap: ['on', 'off'], ddScope: ['global', 'route'], ddPhys: ['inertia', 'gravity', 'none'], ddTop: ['on', 'off'], ddQ: ['on', 'off'], ddExam: ['off', 'on'], ddWalk: ['off', 'on'], ddReact: ['on', 'off'], ddTalk: ['normal', 'chatty', 'quiet', 'mute'], ddAct: ['on', 'off'], ddSayHome: ['on', 'off'], ddSayResult: ['on', 'off'], ddSayQ: ['on', 'off'], ddSayElse: ['on', 'off'],
+  animFps: ['auto', '120', '60', '30', 'off'], animStyle: ['balanced', 'rich', 'sober'], animQ: ['sober', 'same', 'none'], animTrans: ['on', 'off'], animSpeed: ['normal', 'fast', 'slow'], animMicro: ['on', 'off'],
+  animSpring: ['normal', 'soft', 'vivid'], animBg: ['100', '75', '50', '25', '0'], animBattery: ['on', 'off'], animAdapt: ['on', 'off'], animHud: ['off', 'on'],
   fpGrab: ['direct', 'long', 'off'], fpSnap: ['on', 'off'], fpScope: ['global', 'route'], fpSize: ['medium', 'small', 'dot'], fpOpacity: ['100', '80', '60', '40'], fpQ: ['show', 'hide'], fpExam: ['show', 'hide'] };
 const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', intro: 'flip', introLen: 'full', introGate: 'on', introSound: 'on', font: 'inter', fsize: 'm', lh: 'normal', readScope: 'q', drawFinger: 'off', doudou: 'all', focusWork: '25', focusBreak: '5', appBadge: 'off', navHide: 'off', homeStyle: 'classic',
-  ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on',
+  ddGrab: 'long', ddSnap: 'on', ddScope: 'global', ddPhys: 'inertia', ddTop: 'on', ddQ: 'on', ddExam: 'off', ddWalk: 'off', ddReact: 'on', ddTalk: 'normal', ddAct: 'on', ddSayHome: 'on', ddSayResult: 'on', ddSayQ: 'on', ddSayElse: 'on',
+  animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
   fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
-const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
+const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40}|m-[0-9a-f]{8})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
 
 const S = {
@@ -81,6 +89,17 @@ const mondayOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate
 let timerId = null;
 const Q = { qhost: null, revealing: false, revealTimer: 0, busy: false, asked: false };
 
+// Moteur d'animation : cadence, style, ressorts, vitesse des transitions, intensité du fond (Réglages → Animations).
+const DUR = { press: 80, fast: 140, base: 200, slow: 320, count: 600 };
+function applyAnim() {
+  const d = document.documentElement, p = S.prefs, k = Anim.SPEED[p.animSpeed] || 1;
+  d.dataset.astyle = p.animStyle; d.dataset.aq = p.animQ; d.toggleAttribute('data-micro', p.animMicro !== 'off'); d.toggleAttribute('data-notrans', p.animTrans === 'off');
+  for (const [n, ms] of Object.entries(DUR)) d.style.setProperty('--dur-' + n, Math.round(ms * k) + 'ms');
+  d.style.setProperty('--spring', (Anim.SPRING[p.animSpring] || Anim.SPRING.normal).ease);
+  M.T.base = Math.round(DUR.base * k); M.T.slow = Math.round(DUR.slow * k); M.T.fast = Math.round(DUR.fast * k);
+  Anim.configure({ pref: p.animFps, style: p.animStyle, adapt: p.animAdapt !== 'off', battery: p.animBattery !== 'off', hud: p.animHud === 'on', reduced: M.reduced(), spring: p.animSpring, freeze: document.body.dataset.route === 'q' && p.animQ === 'none' });
+  BG.setGain((+p.animBg || 0) / 100); Layers.setGain((+p.animBg || 0) / 100);
+}
 function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
   if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme;
@@ -89,6 +108,7 @@ function applyPrefs() {
   d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh; d.toggleAttribute('data-readall', p.readScope === 'all');
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
+  applyAnim();
   const light = isLight(), bg = Shop.apply(p, light, M.reduced());
   const m = document.querySelector('meta[name=theme-color]');
   if (m && bg !== undefined) m.content = bg || (light ? '#F6F7F9' : '#0D0F12');
@@ -310,6 +330,7 @@ async function load() {
   try { await Shop.load(); } catch (e) { console.error(e); }
   Shop.validate(); applyPrefs();
   try { await applyFreezes(); } catch (e) { console.error(e); }
+  refreshBrain(true);
 }
 
 /* ---------- navigation ---------- */
@@ -354,6 +375,16 @@ function updateFoot() {
   const fz = S.items.length ? freezeStock() : 0, risk = S.items.length ? Loot.streakRisk(S.days, dayKey(Date.now())) : null;
   f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span>${fz ? `<span class="num fzchip" title="${fz} gel${plural(fz, '', 's')} de série" aria-label="${fz} gel${plural(fz, '', 's')} de série">${ic('snow', { size: 14 })}${fz}</span>` : ''}</span></div>${risk ? `<a class="riskfoot" href="#/train">Série de ${risk.n} j en danger : 1 QCM suffit</a>` : ''}${levelChip()}${ss}`;
 }
+// Transition d'écran : glissé dans le sens du menu (ou du geste), sinon léger fondu montant. Durée selon la vitesse choisie.
+let prevView = '';
+function screenIn(main, view) {
+  const from = prevView; prevView = view;
+  if (!main || S.prefs.animTrans === 'off' || M.reduced() || from === view || (view === 'q' && S.prefs.animQ !== 'same') || from === '') return;
+  const i = NAV.findIndex(n => n[0] === from), j = NAV.findIndex(n => n[0] === view), dir = swipeDir || (i >= 0 && j >= 0 ? Math.sign(j - i) : 0);
+  const rich = S.prefs.animStyle === 'rich', k = Anim.SPEED[S.prefs.animSpeed] || 1;
+  M.animate(main, [{ opacity: 0, transform: dir ? `translateX(${(rich ? 36 : 24) * dir}px)` : `translateY(${rich ? 14 : 8}px) scale(${rich ? 0.985 : 0.995})` }, { opacity: 1, transform: 'none' }],
+    { duration: Math.round((dir ? 240 : 220) * k), easing: dir ? (Anim.SPRING[S.prefs.animSpring] || Anim.SPRING.normal).ease : 'cubic-bezier(.2,.8,.2,1)' });
+}
 let swipeDir = 0; // sens du dernier changement d'écran par glissement (1 : vers l'écran suivant), pour l'animation
 const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
 function route() {
@@ -361,7 +392,7 @@ function route() {
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
@@ -373,7 +404,8 @@ function route() {
   V[view](arg);
   window.scrollTo(0, 0);
   const main = $('#view'); if (main) main.focus({ preventScroll: true });
-  if (swipeDir && main) M.animate(main, [{ opacity: 0, transform: `translateX(${28 * swipeDir}px)` }, { opacity: 1, transform: 'none' }], { duration: 220 });
+  screenIn(main, view);
+  Anim.configure({ freeze: view === 'q' && S.prefs.animQ === 'none' });
   swipeDir = 0;
 }
 const go = h => { if (location.hash === '#/' + h) route(); else location.hash = '#/' + h; };
@@ -479,6 +511,8 @@ function viewHome() {
   const pills = [backupDue ? `<a class="pill wa" href="#/settings/donnees">${ic('download', { size: 18 })}Pense à sauvegarder</a>` : '',
     sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : '',
     streakRiskNow ? `<a class="pill wa" href="#/train">${flame(18)}Série de ${streakRiskNow.n} jours en danger : 1 QCM suffit${freezeStock() ? ` (${freezeStock()} gel${plural(freezeStock(), '', 's')} en réserve)` : ''}</a>` : '',
+    S.groupNotice && S.groupNotice.rescue ? `<a class="pill ko" href="#/admin">${ic('lock', { size: 18 })}Un code de récupération a été créé à ton nom : vérifie</a>` : '',
+    S.groupNotice && (S.groupNotice.help || S.groupNotice.review) ? `<a class="pill" href="#/admin">${ic('shield', { size: 18 })}${S.groupNotice.help ? S.groupNotice.help + ' demande(s) d\'aide' : ''}${S.groupNotice.help && S.groupNotice.review ? ' · ' : ''}${S.groupNotice.review ? S.groupNotice.review + ' thème(s) à examiner' : ''}</a>` : '',
     Loot.unopened(S.chests).length ? `<a class="pill" href="#/rewards">${ic('gift', { size: 18 })}${Loot.unopened(S.chests).length} coffre${plural(Loot.unopened(S.chests).length, '', 's')} à ouvrir</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
     <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
@@ -505,7 +539,7 @@ function viewHome() {
       </div></section>
     </div></div>`;
   homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills'));
-  Plan.current().then(pl => Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : '' })).catch(() => {});
+  Plan.current().then(pl => { S.planToday = pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
   v.querySelectorAll('.rsinfo').forEach(b => b.onclick = async () => { const d = v.querySelector(`.rsdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return; const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) d.innerHTML = await sessionDetails(b.dataset.id); });
@@ -544,7 +578,7 @@ async function viewLauncher() {
   // léger effet de profondeur qui suit le doigt ou la souris
   const grid = $('#ltiles');
   if (!M.reduced()) grid.onpointermove = e => { const r = grid.getBoundingClientRect(); grid.style.setProperty('--rx', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); grid.style.setProperty('--ry', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); };
-  Doudou.greet({ due: plan.due.length, streak: st, days: d, plan: '' });
+  Doudou.greet();
 }
 
 /* ---------- SESSIONS ---------- */
@@ -824,16 +858,16 @@ function reveal(anim) {
   renderPanel(anim);
   renderDock();
   fitQuestion();
-  if (anim) reward(a);
+  if (anim) reward(a, it);
   say(`Note ${fmt(a.score)} sur 1, ${a.fautes} faute${plural(a.fautes, '', 's')}`);
   if (doAnim) { Q.revealing = true; clearTimeout(Q.revealTimer); Q.revealTimer = setTimeout(endReveal, 640); }
 }
 // Récompense immédiate : éclats + son pour un sans-faute, « +XP » qui s'envole, vibration légère.
-function reward(a) {
+function reward(a, it = {}) {
   const sc = $('#score'), p = $('#panel');
   setTimeout(() => {
     if (!sc || !sc.isConnected) return;
-    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Doudou.onAnswer(a.score);
+    BG.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.event(a.score === 1 ? 'perfect' : a.score > 0 ? 'good' : 'bad'); Layers.signal({ streak: streak(S.days), mood: Doudou.moodNow() }); Doudou.onAnswer(a.score, { conf: a.conf, ch: it && it.tut && it.tut.ch, chName: it && it.tut && it.tut.ch ? ((S.chapters.find(c => c.n === it.tut.ch) || {}).name || '') : '' });
     if (a.score === 1) { FX.burstFrom(sc); FX.chime('perfect'); FX.buzz(14); if (p) p.classList.add('win'); }
     else if (a.score > 0) FX.chime('partial');
     if (a.xp) FX.floatText(sc, `+${a.xp} XP`, a.score === 1 ? 'ok' : '');
@@ -923,7 +957,7 @@ async function advance() {
     if (S.session !== s) return;
     if (s.boss) { const fx = Loot.bossApply(s.boss, a.score, it.id); a.bossFx = fx; if (fx.requeue) { s.list.push(it); s.ans.push({ picked: [], conf: null, done: false, score: null }); } updateChrome(); }
     persistSession(); reveal(true); updateFoot(); checkQuests(); updateAppBadge(); Sync.schedule(20000);
-    if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); if (Doudou.STAGES.some(st => st.lv === a.lvUp)) setTimeout(() => { Doudou.refresh(); Doudou.react('party'); Doudou.say(Doudou.line('level')); }, 1400); }
+    if (a.lvUp) { setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700); const stg = Doudou.STAGES.some(st => st.lv === a.lvUp); setTimeout(() => { Doudou.refresh(); if (stg) Doudou.react('party'); Doudou.talk('answer', { levelUp: a.lvUp, stageUp: stg }, true); }, 1400); }
     setTimeout(checkBadges, a.lvUp ? 900 : 700);
     return;
   }
@@ -969,6 +1003,42 @@ async function finishExam() {
   updateFoot(); go('result'); checkQuests(); updateAppBadge();
   if (lv) setTimeout(() => celebrate(`Niveau ${lv} atteint`, levelFor(S.xp).title, 'level'), 900);
   setTimeout(checkBadges, 1200);
+}
+
+/* ---------- CERVEAU DE DOUDOU : contexte, faits, actions ---------- */
+// Situation du moment, donnée au cerveau de Doudou à chaque décision (rapide : rien n'est lu dans la base ici).
+function brainCtx() {
+  const sc = scorables(), seen = sc.reduce((t, it) => t + (S.stats.has(it.id) ? 1 : 0), 0), now = new Date();
+  return { streak: streak(S.days), best: bestNow(), due: S.items.length ? dueCount() : 0, daysLeft: examDays(), plan: S.planToday || '', coverage: sc.length ? seen / sc.length : null,
+    risk: !!Loot.streakRisk(S.days, dayKey(Date.now())), freeze: S.items.length ? freezeStock() : 0, chests: Loot.unopened(S.chests).length, bossName: S.bossReady || '',
+    bossWins: Loot.bossRecords(S.chests).length, questsLeft: S.questsLeft || 0, weekday: now.getDay(), hour: now.getHours(), path: Doudou.data().path || null };
+}
+// Faits du cerveau : recalculés au chargement, après chaque séance et au retour dans l'app (au plus toutes les 5 minutes).
+let brainAt = 0;
+async function refreshBrain(force = false) {
+  if (!S.items.length || (!force && Date.now() - brainAt < 5 * 60e3)) return; brainAt = Date.now();
+  try {
+    const [attempts, tfs, cfg] = [await DB.getAll('attempts'), await DB.getAll('tf'), (await DB.kvGet('plan')) || {}], rest = new Set(cfg.rest || []), restDays = [];
+    for (let k = 1; k <= 60; k++) { const t = Date.now() - k * Brain.DAY; if (rest.has(new Date(t).getDay())) restDays.push(dayKey(t)); }
+    const m = mastery().ch, cnt = new Map(); for (const it of S.items) if (scorable(it) && it.tut && it.tut.ch) cnt.set(it.tut.ch, (cnt.get(it.tut.ch) || 0) + 1);
+    const ready = S.chapters.find(c => (cnt.get(c.n) || 0) >= Loot.BOSS.n && !Loot.bossWins(S.chests, c.n) && m[c.n] && (m[c.n].tier || (m[c.n].total && m[c.n].seen / m[c.n].total >= 0.5)));
+    S.bossReady = ready ? (ready.name || 'chapitre ' + ready.n) : '';
+    try { const q = await questsState(); S.questsLeft = q.g.daily.filter(x => !q.done.has(x.id)).length; } catch (e) { S.questsLeft = 0; }
+    Doudou.setFacts(Brain.facts({ attempts, byId: S.byId, chapters: S.chapters, tfs, sessions: S.sessions, restDays, now: Date.now() }));
+  } catch (e) { console.error(e); }
+}
+// Action proposée dans une bulle de Doudou (un toucher la lance).
+function doudouAction(act) {
+  const daily = () => { go('home'); setTimeout(() => { const b = $('#daily'); if (b && !b.disabled) b.click(); else toast('Séance du jour terminée : bravo !'); }, 80); };
+  switch (act.do) {
+    case 'daily': return daily();
+    case 'weak': { const list = S.items.filter(it => scorable(it) && it.tut && it.tut.ch === act.ch).sort((x, y) => ((S.stats.get(x.id) || { last: 0.5 }).last) - ((S.stats.get(y.id) || { last: 0.5 }).last)).slice(0, 10);
+      return list.length ? startSession('train', list, 'train', `Avec ${Doudou.data().name || 'Doudou'} : chapitre ${act.ch}`) : go('train'); }
+    case 'errors': S.sureOnly = true; S.errTab = 'err'; return go('errors');
+    case 'focus': return openFocus();
+    case 'plan': case 'rewards': case 'boss': case 'tf': case 'train': case 'exam': case 'stats': return go(act.do);
+    default: return go('home');
+  }
 }
 
 /* ---------- COFFRES, GELS DE SÉRIE, BOSS ---------- */
@@ -1054,7 +1124,7 @@ async function settleBoss(s) {
   if (b.over === 'win') {
     b.first = Loot.bossWins(S.chests, b.ch) === 0;
     await saveChests([Loot.recordBossWin(S.chests, b.ch, b.hearts).find(x => x.id === 'b:' + b.ch)]);
-    FX.chime('perfect'); setTimeout(() => { Doudou.react('party'); Doudou.say('Boss vaincu ! Quel combat !'); }, 600);
+    FX.chime('perfect'); setTimeout(() => Doudou.react('party'), 600);
   }
 }
 const bossFxHTML = (fx, b) => {
@@ -1107,6 +1177,7 @@ function viewResult() {
     <div class="trbar"><span class="grow"></span><button type="button" class="btn big" id="home">${s.fromHistory ? 'Historique' : 'Accueil'}</button><button type="button" class="btn pri big brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
   mountChest();
+  if (!s.fromHistory && !s.ddSaid && done.length) { s.ddSaid = true; refreshBrain(true).then(() => setTimeout(() => Doudou.talk('result', { session: { n: done.length, avg: sum / done.length, mode: s.mode, boss: s.boss ? s.boss.over : null } }), 1100)); }
   if (!s.fromHistory && xp) M.countTo($('#xpg'), xp, { fmtFn: x => `+${Math.round(x)} XP` });
   if (!s.fromHistory && done.length && perfect === done.length && !s.celebrated) { s.celebrated = true; setTimeout(() => { FX.burstFrom($('#tot'), { n: 60 }); FX.chime('level'); }, 500); }
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
@@ -1211,8 +1282,29 @@ const DD_ROWS = [
   ['ddQ', 'Pendant les questions', "Visible pendant un entraînement. Les réglages « Masquer » et « Partout » plus haut restent prioritaires.", [['on', 'Visible'], ['off', 'Masqué']]],
   ['ddExam', 'Pendant un examen blanc', "Jamais pendant une simulation concours, quoi que tu choisisses.", [['off', 'Masqué'], ['on', 'Visible']]],
   ['ddWalk', 'Promenade autonome', "Quand rien ne se passe, Doudou va faire un petit tour de temps en temps (jamais pendant une question, ni s'il dort).", [['off', 'Désactivée'], ['on', 'Activée']]],
+  ['ddTalk', 'Bavardage', "Bavard : un mot toutes les 20 s au plus. Normal : toutes les minutes. Discret : toutes les 3 minutes. Muet : il ne parle que si tu le touches.", [['normal', 'Normal'], ['chatty', 'Bavard'], ['quiet', 'Discret'], ['mute', 'Muet']]],
+  ['ddAct', 'Messages cliquables', "Quand Doudou propose quelque chose (5 QCM sur ton chapitre faible, revoir tes erreurs…), un bouton dans sa bulle le lance. Il propose moins souvent ce que tu ignores.", [['on', 'Activés'], ['off', 'Désactivés']]],
+  ['ddSayHome', "Parler sur l'accueil", "Un mot à l'arrivée sur l'accueil.", [['on', 'Oui'], ['off', 'Non']]],
+  ['ddSayResult', 'Parler dans les bilans', 'Un mot sur ta séance à la fin.', [['on', 'Oui'], ['off', 'Non']]],
+  ['ddSayQ', 'Parler pendant les questions', 'Une réaction après certaines réponses (jamais pendant un examen).', [['on', 'Oui'], ['off', 'Non']]],
+  ['ddSayElse', 'Parler ailleurs', 'Pendant ses promenades et sur les autres écrans.', [['on', 'Oui'], ['off', 'Non']]],
   ['ddReact', 'Réactions physiques', "Il s'exclame quand tu le soulèves et rit quand tu le secoues.", [['on', 'Activées'], ['off', 'Désactivées']]],
 ];
+const AN_ROWS = [
+  ['animFps', 'Cadence', "Auto : la fréquence de ton écran (120 images par seconde sur iPad Pro, 60 ailleurs). 120, 60 ou 30 : un plafond fixe. Arrêt : fond animé et Doudou figés (les boutons restent réactifs).", [['auto', 'Auto'], ['120', '120'], ['60', '60'], ['30', '30'], ['off', 'Arrêt']]],
+  ['animStyle', 'Style', "Très animé : transitions plus amples, fonds fins à pleine cadence. Équilibré : le bon compromis. Sobre : peu de mouvement décoratif, 30 images par seconde.", [['balanced', 'Équilibré'], ['rich', 'Très animé'], ['sober', 'Sobre']]],
+  ['animQ', 'Pendant les questions et examens', "Sobre : rien ne bouge pour rien, fond ralenti. Comme ailleurs : mêmes animations. Aucune : tout est figé pour une concentration maximale.", [['sober', 'Sobre'], ['same', 'Comme ailleurs'], ['none', 'Aucune']]],
+  ['animTrans', "Transitions d'écran", "Un glissé dans le sens du menu quand tu changes d'écran, un léger fondu sinon.", [['on', 'Activées'], ['off', 'Désactivées']]],
+  ['animSpeed', 'Vitesse des transitions', 'Rapide, normale ou lente, pour toutes les transitions de l\'app.', [['normal', 'Normale'], ['fast', 'Rapide'], ['slow', 'Lente']]],
+  ['animMicro', 'Micro-interactions', "Boutons qui s'enfoncent, listes qui apparaissent en cascade, cartes qui réagissent.", [['on', 'Activées'], ['off', 'Désactivées']]],
+  ['animSpring', 'Ressorts', 'Douceur des rebonds : glisser Doudou et la mini-fenêtre, transitions, bannières.', [['normal', 'Normaux'], ['soft', 'Doux'], ['vivid', 'Vifs']]],
+  ['animBg', 'Fond animé', "Intensité du fond animé des thèmes. 0 % : coupé.", [['100', '100 %'], ['75', '75 %'], ['50', '50 %'], ['25', '25 %'], ['0', '0 %']]],
+  ['animBattery', 'Économie de batterie', "30 images par seconde au plus quand la batterie est faible et que l'appareil n'est pas en charge (si le navigateur donne l'information ; Safari ne la donne pas : choisis alors 60 ou 30).", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['animAdapt', 'Adaptation automatique', "Si l'appareil peine (saccades pendant 2 s), la cadence baisse d'un cran ; elle remonte quand tout redevient fluide.", [['on', 'Activée'], ['off', 'Désactivée']]],
+  ['animHud', "Compteur d'images", "Affiche en bas de l'écran les images par seconde réelles, la fréquence détectée et la cadence visée.", [['off', 'Masqué'], ['on', 'Affiché']]],
+];
+const animInfo = () => { const st = Anim.stats(); return `Écran détecté : <b class="num">${st.refresh} Hz</b> · cadence visée : <b class="num">${st.target ? st.target + ' ips' : 'arrêt'}</b>${st.fps ? ` · mesurée : <b class="num">${st.fps} ips</b>` : ''}${st.adapt ? ` · baissée de ${st.adapt} cran${st.adapt > 1 ? 's' : ''} (saccades)` : ''}${st.low ? ' · batterie faible' : ''}`; };
+const animSetHTML = P => `<div class="setrow"><p class="desc num" id="aninfo" style="margin:0">${animInfo()}</p></div>${rowsHTML(AN_ROWS, P)}`;
 const FP_ROWS = [
   ['fpGrab', 'Déplacer la mini-fenêtre', 'Glisser direct : elle suit ton doigt dès que tu bouges (un simple toucher ouvre toujours le panneau). Appui long : maintiens-la avant de la soulever. Verrouillée : elle reste en place. Au clavier : Alt + flèches.', [['direct', 'Glisser direct'], ['long', 'Appui long'], ['off', 'Verrouillée']]],
   ['fpSnap', 'Aimantation aux coins', "Après le lâcher, elle file se coller au coin de l'écran le plus proche.", [['on', 'Activée'], ['off', 'Désactivée']]],
@@ -1229,6 +1321,8 @@ const focusSetHTML = P => `<div class="setrow"><span class="lb">Durée du travai
   ${rowsHTML(FP_ROWS, P)}<div class="setrow"><button type="button" class="btn block big" id="fpreset">${ic('move')}Remettre la mini-fenêtre à sa place</button></div>`;
 function bindPrefRows(v) {
   for (const [k] of [...DD_ROWS, ...FP_ROWS]) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); if (k.startsWith('dd')) Doudou.place(currentRoute(), S.session); else Focus.render(); }); }
+  for (const [k] of AN_ROWS) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, async x => { await setPref(k, x); const i = $('#aninfo'); if (i) i.innerHTML = animInfo(); }); }
+  const ai = v.querySelector('#aninfo'); if (ai) { const t = setInterval(() => { if (!ai.isConnected) return clearInterval(t); if (!ai.closest('[hidden]')) ai.innerHTML = animInfo(); }, 1000); Anim.subscribe('settings-probe', () => { if (!ai.isConnected) Anim.unsubscribe('settings-probe'); }, { still: false }); }
   for (const k of ['focusWork', 'focusBreak']) { const el = v.querySelector('#p-' + k); if (el) bindSeg(el, x => setPref(k, x)); }
   const d = v.querySelector('#ddreset'); if (d) d.onclick = () => { Doudou.resetPos(); toast('Doudou est revenu à sa place'); };
   const f = v.querySelector('#fpreset'); if (f) f.onclick = () => { Focus.resetPos(); Focus.render(); toast('Mini-fenêtre remise à sa place'); };
@@ -1261,6 +1355,7 @@ function viewSettings(arg) {
       <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>`)}
     ${pane('animations', `<section class="grp">${setHead('Animations')}
+      ${animSetHTML(P)}
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div></section>`)}
     ${pane('lecture', `    <section class="grp" id="rset"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
       <div class="setrow"><span class="lb">Police</span><p class="desc">Pour l'énoncé et les propositions (ou toute l'app, voir plus bas). Toutes fonctionnent hors-ligne.</p>
@@ -1585,6 +1680,18 @@ function markPause(on) {
   if (s.sim && on && document.body.dataset.route === 'q') { s.sim.leaves = (s.sim.leaves || 0) + 1; if (s.sim.cur) { const now = Date.now(); s.sim.t[s.sim.cur] = (s.sim.t[s.sim.cur] || 0) + (now - (s.sim.enter || now)); s.sim.enter = now; } }
   s.pausedAt = on ? Date.now() : null; saveExam();
 }
+// Marché et administration : disponibles si le serveur du groupe a la mise à jour v7. Réconcilie les achats (remboursements, nouvel appareil) et les avis à l'accueil.
+let marketAt = 0, lastJoined = null;
+async function refreshMarket(force = false) {
+  if (!Cloud.me()) { Market.setReady(false); S.groupNotice = null; return; }
+  if (!force && Date.now() - marketAt < 5 * 60e3) return; marketAt = Date.now();
+  try {
+    const was = Market.enabled(), ok = await Cloud.serverV7(); Market.setReady(ok); if (!ok) return;
+    if (!was && currentRoute() === 'shop') setTimeout(() => viewSection('shop'), 0); // l'onglet « Groupe » apparaît dès que le serveur est reconnu
+    const [mine, st] = await Promise.all([Market.api.mine(), Market.api.state()]);
+    await Shop.syncMarket(mine.bought || [], mine.sales || []); S.groupNotice = { rescue: st.rescue || null, help: st.open_help || 0, review: st.to_review || 0 };
+  } catch (e) { /* hors connexion : on réessaiera */ }
+}
 // Contexte joint à un signalement de QCM : chapitre, bloc, source, ta réponse, la correction, l'écran.
 function qctxFor(id) {
   const it = S.byId.get(id), s = S.session, c = { scr: document.body.dataset.route || '' };
@@ -1610,16 +1717,17 @@ window.addEventListener('hashchange', route);
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '8', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
+  Admin.init({ $, esc, ic, seg, bindSeg, toast, go, cloud: { me: Cloud.me, rotateToken: Cloud.rotateToken, serverV7: Cloud.serverV7 } });
   Duel.init({ S, DB, $, esc, ic, toast, fmt, seg, bindSeg, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
     pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
-  Doudou.init({ S, DB, esc, ic, toast, level, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
+  Doudou.init({ S, DB, esc, ic, toast, level, brainCtx, doAction: doudouAction, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
   Focus.init({ S, DB, ic, seg, bindSeg, setPref, reduced: M.reduced, openPanel: openFocus,
     onDone: e => { if (e.type === 'work') { celebrate('Session de focus terminée', `${e.mins} min · fais une vraie pause`, 'focus'); checkQuests(); checkBadges(); } else celebrate('Pause terminée', 'On repart pour une session ?', 'focus'); FX.buzz([30, 60, 30]); FX.chime('level'); Doudou.react('party'); } });
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
     onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
-  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests)], onPurchase: () => {},
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests), ...Shop.marketGains()], cloud: { enabled: Cloud.enabled, me: Cloud.me, call: Cloud.call }, onPurchase: () => {},
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
@@ -1630,7 +1738,8 @@ window.addEventListener('hashchange', route);
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
+  Cloud.subscribe(st => { if (st.joined !== lastJoined) { lastJoined = st.joined; refreshMarket(true); } }); refreshMarket(true);
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); refreshBrain(); refreshMarket(); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
   appReady(); Learn.warmIndex(); updateAppBadge();
