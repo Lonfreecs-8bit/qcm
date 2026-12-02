@@ -2,7 +2,7 @@
 // Jamais de donnée personnelle dans un code ni dans le journal : ni clé, ni code de synchro, ni adresse, ni contenu de QCM.
 export const TABLE = {
   'E-NET-OFFLINE': ['Hors-ligne.', 'Vérifie ta connexion : l\'app réessaiera toute seule au retour du réseau.'],
-  'E-NET-TIMEOUT': ['Le réseau a mis trop de temps à répondre.', 'Réessaie dans un moment, de préférence sur une meilleure connexion.'],
+  'E-NET-TIMEOUT': ['L\'appareil est en ligne mais la requête a été trop longue (copie lourde ou connexion lente).', 'Réessaie sur une meilleure connexion. Si ta copie en ligne dépasse 5 Mo, ouvre « Voir ce qui pèse » (Réglages, Synchro) et allège les thèmes avec de grosses images.'],
   'E-NET-5XX': ['Le serveur est indisponible pour le moment.', 'Ouvre le projet Supabase : s\'il est en pause, clique sur « Restore project », puis réessaie.'],
   'E-SRV-57014': ['Le serveur a coupé la requête (trop longue).', 'Relance supabase/schema.sql dans Supabase (SQL Editor, New query, Run), puis réessaie.'],
   'E-SRV-OLD': ['Le serveur doit être mis à jour.', 'Relance supabase/schema.sql dans Supabase (SQL Editor, New query, Run).'],
@@ -30,6 +30,7 @@ export const text = code => { const d = describe(code); return `${d.msg} [${d.co
 // Cherche le code qui correspond à une erreur (objet, texte ou code serveur). Le domaine précise le contexte (SYN synchro, CLD groupe, DB, IMP import, THM thème).
 export function classify(e, domain = 'GEN') {
   const s = String(e == null ? '' : (e.code || e.message || e.name || e)), n = e && Number(e.status);
+  if (/net_timeout/i.test(s)) return 'E-NET-TIMEOUT';
   if (e && e.offline === true || /offline|failed to fetch|networkerror|load failed/i.test(s)) return 'E-NET-OFFLINE';
   if (/statement timeout|57014/i.test(s)) return domain === 'SYN' ? 'E-SYN-57014' : 'E-SRV-57014';
   if (/too_big/i.test(s)) return 'E-SYN-BIG';

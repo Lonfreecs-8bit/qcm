@@ -63,3 +63,10 @@ test('test de connexion : durée mesurée, aucune écriture, codes d\'erreur lis
   syncInit({ DB: { kvGet: async () => null, kvSet: async () => {} }, rpc: async () => { throw Object.assign(new Error('Could not find the function public.qcm_sync_get'), { code: 'PGRST202' }); } });
   assert.equal((await ping()).code, 'E-SRV-OLD');
 });
+
+import { weighSnapshot } from '../sync.js';
+test('pesée de la copie : rubriques triées, thèmes lourds repérés', () => {
+  const w = weighSnapshot({ attempts: [{ a: 1 }], customThemes: [{ name: 'Gros', image: 'x'.repeat(5000) }, { name: 'Petit', bg: '#000000' }], notes: [], profile: null });
+  assert.equal(w.rows[0].k, 'customThemes'); assert.equal(w.themes[0].name, 'Gros'); assert.ok(w.themes[0].bytes > 5000 && w.total > 5000);
+  assert.deepEqual(weighSnapshot(null).rows, []); assert.equal(weighSnapshot({ a: undefined }).total, 0);
+});
