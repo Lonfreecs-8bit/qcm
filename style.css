@@ -1287,3 +1287,8 @@ html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 2
   .combo-pill.show { transform: translate(-50%, 0); }
   .combo-pill .cb-k { font-size: 20px; } .combo-pill .cb-n { font-size: 17px; } .combo-pill .cb-bar { width: 44px; }
 }
+
+/* ---------- mise à jour de l'app, aperçu de palette ---------- */
+.updbar { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); transform: translateX(-50%); z-index: 70; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 16px; background: var(--s1); border: 1px solid var(--acc); box-shadow: 0 12px 40px rgba(0,0,0,.35); max-width: calc(100vw - 24px); font: 600 16px var(--font); }
+.pp-bar { height: 6px; border-radius: 3px; background: var(--bt, var(--l)); margin-top: 10px; overflow: hidden; } .pp-bar i { display: block; height: 100%; width: 62%; background: var(--bar, var(--ac)); }
+.pp-combo { display: inline-flex; gap: 6px; align-items: center; margin-top: 8px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--cb, var(--ac)); color: var(--cb, var(--ac)); font-weight: 700; }

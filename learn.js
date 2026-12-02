@@ -1,4 +1,5 @@
 // Mieux apprendre : mode Vrai/Faux éclair, recherche plein texte, pièges récurrents, QCM jumeaux, notes et étiquettes (« Mes QCM »).
+import * as ComboUI from './comboui.js';
 import { truth, scorableTF, traps as computeTraps } from './traps.js';
 import { search, twins, markHTML, buildIndex } from './search.js';
 import * as Study from './study.js';
@@ -74,7 +75,8 @@ async function answerTF(said, dx = 0) {
   const c = TF.deck[TF.i], ok = said === c.truth, card = C.$('#tfcard');
   const rec = { itemId: c.it.id, l: c.l, ans: said, ok, ts: Date.now() };
   try { await C.DB.put('tf', rec); if (TFS_CACHE) TFS_CACHE.push(rec); } catch (e) { console.error(e); }
-  if (ok) { TF.ok++; TF.xp += 2; C.addXp(2, 'tf'); C.FX.chime('partial'); } else { TF.wrong.push(c); C.FX.buzz(20); }
+  const hadChain = ComboUI.enabled() && ComboUI.state().n >= 1; ComboUI.onAnswer(ok ? 1 : 0, null);
+  if (ok) { TF.ok++; TF.xp += 2; C.addXp(2, 'tf'); if (!hadChain) C.FX.chime('partial'); } else { TF.wrong.push(c); C.FX.buzz(20); }
   C.onTF && C.onTF(ok);
   card.classList.add(ok ? 'good' : 'bad', said ? 'saidv' : 'saidf');
   card.style.transform = dx ? `translate(${dx > 0 ? 40 : -40}px,0) rotate(${dx > 0 ? 3 : -3}deg)` : '';

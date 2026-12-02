@@ -6,6 +6,8 @@ let sound = true, ac = null, style = null, pack = null;
 export const setSound = on => { sound = !!on; };
 // Objets du catalogue : effet de célébration (couleurs et forme des éclats) et pack de sons (forme d'onde, hauteur). null = ceux de base.
 export const setStyle = id => { const it = id && catFind(id); style = it && it.kind === 'fx' ? it : null; };
+export const packInfo = () => (pack ? { wave: pack.wave || 'sine', mul: pack.mul || 1, short: !!pack.short } : null);
+export const styleColors = () => (style && Array.isArray(style.colors) && style.colors.length ? style.colors : null);
 export const setPack = id => { const it = id && catFind(id); pack = it && it.kind === 'sound' ? it : null; };
 // Une particule de forme : cœur, étoile à 4 branches, pétale, ou carré (la forme d'origine : rond ou rectangle).
 function shapePath(g, kind, r) {

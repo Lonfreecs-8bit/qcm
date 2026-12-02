@@ -155,6 +155,13 @@ async function run(first) {
   }
 }
 export function schedule(ms = 20000) { clearTimeout(Z.timer); Z.timer = setTimeout(() => { state().then(st => { if (st.on) syncNow(); }); }, ms); }
+// Test de connexion : lit une boîte qui n'existe pas (aucune écriture, aucune donnée) et mesure le temps de réponse.
+export async function ping() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, code: 'E-NET-OFFLINE' };
+  const box = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join(''), t0 = Date.now();
+  try { await C.rpc('qcm_sync_get', { p_box: box, p_auth: box.slice(0, 40) }, 15000); return { ok: true, ms: Date.now() - t0 }; }
+  catch (e) { const code = Errors.classify(e, 'SYN'); Errors.log(code, 'test'); return { ok: false, code }; }
+}
 // Le serveur refuse au-delà de 16 000 000 caractères ; on s'arrête un peu avant.
 export const LIMIT_CHARS = 15500000;
 export const sizeText = n => !n ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1048576).toFixed(1).replace('.', ',')} Mo`;

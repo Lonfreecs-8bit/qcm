@@ -89,7 +89,7 @@ async function redeem(item) {
   try {
     const r = G.planRedeem({ item, history: chests(), owned: owned(), now: Date.now() }); if (!r.ok) return C.toast(r.why === 'shards' ? `Il te manque ${r.missing} éclats.` : r.why === 'owned' ? 'Déjà à toi.' : 'Échange impossible.');
     if (!(await Shop.grantMany([item]))) return C.toast('Échange impossible : rien n\'a été débité.');
-    await C.saveChests([r.rec]); const it = Cat.find(item); C.celebrate(`Obtenu : ${it.name}`, `${r.rec.cost} éclats échangés.`, 'badge'); view();
+    await C.saveChests([r.rec]); reveal({ res: [item], dup: 0 }, [item]); // même révélation que le tirage : bouton Équiper compris
   } finally { K.busy = false; }
 }
 
