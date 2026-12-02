@@ -6,6 +6,7 @@ import * as Cat from './catalog.js';
 import * as T from './themes.js';
 import * as FX from './fx.js';
 import * as Doudou from './doudou.js';
+import { withCode } from './errcodes.js';
 
 let C = null, Shop = null;
 const K = { banner: 'standard', busy: false };
@@ -26,6 +27,21 @@ export function previewHTML(it) {
 }
 const drawAcc = root => root.querySelectorAll('canvas[data-acc]').forEach(cv => { const a = Cat.find(cv.dataset.acc); if (a) Doudou.draw(cv.getContext('2d'), { stage: Math.max(2, Doudou.stageOf(C.level().n)), equip: { [a.slot]: a.id }, mood: 'happy', t: 1.2 }); });
 
+
+/* ---------- équiper tout de suite un objet tiré ---------- */
+const canEquip = it => !!it && ['theme', 'acc', 'frame', 'title', 'fx', 'sound'].includes(it.kind) && !!Shop.ownsReal(it.id);
+const eqLabel = it => (Shop.isEquipped(it) ? 'Équipé ✓' : 'Équiper');
+async function equipNow(it, btn) {
+  if (btn.dataset.busy) return; btn.dataset.busy = '1'; btn.disabled = true;
+  try {
+    if (!Shop.isEquipped(it)) await Shop.equipItem(it);
+    btn.textContent = eqLabel(it); btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
+    document.querySelectorAll('#gachaov .gov-eq').forEach(b => { const o = Cat.find(b.closest('.gov-it') && b.closest('.gov-it').dataset.id); if (o && o.kind === it.kind && (it.kind !== 'acc' || o.slot === it.slot) && o.id !== it.id) { b.textContent = 'Équiper'; b.classList.remove('on'); b.removeAttribute('aria-pressed'); } });
+    FX.chime('badge'); C.toast(`${it.name} équipé.`);
+  } catch (e) { console.error(e); C.toast(withCode('Impossible d\'équiper : réessaie depuis la boutique', 'E-EQP-002')); btn.textContent = 'Équiper'; }
+  finally { btn.disabled = false; delete btn.dataset.busy; }
+}
+
 /* ---------- révélation ---------- */
 function reveal(rec, fresh) {
   const { esc, ic } = C, old = document.getElementById('gachaov'); if (old) old.remove();
@@ -38,10 +54,12 @@ function reveal(rec, fresh) {
   const $ = s => el.querySelector(s), grid = $('#gov-g'); let opened = 0;
   const done = () => { $('#gov-t').textContent = items.length > 1 ? 'Tirage terminé' : (flags[0] ? 'Nouveau !' : 'Doublon'); $('#gov-skip').hidden = true; const ok = $('#gov-ok'); ok.hidden = false; ok.focus(); if (rec.dup) $('#gov-t').insertAdjacentHTML('afterend', `<p class="gov-dup num">${ic('sparkle', { size: 16 })} +${rec.dup} éclat${rec.dup > 1 ? 's' : ''} grâce aux doublons</p>`); };
   const open = i => {
-    const slot = grid.children[i]; if (!slot || slot.dataset.open) return; slot.dataset.open = '1'; const it = items[i], r = Cat.RARITY_COLOR[it.tier], hi = Cat.rankOf(it.tier) >= 3;
-    slot.className = `gov-it ${it.tier} ${flags[i] ? 'new' : 'dup'} open`; slot.style.setProperty('--col', r);
-    slot.innerHTML = `<div class="gov-pv">${previewHTML(it)}</div><b>${esc(it.name)}</b><small><span class="tier ${{ common: 'c', rare: 'r', epic: 'e', legend: 'l', mythic: 'm' }[it.tier]}">${Cat.RARITY_NAME[it.tier]}</span> ${flags[i] ? '<span class="tag gnew">NOUVEAU</span>' : `<span class="tag gnew dupt">+${Cat.SHARDS_GAIN[it.tier]} éclats</span>`}</small>`;
-    drawAcc(slot); FX.burstFrom(slot, { n: hi ? 50 : 18, colors: [r, '#FFFFFF'] }); FX.chime(Cat.rankOf(it.tier) >= 3 ? 'level' : Cat.rankOf(it.tier) >= 2 ? 'badge' : 'perfect'); if (hi) FX.buzz(30);
+    let slot = grid.children[i]; if (!slot || slot.dataset.open) return; const it = items[i], r = Cat.RARITY_COLOR[it.tier], hi = Cat.rankOf(it.tier) >= 3;
+    const card = document.createElement('div'); slot.replaceWith(card); card.dataset.open = '1'; // un <button> ne peut pas contenir le bouton « Équiper »
+    card.dataset.id = it.id; card.className = `gov-it ${it.tier} ${flags[i] ? 'new' : 'dup'} open`; card.style.setProperty('--col', r);
+    card.innerHTML = `<div class="gov-pv">${previewHTML(it)}</div><b>${esc(it.name)}</b><small><span class="tier ${{ common: 'c', rare: 'r', epic: 'e', legend: 'l', mythic: 'm' }[it.tier]}">${Cat.RARITY_NAME[it.tier]}</span> ${flags[i] ? '<span class="tag gnew">NOUVEAU</span>' : `<span class="tag gnew dupt">+${Cat.SHARDS_GAIN[it.tier]} éclats</span>`}</small>${canEquip(it) ? `<button type="button" class="btn gov-eq" data-eq="${i}">${eqLabel(it)}</button>` : ''}`;
+    drawAcc(card); const eq = card.querySelector('.gov-eq'); if (eq) eq.onclick = ev => { ev.stopPropagation(); equipNow(it, eq); };
+    const slotEl = card; slot = slotEl; FX.burstFrom(card, { n: hi ? 50 : 18, colors: [r, '#FFFFFF'] }); FX.chime(Cat.rankOf(it.tier) >= 3 ? 'level' : Cat.rankOf(it.tier) >= 2 ? 'badge' : 'perfect'); if (hi) FX.buzz(30);
     if (++opened === items.length) done();
   };
   const build = () => {
@@ -67,8 +85,8 @@ async function pull(n, free = false) {
     const id = G.newPullId(), rec = G.planPull({ id, n, banner: K.banner, history: chests(), owned: have, now: Date.now(), cost, free });
     if (!rec) return;
     const fresh = G.newItems(rec, have), r = await Shop.commitPull({ pid: G.pullPurchaseId(id), cost, items: fresh });
-    if (!r.ok) { C.toast(r.reason === 'coins' ? 'Pas assez de pièces.' : 'Tirage impossible : rien n\'a été débité.'); return; }
-    try { await C.saveChests([rec]); } catch (e) { console.error(e); C.toast('Tirage fait, mais son historique n\'a pas pu être enregistré.'); }
+    if (!r.ok) { C.toast(r.reason === 'coins' ? withCode('Pas assez de pièces', 'E-GAC-001') : withCode('Tirage impossible : rien n\'a été débité', 'E-GAC-002')); return; }
+    try { await C.saveChests([rec]); } catch (e) { console.error(e); C.toast(withCode('Tirage fait, mais son historique n\'a pas pu être enregistré', 'E-GAC-003')); }
     reveal(rec, fresh);
   } finally { K.busy = false; }
 }
@@ -76,7 +94,7 @@ async function redeem(item) {
   if (K.busy) return; K.busy = true;
   try {
     const r = G.planRedeem({ item, history: chests(), owned: owned(), now: Date.now() }); if (!r.ok) return C.toast(r.why === 'shards' ? `Il te manque ${r.missing} éclats.` : r.why === 'owned' ? 'Déjà à toi.' : 'Échange impossible.');
-    if (!(await Shop.grantMany([item]))) return C.toast('Échange impossible : rien n\'a été débité.');
+    if (!(await Shop.grantMany([item]))) return C.toast(withCode('Échange impossible : rien n\'a été débité', 'E-GAC-005'));
     await C.saveChests([r.rec]); const it = Cat.find(item); C.celebrate(`Obtenu : ${it.name}`, `${r.rec.cost} éclats échangés.`, 'badge'); view();
   } finally { K.busy = false; }
 }

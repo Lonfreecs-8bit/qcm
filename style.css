@@ -1230,3 +1230,5 @@ h1, h2, .bigscore { font-family: var(--font-h, var(--font)); }
 .accprev { width: 120px; height: 120px; } .itm .itmv { min-height: 140px; }
 #tabs { overflow-x: clip; } #tabs .tab, #tabs #tabmore { min-width: 0; } @media (max-width: 480px) { #tabs .tab span { white-space: nowrap; font-size: 11px; } }
 html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 24 px : jamais de défilement horizontal passager */
+
+.gov-eq { margin-top: 4px; width: 100%; min-height: 40px; font-size: 14px; transition: transform .15s var(--ease-out), background .15s; } .gov-eq:active { transform: scale(.96); } .gov-eq.on { background: var(--acc); color: var(--on-acc, #fff); } .gov-it.open { animation: govin .35s var(--ease-out) both; } @media (prefers-reduced-motion: reduce) { .gov-eq, .gov-it.open { transition: none; animation: none; } }

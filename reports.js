@@ -1,6 +1,7 @@
 // Signalements : un drapeau sur chaque QCM (énoncé faux, correction fausse, mauvaise page…) et un formulaire de bug.
 // Tout reste sur l'appareil ; l'export est un fichier JSON compact (format « qcmpro-reports », version 1) que tu peux envoyer toi-même.
 // Les calculs (enregistrements, export, fusion) sont purs et testés ; l'interface se branche sur le contexte fourni par app.js.
+import { codeFor, isCode } from './errcodes.js';
 import { LETTERS } from './scoring.js';
 
 export const REASONS = [['enonce', 'Énoncé faux ou ambigu'], ['correction', 'Correction fausse'], ['page', 'Mauvaise page TutAnat'], ['doublon', 'Doublon'], ['typo', 'Typo ou mise en forme'], ['autre', 'Autre']];
@@ -71,13 +72,13 @@ export const errors = () => RING.slice();
 export function pushError(kind, msg, where = '', now = Date.now()) {
   const m = clip(msg, 240), last = RING[RING.length - 1];
   if (last && last.m === m && last.o === kind) { last.x = (last.x || 1) + 1; last.t = now; return last; }
-  const e = { t: now, o: kind, m, w: clip(where, 120) }; RING.push(e); while (RING.length > 20) RING.shift();
+  const e = { t: now, o: kind, m, w: clip(where, 120), c: codeFor(m, where) }; RING.push(e); while (RING.length > 20) RING.shift();
   try { localStorage.setItem('qcm-errs', JSON.stringify(RING)); } catch (err) { /* sans stockage, le journal reste en mémoire */ }
   return e;
 }
 export function captureErrors() {
   if (captureErrors.done || typeof window === 'undefined') return; captureErrors.done = true;
-  try { const old = JSON.parse(localStorage.getItem('qcm-errs') || '[]'); if (Array.isArray(old)) old.slice(-20).forEach(e => e && typeof e.m === 'string' && RING.push({ t: +e.t || 0, o: String(e.o || 'error'), m: clip(e.m, 240), w: clip(e.w, 120), x: e.x })); } catch (e) { /* journal précédent illisible */ }
+  try { const old = JSON.parse(localStorage.getItem('qcm-errs') || '[]'); if (Array.isArray(old)) old.slice(-20).forEach(e => e && typeof e.m === 'string' && RING.push({ t: +e.t || 0, o: String(e.o || 'error'), m: clip(e.m, 240), w: clip(e.w, 120), x: e.x, c: typeof e.c === 'string' && isCode(e.c) ? e.c : codeFor(e.m, e.w) })); } catch (e) { /* journal précédent illisible */ }
   addEventListener('error', e => pushError('error', e.message || 'Erreur', (e.filename || '').split('/').pop() + ':' + (e.lineno || 0)));
   addEventListener('unhandledrejection', e => pushError('promesse', (e.reason && e.reason.message) || String(e.reason)));
   const ce = console.error; console.error = (...a) => { try { pushError('console', a.map(x => (x instanceof Error ? x.message : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); } catch (e) { /* ne casse jamais console.error */ } ce.apply(console, a); };
@@ -202,7 +203,7 @@ export function settingsHTML() {
         <button type="button" class="btn big block brk" id="rx-gz" ${n && typeof CompressionStream !== 'undefined' ? '' : 'disabled'}>${ic('download')}Exporter compressé (.json.gz)</button>
         <button type="button" class="btn big block brk" id="rx-cp" ${n && navigator.clipboard ? '' : 'disabled'}>${ic('note')}Copier le JSON</button></div></div></section>
   <section class="grp"><div class="ghead"><span>Journal d'erreurs récentes</span><span class="num">${errors().length}</span></div><div class="setrow"><p class="desc">Les erreurs de l'app sont notées ici (20 au plus) et jointes à tes bugs.</p>
-    ${errors().length ? `<pre class="techpre">${esc(errors().slice(-8).map(e => `${new Date(e.t).toLocaleTimeString('fr-FR')} [${e.o}] ${e.m}${e.x > 1 ? ' ×' + e.x : ''}`).join('\n'))}</pre>` : '<p class="mut">Aucune erreur enregistrée.</p>'}</div></section>`;
+    ${errors().length ? `<pre class="techpre">${esc(errors().slice(-8).map(e => `${new Date(e.t).toLocaleTimeString('fr-FR')} ${e.c || ''} [${e.o}] ${e.m}${e.x > 1 ? ' ×' + e.x : ''}`).join('\n'))}</pre>` : '<p class="mut">Aucune erreur enregistrée.</p>'}</div></section>`;
 }
 function listBody() {
   const { esc, ic } = C, all = live(R.list).sort((a, b) => b.t - a.t);
