@@ -1,0 +1,16 @@
+# v10 : état d'avancement (mis à jour le 2026-12-02 à 07:56)
+
+Règle de la mission : 0 bug, 0 friction. Tests avant chaque push (`npm test`, et `QCM_PG=1` avec une base locale pour le SQL).
+
+## Fait
+- [x] **Palette automatique, logique pure** : `suggest.js` + `tests/suggest.test.js` (10 tests, plus de 15 000 vérifications de contraste : fonds extrêmes, invalides, gris moyen, balayage teinte × luminosité, 2000 fonds aléatoires × 7 harmonies). Rôles : accent, barre de progression, piste, barre terminée, combo, ok, ko, attention. 24 préréglages (`PRESETS`), sombres et clairs.
+
+## À faire (dans cet ordre)
+1. **Brancher `suggest.js` dans l'interface** : variables CSS `--bar`, `--bar-track`, `--bar-done`, `--combo` (`cssVars()`), à utiliser dans `.pb i` et `.prog i` (style.css, lignes ~165 et ~211) avec repli sur `--acc` ; écran de personnalisation par rôle (sélecteur de couleur + « Auto » par rôle) ; bouton « Suggérer » depuis le fond de l'éditeur ; galerie des préréglages ; stockage dans le profil (nettoyer à la lecture avec `isHex`). Tests : les préréglages passent par `checkPalette`/`derive` sans problème.
+2. **Équiper directement** un objet gagné (gacha, coffre, achat, marché) : bouton « Équiper » sur l'écran de résultat (gachaui.js, shopx.js), animation de transition, aucun saut d'affichage ; accessoires et thèmes ; test de non-régression de l'état équipé.
+3. **Codes d'erreur** : `errors.js` avec table `E-AAA-NNN` (réseau, synchro, stockage, serveur à mettre à jour, import, thème refusé), message clair + code copiable, journal des 20 dernières erreurs dans Réglages → Avancé ; tests de la table (codes uniques, jamais de donnée personnelle dans le message).
+4. **Combos japonais** : `combo.js` pur + sons synthétisés (Web Audio, aucun fichier). Logique : paliers fixes visibles (3, 5, 10, 20, 50), renforcement variable léger (récompense bonus à un palier tiré de façon pseudo-aléatoire, plafonnée, jamais payante), gamme pentatonique japonaise (Hirajoshi/In) qui monte avec la série, fin de série « presque » adoucie (gel de série existant), option « sons » et « réduire les animations » respectées, volume borné. Pas de mécanisme de culpabilisation ni de perte forcée. Tests : paliers, plafond de récompense, déterminisme avec graine.
+5. **Revue finale** : micro-détails d'affichage (téléphone 360 px, iPad, mode clair et sombre), accessibilité (focus, contraste, `prefers-reduced-motion`), service worker (`sw.js` : ajouter les nouveaux fichiers au cache et monter la version), README (section v10).
+
+## Reprise
+Lire ce fichier, lancer `npm test`, puis traiter la première case non cochée. Pousser après chaque case (branche `claude/sleepy-faraday-vuvrbi`).
