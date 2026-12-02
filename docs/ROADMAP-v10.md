@@ -12,6 +12,16 @@ Règle de la mission : 0 bug, 0 friction. Tests avant chaque push (`npm test`, e
 4. **Combos japonais** : `combo.js` pur + sons synthétisés (Web Audio, aucun fichier). Logique : paliers fixes visibles (3, 5, 10, 20, 50), renforcement variable léger (récompense bonus à un palier tiré de façon pseudo-aléatoire, plafonnée, jamais payante), gamme pentatonique japonaise (Hirajoshi/In) qui monte avec la série, fin de série « presque » adoucie (gel de série existant), option « sons » et « réduire les animations » respectées, volume borné. Pas de mécanisme de culpabilisation ni de perte forcée. Tests : paliers, plafond de récompense, déterminisme avec graine.
 5. **Revue finale** : micro-détails d'affichage (téléphone 360 px, iPad, mode clair et sombre), accessibilité (focus, contraste, `prefers-reduced-motion`), service worker (`sw.js` : ajouter les nouveaux fichiers au cache et monter la version), README (section v10).
 
+## Reste à faire sur les couleurs (ajouté à 09:0x, à traiter dans la foulée de l'étape 1)
+- Corriger le sélecteur « Piste » qui passe à la ligne sous les boutons (`.bcrow` dans style.css) : mettre les deux sélecteurs sur leur propre ligne.
+- Tester `colorui.js` en **mode sombre** et sur plusieurs thèmes (boutique, thèmes perso, marché) : lisibilité de la barre et de la piste après chaque changement de thème ou de mode ; téléphone 360 px et iPad.
+- Étendre la personnalisation à **tous les détails** : couleur de l'accent par élément, `barDone` (barre terminée, ex. à 100 %), `combo` (avec la fonctionnalité 4), bonne réponse, mauvaise réponse, attention (`--ok`, `--ko`, `--wa` et leurs fonds `-bg`, `-line` à dériver), badges, onglets, boutons ; chaque rôle avec sa case « Auto » et ses garde-fous de contraste (`applyRoles`).
+- **Préréglages complets** : un préréglage doit pouvoir régler plusieurs rôles à la fois (pas seulement barre et piste), avec aperçu ; ajouter la sauvegarde de ses propres préréglages (nom, liste, suppression, export/import dans la sauvegarde `backup.js`).
+- **Suggestion** : proposer aussi depuis l'accent actuel et depuis une couleur choisie, afficher le contraste obtenu, et ne jamais proposer deux fois de suite la même couleur.
+- Synchronisation : inclure `barColors` dans l'instantané `sync.js` (fusion par date) pour que le choix suive d'un appareil à l'autre ; test de non-régression.
+- Tests : `colorui.js` (nettoyage `clean`, persistance, recalcul au changement de fond) avec un faux DOM ou un test navigateur automatisé ; ajouter ce test au dépôt.
+- Mettre à jour la pull request existante (PR #11 sur `main`) au lieu d'en créer une nouvelle tant qu'elle est ouverte ; si elle est fusionnée, fusionner `main` dans la branche (pas de push forcé) puis ouvrir une nouvelle PR seulement si l'utilisateur le demande.
+
 ## PRIORITÉ après les ajouts 1 à 4 : diagnostic et correction de « Synchronisation impossible pour le moment »
 Signalé le 2026-12-02 : la synchro du compte échoue depuis environ 1 h (message de `app.js` ligne ~1586, qui vient de `Cloud.sync()` dans `cloud.js`).
 Constat de la session de 07:56 : `sync()` avale l'erreur (`ST.lastError = e.code || 'erreur'`) et l'interface n'affiche qu'un message générique, donc la cause est invisible. Le réseau de la session de développement bloque `*.supabase.co` : le serveur en ligne n'a pas pu être testé.
