@@ -79,3 +79,24 @@ test('valeurs extrêmes : aucune dérive (NaN, négatif) même avec des entrées
   const s = K.create({ best: -5, now: NaN }); assert.equal(s.best, 0); assert.equal(s.since, null); assert.equal(K.minutes(s, NaN), 0);
   const r = K.onCorrect({ ...s, streak: 49 }, 'x'); assert.equal(r.ev.tier, 6); assert.equal(r.ev.fanfare, true); assert.equal(r.ev.toNext, 0);
 });
+
+import * as SND from '../combosound.js';
+const pc = (f, root, scale) => { const semi = 12 * Math.log2(f / root); const m = ((Math.round(semi) % 12) + 12) % 12; return Math.abs(semi - Math.round(semi)) < 0.05 && scale.includes(m); };
+test('sons : toutes les notes (koto, shakuhachi, clochette) sont dans la gamme yo ; la rupture dans la gamme in', () => {
+  for (const [i, lv] of [...SND.LEVELS, SND.FANFARE].entries()) for (const n of lv) if (n.v !== 'taiko') assert.ok(pc(n.f, SND.D4, SND.YO), `niveau ${i} : ${n.f}`);
+  for (const n of SND.BREAK) assert.ok(pc(n.f, SND.A4, SND.IN), String(n.f));
+  assert.ok(SND.BREAK.every((n, i, a) => !i || n.f < a[i - 1].f), 'descente douce');
+});
+test('sons : l\'intensité monte avec le palier (plus de notes, plus aigu, plus rapide)', () => {
+  const notes = lv => lv.filter(n => n.v === 'koto'), top = lv => Math.max(...notes(lv).map(n => n.f)), gap = lv => { const t = notes(lv).map(n => n.t); return t.length > 1 ? (t[t.length - 1] - t[0]) / (t.length - 1) : 1; };
+  for (let i = 2; i < SND.LEVELS.length; i++) { assert.ok(notes(SND.LEVELS[i]).length >= notes(SND.LEVELS[i - 1]).length); assert.ok(top(SND.LEVELS[i]) >= top(SND.LEVELS[i - 1]) - 1e-9); assert.ok(gap(SND.LEVELS[i]) <= gap(SND.LEVELS[i - 1]) + 1e-9); }
+  assert.ok(SND.LEVELS[5].some(n => n.v === 'taiko') && SND.LEVELS[3].some(n => n.v === 'shaku') && SND.LEVELS[5].some(n => n.v === 'bell'));
+});
+test('sons : partitions valides (temps croissants, gains doux, durées finies) et choix selon l\'événement', () => {
+  for (const lv of [...SND.LEVELS, SND.FANFARE, SND.BREAK, SND.SHIELD]) for (const n of lv) { assert.ok(Number.isFinite(n.t) && n.t >= 0 && n.t < 2); assert.ok(n.g > 0 && n.g <= 0.2); assert.ok(n.d > 0 && n.d <= 1.5); assert.ok(n.f >= 50 && n.f <= 4000); assert.ok(['koto', 'shaku', 'taiko', 'bell'].includes(n.v)); }
+  assert.equal(SND.scoreFor({ type: 'step', level: 0 }), SND.LEVELS[0]); assert.equal(SND.scoreFor({ type: 'step', level: 4, fanfare: true }), SND.FANFARE);
+  assert.equal(SND.scoreFor({ type: 'break' }), SND.BREAK); assert.equal(SND.scoreFor({ type: 'shield' }), SND.SHIELD); assert.deepEqual(SND.scoreFor({ type: 'none' }), []); assert.deepEqual(SND.scoreFor(null), []);
+  assert.equal(SND.scoreFor({ type: 'step', level: 99 }), SND.LEVELS[5]); assert.equal(SND.scoreFor({ type: 'step', level: -3 }), SND.LEVELS[0]);
+  assert.ok(Math.max(...SND.LEVELS[5].map(n => n.t + n.d)) < 1.6, 'jamais plus de 1,6 s');
+});
+test('sons : la rupture est douce (gain bas, aucune voix grave)', () => { for (const n of SND.BREAK) { assert.ok(n.g <= 0.04); assert.ok(n.f > 300); } });

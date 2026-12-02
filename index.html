@@ -37,6 +37,10 @@
       d.dataset.skin = sk.id; if (sk.anim) d.dataset.anim = ''; if (sk.fx) d.dataset.fx = sk.fx;
       var mc = document.querySelector('meta[name=theme-color]'); if (mc && v['--bg']) mc.content = v['--bg'];
     }
+    /* couleurs personnalisées (Réglages → Couleurs) : copie locale des variables du mode actif, posée avant le premier affichage */
+    var cv = JSON.parse(localStorage.getItem('qcm-colorvars') || 'null');
+    if (cv) { var lt = p.theme === 'light' || (p.theme !== 'dark' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches), cm = cv[lt ? 'light' : 'dark'] || {};
+      for (var ck in cm) if (/^--[a-z0-9-]+$/.test(ck) && /^#[0-9a-f]{6}$/i.test(cm[ck])) d.style.setProperty(ck, cm[ck]); }
   } catch (e) { document.documentElement.dataset.accent = 'glace'; document.documentElement.dataset.nav = 'auto'; }
 })();
 </script>

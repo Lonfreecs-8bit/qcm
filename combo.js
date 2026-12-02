@@ -20,7 +20,7 @@ export const SOUND_LEVEL = [0, 1, 2, 3, 4, 4, 4]; // palier (index) → niveau s
 export const tierOf = n => { let t = -1; for (let i = 0; i < TIERS.length; i++) if (n >= TIERS[i].min) t = i; return t; };
 export const nextTier = n => TIERS.find(t => t.min > n) || null;
 export const levelOf = n => { const t = tierOf(n); return t < 0 ? 0 : SOUND_LEVEL[t] + 1; };
-const int = (x, d = 0) => { const n = Math.floor(+x); return Number.isFinite(n) && n >= 0 ? Math.min(n, 1e6) : d; };
+const int = (x, d = 0) => { const n = Math.floor(+x); return Number.isFinite(n) && n >= 0 ? Math.min(n, 1e15) : d; }; // 1e15 : assez pour un horodatage en ms
 
 export function create({ best = 0, now = null, shieldOn = true } = {}) {
   return { v: VERSION, streak: 0, best: int(best), since: Number.isFinite(+now) && now !== null ? int(now) : null, shieldOn: !!shieldOn, shield: !!shieldOn, lost: 0, limitShown: false, answers: 0 };
