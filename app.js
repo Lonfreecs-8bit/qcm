@@ -341,7 +341,7 @@ async function load() {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
   S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
-  await ColorUI.load(toast); await Errors.init(DB); ComboUI.init({ prefs: () => S.prefs }); await ComboUI.load(DB);
+  ColorUI.setRestore(() => Shop.applyCosmetics()); await ColorUI.load(toast); await Errors.init(DB); ComboUI.init({ prefs: () => S.prefs }); await ComboUI.load(DB);
   // Passage à FSRS (une seule fois) : l'état de chaque QCM est recalculé en rejouant tout l'historique.
   if ((await DB.kvGet('srs')) !== 'fsrs-1') {
     const all = await DB.getAll('attempts');

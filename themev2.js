@@ -17,7 +17,7 @@ export const REACTS = ['none', 'answer', 'streak', 'pointer', 'mood'];
 export const PARTS = ['stars', 'rain', 'snow', 'petals', 'fireflies', 'bubbles', 'sparks', 'embers'];
 export const FXS = ['waves', 'noise', 'scan', 'vignette', 'aurora'];
 export const FONT_IDS = ['inter', 'atkinson', 'dyslexic', 'lexend', 'serif', 'system'];
-export const PAL_KEYS = ['bg', 's1', 's2', 'line', 'line2', 'tx', 'mut', 'dim', 'acc', 'on', 'ok', 'wa', 'ko'];
+export const PAL_KEYS = ['bg', 's1', 's2', 'line', 'line2', 'tx', 'mut', 'dim', 'acc', 'on', 'ok', 'wa', 'ko', 'bar', 'bt', 'cb']; // bar : barre de progression, bt : sa piste, cb : combo
 export const DEFAULT_SHAPE = { r: 2, bw: 1, sh: 1, gl: 0 };
 
 const isHex = s => typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s);

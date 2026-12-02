@@ -889,7 +889,7 @@ begin
     for m in select jsonb_object_keys(d -> 'ov') loop
       if m not in ('dark', 'light') or jsonb_typeof(d -> 'ov' -> m) <> 'object' then return 'ov'; end if;
       for kk in select jsonb_object_keys(d -> 'ov' -> m) loop
-        if kk not in ('bg', 's1', 's2', 'line', 'line2', 'tx', 'mut', 'dim', 'acc', 'on', 'ok', 'wa', 'ko') or not _qcm_th_hex(d -> 'ov' -> m -> kk) then return 'ov'; end if;
+        if kk not in ('bg', 's1', 's2', 'line', 'line2', 'tx', 'mut', 'dim', 'acc', 'on', 'ok', 'wa', 'ko', 'bar', 'bt', 'cb') or not _qcm_th_hex(d -> 'ov' -> m -> kk) then return 'ov'; end if;
       end loop;
     end loop;
   end if;
