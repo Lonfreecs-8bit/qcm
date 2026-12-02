@@ -25,7 +25,7 @@ Constat de l'utilisateur à 08:34 (capture du tableau de bord Supabase) : projet
 
 ### Cause trouvée (logs Supabase fournis à 08:4x) et correctif poussé
 Les logs montrent `qcm_sync_put` / `qcm_sync_get` en HTTP 500 avec `57014 canceling statement due to statement timeout`, depuis ~06:37 : le délai de 3 s du rôle `anon` coupe la copie chiffrée (plusieurs Mo : historique, thèmes avec images depuis la levée des limites ADMIN200). Correctif : `set statement_timeout = '90s'` sur ces deux fonctions (`supabase/schema.sql`) + code `timeout` lisible dans `sync.js`. **L'utilisateur doit relancer `supabase/schema.sql` dans le SQL Editor** pour que ça agisse. Testé sur PostgreSQL 16 avec un rôle `anon` limité à 1 s et une copie de 8 Mo : passe.
-À faire à 09:10 : vérifier avec l'utilisateur que la synchro repart ; réduire la taille de la copie (compresser avant chiffrement avec `CompressionStream`, versionner le format pour rester lisible par les anciens appareils ; ne pas synchroniser deux fois les images de thèmes) ; test unitaire de `errorText('timeout')`.
+**Confirmé par l'utilisateur à ~09:00 : après avoir relancé schema.sql, la synchro fonctionne (« c'est good »).** À faire à 09:10 : plus besoin de revalider la synchro ; réduire la taille de la copie (compresser avant chiffrement avec `CompressionStream`, versionner le format pour rester lisible par les anciens appareils ; ne pas synchroniser deux fois les images de thèmes) ; test unitaire de `errorText('timeout')`.
 
 ## Reprise
 Lire ce fichier, lancer `npm test`, puis traiter la première case non cochée. Pousser après chaque case (branche `claude/sleepy-faraday-vuvrbi`).
