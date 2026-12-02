@@ -868,10 +868,12 @@ begin
 end $$;
 
 -- Un thème (objet jsonb) est-il acceptable ? Renvoie null s'il l'est, sinon la raison.
-create or replace function _qcm_theme_problem(d jsonb) returns text language plpgsql immutable as $$
+drop function if exists _qcm_theme_problem(jsonb);
+create or replace function _qcm_theme_problem(d jsonb, p_market boolean default false) returns text language plpgsql immutable as $$
 declare k text; m text; l jsonb; kk text;
 begin
   if d is null or jsonb_typeof(d) <> 'object' then return 'format'; end if;
+  if p_market and coalesce(d ->> 'scene', '') <> '' then return 'scene'; end if; -- les scènes intégrées viennent de thèmes payants : non vendables
   for k in select jsonb_object_keys(d) loop
     if k not in ('id', 'name', 'bg', 'acc', 'scene', 'intensity', 'image', 'poster', 'blur', 'updatedTs', 'ov', 'type', 'shape', 'layers', 'ty') then return 'key:' || k; end if;
   end loop;
@@ -1283,7 +1285,7 @@ begin
   me := _qcm_me(p_token);
   if char_length(nm) not between 1 and 40 then raise exception 'bad_name'; end if;
   if p_thumb is not null and (char_length(p_thumb) > 16000 or p_thumb !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') then raise exception 'bad_thumb'; end if;
-  prob := _qcm_theme_problem(p_data); if prob is not null then raise exception 'bad_theme'; end if;
+  prob := _qcm_theme_problem(p_data, true); if prob is not null then raise exception 'bad_theme'; end if;
   if char_length(p_data::text) > 1500000 then raise exception 'too_big'; end if;
   clean := p_data - 'id' - 'name' - 'updatedTs' - 'ty';
   prof := _qcm_theme_profile(clean);
@@ -1430,7 +1432,7 @@ end $$;
 
 -- ---------- droits ----------
 revoke all on function _qcm_token_hash(text), _qcm_log(uuid, text, uuid, text, text, text), _qcm_admin(text), _qcm_is_owner(uuid), _qcm_newsecret(), _qcm_th_hex(jsonb), _qcm_th_int(jsonb, int, int), _qcm_th_img(jsonb, int),
-  _qcm_th_rle(text), _qcm_layer_ok(jsonb), _qcm_theme_problem(jsonb), _qcm_theme_profile(jsonb), _qcm_theme_price(jsonb), _qcm_market_gain(int, int, int), _qcm_market_budget(uuid), _qcm_market_ready(uuid), _qcm_media_fp(jsonb) from public, anon, authenticated;
+  _qcm_th_rle(text), _qcm_layer_ok(jsonb), _qcm_theme_problem(jsonb, boolean), _qcm_theme_profile(jsonb), _qcm_theme_price(jsonb), _qcm_market_gain(int, int, int), _qcm_market_budget(uuid), _qcm_market_ready(uuid), _qcm_media_fp(jsonb) from public, anon, authenticated;
 revoke all on function qcm_server_v7(), qcm_admin_state(text), qcm_admin_claim(text), qcm_admin_invite_create(text), qcm_admin_invite_use(text, text), qcm_admin_revoke(text, uuid), qcm_admin_members(text), qcm_admin_kick(text, uuid, text),
   qcm_admin_unban(text, bigint), qcm_admin_rename(text, uuid, text, text), qcm_admin_rescue_create(text, uuid), qcm_rescue_cancel(text), qcm_rescue_use(text, text), qcm_rotate_token(text, text), qcm_admin_log(text, int), qcm_my_admin_log(text),
   qcm_help_create(text, text, text), qcm_help_mine(text), qcm_admin_help(text), qcm_admin_help_resolve(text, bigint, text, text), qcm_market_publish(text, text, jsonb, text), qcm_market_unpublish(text, uuid), qcm_market_list(text, text, int),

@@ -66,6 +66,7 @@ test('administration + marché de bout en bout', { skip: !RUN }, () => {
   const t1 = withMedia(3), p1 = price(t1);
   assert.equal(call('qcm_market_publish', T.B, 'Trop tôt', t1, null).err, 'not_eligible');
   assert.equal(call('qcm_market_publish', T.C, 'Bad', { ...t1, script: 1 }, null).err, 'bad_theme');
+  assert.equal(call('qcm_market_publish', T.C, 'Avec scène', { ...t1, scene: 'aurore' }, null).err, 'bad_theme', 'les scènes de la boutique ne se revendent pas');
   const pub = call('qcm_market_publish', T.C, 'Constellation', t1, null); assert.equal(pub.price, p1, 'le serveur impose le prix calculé par l\'app');
   assert.equal(call('qcm_market_publish', T.C, 'Encore', withMedia(5), null).err, 'rate_limited'); assert.equal(call('qcm_market_publish', T.D, 'Copie', { ...t1, bg: '#101010' }, null).err, 'duplicate', 'images identiques refusées');
   assert.equal(call('qcm_market_publish', T.D, 'Doublon exact', t1, null).err, 'duplicate');

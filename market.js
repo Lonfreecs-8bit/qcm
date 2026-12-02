@@ -45,7 +45,9 @@ export const HELP_KINDS = [['rename', 'Changer mon pseudo'], ['remove_item', 'Re
 /* ---------- appel au serveur (cloud.js) ---------- */
 let C = null; // contexte : { rpc, me() (identité du groupe), call(fn, args) }
 export const init = ctx => { C = ctx; };
-export const enabled = () => !!(C && C.enabled && C.enabled() && C.me && C.me());
+let ready = false; // le serveur a-t-il la mise à jour v7 ?
+export const setReady = v => { ready = !!v; };
+export const enabled = () => !!(ready && C && C.enabled && C.enabled() && C.me && C.me());
 async function call(fn, args) {
   try { return await C.call(fn, args); } catch (e) { const code = (e && (e.code || e.message)) || ''; const err = new Error(errorText(String(code).replace(/^.*?:\s*/, ''))); err.code = String(code); throw err; }
 }

@@ -1151,3 +1151,7 @@ h1, h2, .bigscore { font-family: var(--font-h, var(--font)); }
 .pxprev { margin-top: 12px; text-align: center; } .pxprev canvas { image-rendering: pixelated; border: 1px solid var(--line2); border-radius: 10px; background: repeating-conic-gradient(#8884 0% 25%, #fff2 0% 50%) 50% / 12px 12px; max-width: 100%; }
 .pricetbl { width: 100%; border-collapse: collapse; font-size: 17px; } .pricetbl td { padding: 6px 0; border-bottom: 1px solid var(--line); } .pricetbl .r { text-align: right; } .pricetbl .tot td { border-bottom: 0; font-weight: 700; font-size: 19px; padding-top: 10px; }
 .perfbar { height: 12px; border-radius: 999px; background: var(--s2); overflow: hidden; } .perfbar i { display: block; height: 100%; width: calc(var(--p) * 100%); border-radius: inherit; } .perfbar i.ok { background: var(--ok); } .perfbar i.mid { background: var(--wa); } .perfbar i.bad { background: var(--ko); }
+
+/* ---------- Marché et administration ---------- */
+.mkthumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: var(--s2); border-radius: 12px 12px 0 0; image-rendering: auto; }
+.mkcard .thb { padding-top: 10px; } .mkcard .tier { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }

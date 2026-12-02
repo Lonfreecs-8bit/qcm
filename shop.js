@@ -4,6 +4,8 @@ import * as T from './themes.js';
 import * as BG from './bgfx.js';
 import * as Layers from './layers.js';
 import * as Studio from './studio.js';
+import * as Market from './market.js';
+import * as MarketUI from './marketui.js';
 
 let C = null; // contexte fourni par app.js
 const K = {
@@ -13,12 +15,20 @@ const K = {
 };
 const VAR_KEYS = [...Object.keys(T.cssVars(T.THEMES[1].dark, 'dark')), '--acc-dk'];
 const PREVIEW_S = 15;
-export const init = ctx => { C = ctx; Studio.init({ esc: ctx.esc, ic: ctx.ic, seg: ctx.seg, bindSeg: ctx.bindSeg, toast: ctx.toast, T, market: null }); };
+export const init = ctx => {
+  C = ctx; Studio.init({ esc: ctx.esc, ic: ctx.ic, seg: ctx.seg, bindSeg: ctx.bindSeg, toast: ctx.toast, T, market: null });
+  if (ctx.cloud) {
+    Market.init(ctx.cloud);
+    MarketUI.init({ esc: ctx.esc, ic: ctx.ic, seg: ctx.seg, bindSeg: ctx.bindSeg, toast: ctx.toast, T, go: ctx.go, shop: { previewCustom, endPreview, addMarketTheme, removeMarketTheme, syncMarket, useSkin, owned: itemId => K.purchases.some(p => p.id === Market.shortId(itemId)) } });
+    Studio.setMarket({ available: () => Market.enabled(), reason: () => 'Rejoins un groupe en ligne (écran Groupe) pour vendre tes thèmes.', publish: (t, r) => MarketUI.publish(t, r) });
+  }
+};
 
 /* ---------- données ---------- */
 export async function load() {
   K.purchases = T.mergePurchases(await C.DB.kvGet('purchases') || []);
   K.custom = T.mergeCustom(await C.DB.kvGet('customThemes') || []);
+  K.marketMeta = Market.mergeOwned((await C.DB.kvGet('marketOwned')) || []); K.marketGains = (await C.DB.kvGet('marketGains')) || []; rebuildMarket();
   K.unlockAll = !!(await C.DB.kvGet('unlockAll'));
   K.loaded = true;
 }
@@ -34,6 +44,41 @@ export function wallet() {
 
 /* ---------- application du thème ---------- */
 const resolve = id => T.resolveSkin(id, { purchases: K.purchases, unlockAll: K.unlockAll, custom: K.custom, market: K.market || [] });
+/* ---------- thèmes achetés au marché du groupe ---------- */
+function rebuildMarket() { K.market = (K.marketMeta || []).map(x => T.cleanCustom({ ...(x.data || {}), id: x.id, name: x.name })).filter(Boolean); }
+export const marketGains = () => K.marketGains || [];
+async function saveMarket() { try { await C.DB.kvSet('marketOwned', K.marketMeta); await C.DB.kvSet('purchases', K.purchases); await C.DB.kvSet('marketGains', K.marketGains || []); } catch (e) { console.error(e); } rebuildMarket(); }
+export async function addMarketTheme(rec) {
+  if (!K.purchases.some(p => p.id === rec.id)) K.purchases = [...K.purchases, { id: rec.id, price: rec.price, ts: rec.ts }];
+  K.marketMeta = Market.mergeOwned(K.marketMeta, [rec]); await saveMarket(); C.onPurchase && C.onPurchase();
+}
+export async function removeMarketTheme(id) {
+  K.purchases = K.purchases.filter(p => p.id !== id); K.marketMeta = (K.marketMeta || []).filter(x => x.id !== id); await saveMarket();
+  if (C.S.prefs.skin === id) await C.setPref('skin', 'classic'); C.applyPrefs(); C.onPurchase && C.onPurchase();
+}
+// Réconcilie l'état local avec le serveur (achats remboursés, nouvel appareil) : bought = achats non remboursés, sales = mes ventes.
+export async function syncMarket(bought, sales) {
+  K.marketGains = Market.gainRecords(sales); const ids = new Set(bought.map(b => Market.shortId(b.item)));
+  K.purchases = K.purchases.filter(p => !T.isMarketId(p.id) || ids.has(p.id));
+  for (const b of bought) { const id = Market.shortId(b.item); if (!K.purchases.some(p => p.id === id)) K.purchases = [...K.purchases, { id, price: b.price, ts: b.at_ms }]; }
+  K.marketMeta = (K.marketMeta || []).filter(x => ids.has(x.id));
+  await saveMarket();
+  const missing = bought.filter(b => !(K.marketMeta || []).some(x => x.id === Market.shortId(b.item) && x.data)).slice(0, 4);
+  for (const b of missing) { try { const r = await Market.api.get(b.item), id = Market.shortId(b.item); K.marketMeta = Market.mergeOwned(K.marketMeta, [{ id, item: b.item, sale: b.sale, name: b.name, price: b.price, ts: b.at_ms, data: { ...r.data, id, name: b.name } }]); } catch (e) { /* récupération au prochain passage */ } }
+  if (missing.length) await saveMarket();
+  C.applyPrefs(); C.onPurchase && C.onPurchase();
+}
+// Aperçu de 15 s d'un thème du groupe (données reçues du serveur) ; onBuy lance l'achat.
+export function previewCustom(c, o) {
+  endPreview(false); K.preview = { custom: c }; K.pvEnd = Date.now() + PREVIEW_S * 1000; C.applyPrefs();
+  const draw = () => {
+    const left = Math.max(0, Math.ceil((K.pvEnd - Date.now()) / 1000)); if (!left) return endPreview();
+    const b = banner(`<span class="pv-t">${C.ic('eye', { size: 20 })}<span>Aperçu : <b>${C.esc(o.name)}</b></span><span class="num pv-s">${left} s</span></span>
+      <span class="pv-a">${o.owned ? '' : `<button type="button" class="btn pri" data-pv="buy">${C.ic('coin', { size: 18 })}<span class="num">${o.price}</span></button>`}<button type="button" class="btn" data-pv="end">Fermer</button></span>`);
+    b.onclick = e => { const a = e.target.closest('[data-pv]'); if (!a) return; if (a.dataset.pv === 'end') endPreview(); else { endPreview(false); o.onBuy(); } };
+  };
+  draw(); K.pvTimer = setInterval(draw, 500);
+}
 function resolvePreview() {
   const p = K.preview; if (!p) return undefined;
   if (p.custom) { const c = T.cleanCustom(p.custom); if (!c) return null; const d = T.paletteOf(c); return { id: c.id, dark: d.dark, light: d.light, ...T.extrasOf(c), scene: c.scene, intensity: c.intensity / 100, image: c.image, poster: c.poster, blur: c.blur, fx: null }; }
@@ -66,7 +111,7 @@ function store(sk, anim) {
   } catch (e) { /* stockage local indisponible : sans conséquence */ }
 }
 // Après chargement ou import : un thème qui n'est plus possédé (ou supprimé) revient à Classique.
-export function validate() { const s = C.S.prefs.skin; if (s && s !== 'classic' && !resolve(s)) C.setPref('skin', 'classic'); }
+export function validate() { const s = C.S.prefs.skin; if (s && T.isMarketId(s) && K.purchases.some(p => p.id === s) && !resolve(s)) return; /* données à récupérer auprès du groupe */ if (s && s !== 'classic' && !resolve(s)) C.setPref('skin', 'classic'); }
 export const isClassic = () => { const s = C.S.prefs.skin; return !s || s === 'classic' || !resolve(s); };
 
 /* ---------- aperçu ---------- */
@@ -107,7 +152,7 @@ export async function useSkin(id) {
   await C.setPref('skin', id); C.toast(id === 'classic' ? 'Thème Classique' : `Thème « ${nameOf(id)} » appliqué`);
   if (C.currentRoute() === 'shop' && document.getElementById('shop')) renderShop();
 }
-const nameOf = id => (id.startsWith('c-') ? (K.custom.find(c => c.id === id) || {}).name : (T.byId(id) || {}).name) || 'Thème';
+const nameOf = id => (id.startsWith('c-') ? (K.custom.find(c => c.id === id) || {}).name : T.isMarketId(id) ? ((K.marketMeta || []).find(c => c.id === id) || {}).name : (T.byId(id) || {}).name) || 'Thème';
 export const buyItem = id => purchase(id);
 export const freezesBought = () => K.purchases.filter(p => T.isFreezeId(p.id)).length;
 // Gel de série : achat avec des pièces (au plus FREEZE_MAX en réserve, vérifié par l'appelant). Renvoie true si acheté.
@@ -187,6 +232,8 @@ export function view(box) { box.innerHTML = '<div id="shop"></div>'; renderShop(
 function renderShop() {
   const box = document.getElementById('shop'); if (!box) return;
   if (K.editing) return renderEditor(box);
+  const grp = Market.enabled(), tabs = grp ? C.seg('shtab', [['themes', 'Thèmes'], ['group', 'Groupe']], K.tab || 'themes', '', 'Boutique') : '', bindTabs = b => { const t = b.querySelector('#shtab'); if (t) C.bindSeg(t, v => { K.tab = v; renderShop(); }); };
+  if (grp && K.tab === 'group') { MarketUI.render(box, { tabs, bindTabs }); return; }
   const { esc, ic } = C, w = wallet(), m = mode(), cur = C.S.prefs.skin || 'classic', pv = K.preview && K.preview.id;
   const list = T.THEMES.filter(t => K.filter === 'all' || (K.filter === 'static' && !t.scene) || (K.filter === 'anim' && t.scene) || (K.filter === 'legend' && t.tier === 'legend'));
   const badgeName = id => (w.badges.find(b => b.id === id) || {}).name || id;
@@ -230,6 +277,7 @@ function renderShop() {
     else if (b.hasAttribute('data-new')) openEditor(null);
     else if (b.dataset.edit) openEditor(b.dataset.edit);
   };
+  if (grp) { box.insertAdjacentHTML('afterbegin', `<div class="sthead" style="margin-bottom:12px">${tabs}</div>`); bindTabs(box); }
   drawThumbs(box);
 }
 

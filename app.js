@@ -35,6 +35,8 @@ import * as Reports from './reports.js';
 import * as Loot from './loot.js';
 import * as Anim from './anim.js';
 import * as Layers from './layers.js';
+import * as Admin from './admin.js';
+import * as Market from './market.js';
 import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
@@ -69,7 +71,7 @@ const DEF_PREFS = { skin: 'classic', theme: 'auto', accent: 'glace', nav: 'auto'
   animFps: 'auto', animStyle: 'balanced', animQ: 'sober', animTrans: 'on', animSpeed: 'normal', animMicro: 'on', animSpring: 'normal', animBg: '100', animBattery: 'on', animAdapt: 'on', animHud: 'off',
   fpGrab: 'direct', fpSnap: 'on', fpScope: 'global', fpSize: 'medium', fpOpacity: '100', fpQ: 'show', fpExam: 'show' };
 // Thème de la boutique : identifiant d'un thème du catalogue ou d'un thème perso (la possession est vérifiée après le chargement).
-const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40})$/;
+const SKIN_RE = /^(classic|[a-z]{2,20}|c-[a-z0-9-]{4,40}|m-[0-9a-f]{8})$/;
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; if (p && SKIN_RE.test(p.skin || '')) o.skin = p.skin; return o; };
 
 const S = {
@@ -390,7 +392,7 @@ function route() {
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou') };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
   const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
@@ -509,6 +511,8 @@ function viewHome() {
   const pills = [backupDue ? `<a class="pill wa" href="#/settings/donnees">${ic('download', { size: 18 })}Pense à sauvegarder</a>` : '',
     sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : '',
     streakRiskNow ? `<a class="pill wa" href="#/train">${flame(18)}Série de ${streakRiskNow.n} jours en danger : 1 QCM suffit${freezeStock() ? ` (${freezeStock()} gel${plural(freezeStock(), '', 's')} en réserve)` : ''}</a>` : '',
+    S.groupNotice && S.groupNotice.rescue ? `<a class="pill ko" href="#/admin">${ic('lock', { size: 18 })}Un code de récupération a été créé à ton nom : vérifie</a>` : '',
+    S.groupNotice && (S.groupNotice.help || S.groupNotice.review) ? `<a class="pill" href="#/admin">${ic('shield', { size: 18 })}${S.groupNotice.help ? S.groupNotice.help + ' demande(s) d\'aide' : ''}${S.groupNotice.help && S.groupNotice.review ? ' · ' : ''}${S.groupNotice.review ? S.groupNotice.review + ' thème(s) à examiner' : ''}</a>` : '',
     Loot.unopened(S.chests).length ? `<a class="pill" href="#/rewards">${ic('gift', { size: 18 })}${Loot.unopened(S.chests).length} coffre${plural(Loot.unopened(S.chests).length, '', 's')} à ouvrir</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
     <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
@@ -1676,6 +1680,18 @@ function markPause(on) {
   if (s.sim && on && document.body.dataset.route === 'q') { s.sim.leaves = (s.sim.leaves || 0) + 1; if (s.sim.cur) { const now = Date.now(); s.sim.t[s.sim.cur] = (s.sim.t[s.sim.cur] || 0) + (now - (s.sim.enter || now)); s.sim.enter = now; } }
   s.pausedAt = on ? Date.now() : null; saveExam();
 }
+// Marché et administration : disponibles si le serveur du groupe a la mise à jour v7. Réconcilie les achats (remboursements, nouvel appareil) et les avis à l'accueil.
+let marketAt = 0, lastJoined = null;
+async function refreshMarket(force = false) {
+  if (!Cloud.me()) { Market.setReady(false); S.groupNotice = null; return; }
+  if (!force && Date.now() - marketAt < 5 * 60e3) return; marketAt = Date.now();
+  try {
+    const was = Market.enabled(), ok = await Cloud.serverV7(); Market.setReady(ok); if (!ok) return;
+    if (!was && currentRoute() === 'shop') setTimeout(() => viewSection('shop'), 0); // l'onglet « Groupe » apparaît dès que le serveur est reconnu
+    const [mine, st] = await Promise.all([Market.api.mine(), Market.api.state()]);
+    await Shop.syncMarket(mine.bought || [], mine.sales || []); S.groupNotice = { rescue: st.rescue || null, help: st.open_help || 0, review: st.to_review || 0 };
+  } catch (e) { /* hors connexion : on réessaiera */ }
+}
 // Contexte joint à un signalement de QCM : chapitre, bloc, source, ta réponse, la correction, l'écran.
 function qctxFor(id) {
   const it = S.byId.get(id), s = S.session, c = { scr: document.body.dataset.route || '' };
@@ -1701,6 +1717,7 @@ window.addEventListener('hashchange', route);
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '8', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
+  Admin.init({ $, esc, ic, seg, bindSeg, toast, go, cloud: { me: Cloud.me, rotateToken: Cloud.rotateToken, serverV7: Cloud.serverV7 } });
   Duel.init({ S, DB, $, esc, ic, toast, fmt, seg, bindSeg, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,
     pickIds: n => pickQuick(S.items, new Map(), n, Math.random, S.examBlocks).map(i => i.id) });
   Doudou.init({ S, DB, esc, ic, toast, level, brainCtx, doAction: doudouAction, todayKey: () => dayKey(Date.now()), streakNow: () => streak(S.days), dueCount, reduced: () => M.reduced(),
@@ -1710,7 +1727,7 @@ window.addEventListener('hashchange', route);
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
     onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
-  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests)], onPurchase: () => {},
+  Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests), ...Shop.marketGains()], cloud: { enabled: Cloud.enabled, me: Cloud.me, call: Cloud.call }, onPurchase: () => {},
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), bestStreak: () => Math.max(S.best, streak(S.days)) });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
@@ -1721,7 +1738,8 @@ window.addEventListener('hashchange', route);
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
-  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); refreshBrain(); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
+  Cloud.subscribe(st => { if (st.joined !== lastJoined) { lastJoined = st.joined; refreshMarket(true); } }); refreshMarket(true);
+  document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); refreshBrain(); refreshMarket(); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
   appReady(); Learn.warmIndex(); updateAppBadge();

@@ -262,6 +262,7 @@ export function review(e) {
   if (bd.profile.perf >= V.PERF.max) problems.push('Thème trop lourd : réduis les particules, la grille du pixel art ou le nombre de couches.');
   const size = V.bytesOf(c); if (size > V.LIMITS.total) problems.push('Thème trop volumineux (' + Math.round(size / 1024) + ' Ko, 1 500 Ko au plus).');
   if (bd.profile.imgKb > 800) problems.push('Images trop lourdes pour la vente (800 Ko au plus).');
+  if (c.scene) problems.push('Les scènes animées intégrées viennent des thèmes de la boutique et ne peuvent pas être vendues : retire-la (onglet Fond) et utilise des couches, du pixel art ou des particules.');
   return { ok: !problems.length, problems, bd, flash, size, perf: bd.profile.perf, theme: c };
 }
 function priceTab(pane, e, hooks) {
