@@ -12,5 +12,15 @@ Règle de la mission : 0 bug, 0 friction. Tests avant chaque push (`npm test`, e
 4. **Combos japonais** : `combo.js` pur + sons synthétisés (Web Audio, aucun fichier). Logique : paliers fixes visibles (3, 5, 10, 20, 50), renforcement variable léger (récompense bonus à un palier tiré de façon pseudo-aléatoire, plafonnée, jamais payante), gamme pentatonique japonaise (Hirajoshi/In) qui monte avec la série, fin de série « presque » adoucie (gel de série existant), option « sons » et « réduire les animations » respectées, volume borné. Pas de mécanisme de culpabilisation ni de perte forcée. Tests : paliers, plafond de récompense, déterminisme avec graine.
 5. **Revue finale** : micro-détails d'affichage (téléphone 360 px, iPad, mode clair et sombre), accessibilité (focus, contraste, `prefers-reduced-motion`), service worker (`sw.js` : ajouter les nouveaux fichiers au cache et monter la version), README (section v10).
 
+## PRIORITÉ après les ajouts 1 à 4 : diagnostic et correction de « Synchronisation impossible pour le moment »
+Signalé le 2026-12-02 : la synchro du compte échoue depuis environ 1 h (message de `app.js` ligne ~1586, qui vient de `Cloud.sync()` dans `cloud.js`).
+Constat de la session de 07:56 : `sync()` avale l'erreur (`ST.lastError = e.code || 'erreur'`) et l'interface n'affiche qu'un message générique, donc la cause est invisible. Le réseau de la session de développement bloque `*.supabase.co` : le serveur en ligne n'a pas pu être testé.
+Hypothèses, de la plus probable à la moins probable :
+1. Projet Supabase gratuit **mis en pause** (inactivité) ou hors quota : toute requête échoue (`offline` / 5xx).
+2. Clé personnelle de l'appareil refusée (`auth`, `ST.authLost`), par exemple après une rotation ou un bannissement.
+3. Serveur pas à jour : `supabase/schema.sql` v9 non relancé (une fonction manquante renvoie PGRST202).
+4. Bug côté app : un envoi `qcm_push_events` rejeté (événement mal formé) bloque tout le lot, car le curseur n'avance pas et l'échec se répète à l'infini ; vérifier aussi `flushRace()` et `serverV5()`.
+À faire : (a) afficher le **vrai code d'erreur** (lien avec la fonctionnalité 2), la dernière réussite et le nombre d'envois en attente dans Réglages ; (b) faire la différence entre hors-ligne, serveur en pause, clé refusée, serveur ancien et lot rejeté ; (c) isoler un événement fautif au lieu de bloquer tout le lot (envoi par moitiés) ; (d) tests avec un faux `fetch` pour chaque cause ; (e) dire à l'utilisateur ce qu'il doit vérifier dans Supabase (état du projet, bouton Restore).
+
 ## Reprise
 Lire ce fichier, lancer `npm test`, puis traiter la première case non cochée. Pousser après chaque case (branche `claude/sleepy-faraday-vuvrbi`).
