@@ -143,8 +143,8 @@ const c0 = (chapters, t) => chapters.find(c => c.n === t.n).steps.find(s => s.id
 
 export function progressOf(c, rec = {}) {
   const st = rec.steps || {};
-  const done = c.steps.filter(s => s.kind === 'gift' || (st[s.id] && st[s.id].ok)).length;
-  return { done, total: c.steps.length, pct: Math.round(done / c.steps.length * 100) };
+  const real = c.steps.filter(s => s.kind !== 'gift'), done = real.filter(s => st[s.id] && st[s.id].ok).length; // « cours vu en amphi » ne compte pas
+  return { done, total: real.length, pct: Math.round(done / real.length * 100) };
 }
 
 /* ---------- écran ---------- */
@@ -183,15 +183,22 @@ export function dailyPool(plan, h, planOrder = []) {
 export async function dailyHints() { const { chs, p } = await current(); return hints(chs, p.chapters); }
 export async function focus() { if (!C || !C.S.items.length) return null; const { sch } = await current(); return sch.focus; }
 
+// Étape suivante d'un chapitre (première non validée) et nombre d'étapes restantes.
+const nextStep = (c, rec) => c.steps.find(s => s.kind !== 'gift' && !(rec && rec.steps && rec.steps[s.id] && rec.steps[s.id].ok));
+const ring = (pct, size = 46) => `<span class="ring" style="--p:${pct / 100};--c:var(${pct === 100 ? '--ok' : '--acc'});width:${size}px;height:${size}px"><span class="num">${pct}</span></span>`;
+const tagCls = tag => (tag === 'J0' || tag === 'J+1' ? 'pp-new' : 'pp-rap');
+
 export async function homeCard(box) {
   if (!box || !C.S.items.length) return false;
-  const { chs, sch } = await current(); if (!box.isConnected) return true;
-  const f = sch.focus && chs.find(c => c.n === sch.focus), rap = sch.today.filter(t => t.n !== sch.focus);
+  const { chs, p, sch } = await current(); if (!box.isConnected) return true;
+  const f = sch.focus && chs.find(c => c.n === sch.focus), rap = groupToday(sch.today).filter(g => g.n !== sch.focus);
+  const nx = f && nextStep(f, p.chapters[f.n]), pr = f && progressOf(f, p.chapters[f.n]);
   box.hidden = false;
-  box.innerHTML = `<a class="ghead" href="#/pipe"><span>${C.ic('target', { size: 18 })} Pipeline du jour</span><span class="num">${sch.minutes ? '≈ ' + sch.minutes + ' min' : ''}</span></a>
-    <div class="pad2 plancard">${f ? `<b>Ch${f.n}, ${C.esc(f.name)}</b><small>${rap.length ? rap.length + ' rappel' + (rap.length > 1 ? 's' : '') + ' en plus · ' : ''}ouvre le pipeline et suis les étapes</small>`
-      : rap.length ? `<b>${rap.length} rappel${rap.length > 1 ? 's' : ''} aujourd'hui</b><small>${C.esc(rap.map(t => 'Ch' + t.n).join(' · '))}</small>`
-      : '<b>Rien de prévu aujourd\'hui</b><small>Avance un chapitre si tu veux.</small>'}</div>`;
+  box.innerHTML = `<a class="ghead" href="#/pipe"><span>${C.ic('target', { size: 18 })} Pipeline du jour</span><span class="num">${sch.minutes ? '≈ ' + sch.minutes + ' min' : 'à jour'}</span></a>
+    <div class="pad2 pp-home">${f ? `<div class="pp-focus">${ring(pr.pct)}<span class="grow"><b>Ch${f.n} · ${C.esc(f.name)}</b><small>Prochaine étape : ${C.esc(nx ? nx.title : 'aucune')}${nx && nx.min ? ' · ' + nx.min + ' min' : ''}</small></span></div>
+        <a class="btn pri block" href="#/pipe/${f.n}">Continuer</a>`
+      : `<div class="pp-focus"><span class="grow"><b>${rap.length ? 'Rappels du jour' : 'Rien de prévu aujourd\'hui'}</b><small>${rap.length ? 'Pas de nouveau chapitre aujourd\'hui.' : 'Tu peux avancer le prochain chapitre.'}</small></span></div>`}
+      ${rap.length ? `<div class="pp-chips">${rap.map(g => `<a class="pill ${g.retry ? 'ko' : 'wa'}" href="#/pipe/${g.n}">Ch${g.n} · ${g.tag}</a>`).join('')}</div>` : ''}</div>`;
   return true;
 }
 
@@ -202,73 +209,98 @@ export async function view(arg) {
   if (!S.items.length) return C.go('home');
   const { chs, p, sch } = await current(); if (document.body.dataset.route !== 'pipe') return;
   if (arg) return viewChapter(+arg, chs, p, sch);
-  const byDay = new Map(); sch.tasks.filter(t => t.due > sod(Date.now())).forEach(t => { const k = t.due; (byDay.get(k) || byDay.set(k, []).get(k)).push(t); });
-  const next = [...byDay.entries()].sort((a, b) => a[0] - b[0]).slice(0, 10);
+  const today = sod(Date.now()), groups = groupToday(sch.today);
+  const week = []; for (let i = 1; i <= 7; i++) { const d = addDays(today, i); week.push({ d, g: groupToday(sch.tasks.filter(t => t.due === d)) }); }
   const doneN = chs.filter(c => progressOf(c, p.chapters[c.n]).pct === 100).length;
-  v.innerHTML = `<div class="page wide"><h1>Pipeline</h1>
-    <p class="sub num">${doneN}/${chs.length} chapitres bouclés · nouveaux chapitres jusqu'au ${fmtD(sch.stop)}, puis examens blancs complets</p>
-    ${sch.late ? '<div class="alert">Il ne reste plus de jour pour démarrer tous les chapitres avant la phase d\'examens blancs : démarre-en deux par jour.</div>' : ''}
-    <section class="grp"><div class="ghead"><span>Aujourd'hui</span><span class="num">≈ ${sch.minutes} min</span></div><div class="plist">
-      ${sch.today.length ? groupToday(sch.today).map(g => taskRow(g, chs)).join('') : '<div class="prow"><span class="grow"><b>Rien à faire aujourd\'hui</b><small>Tu peux démarrer le prochain chapitre en avance.</small></span></div>'}</div></section>
-    <h2>À venir</h2><div class="plan14">${next.map(([d, ts]) => `<div class="pday"><small>${fmtD(d)}</small>${[...new Set(ts.map(t => t.n))].map(n => `<b>Ch${n}</b><span>${[...new Set(ts.filter(t => t.n === n).map(shortT))].join(', ')}</span>`).join('')}</div>`).join('') || '<p class="mut">Tout est planifié.</p>'}</div>
-    <section class="grp"><div class="ghead"><span>Chapitres (par poids aux examens)</span></div><div class="plist">
-      ${chs.slice().sort((a, b) => b.weight - a.weight).map(c => { const pr = progressOf(c, p.chapters[c.n]);
-        return `<a class="prow ${pr.pct === 100 ? 'done' : ''}" href="#/pipe/${c.n}"><span class="grow"><b>Ch${c.n}, ${esc(c.name)}</b><small class="num">${c.weight} QCM tombés · ${p.chapters[c.n] && p.chapters[c.n].start ? `commencé · ${pr.done - 1}/${pr.total - 1} étapes` : 'J0 ' + fmtD(sch.j0.get(c.n))}</small></span>${ic('chev', { size: 18 })}</a>`; }).join('')}</div></section></div>`;
+  const startedN = chs.filter(c => p.chapters[c.n] && p.chapters[c.n].start).length;
+  const f = sch.focus && chs.find(c => c.n === sch.focus);
+  const card = c => { const rec = p.chapters[c.n], pr = progressOf(c, rec), st = pr.pct === 100 ? 'done' : rec && rec.start ? 'now' : 'next', nx = nextStep(c, rec);
+    return `<a class="pp-card ${st}" href="#/pipe/${c.n}">${ring(pr.pct, 42)}<span class="grow"><b>Ch${c.n} · ${esc(c.name)}</b><small class="num">${c.weight} QCM · ${st === 'done' ? 'bouclé' : st === 'now' ? esc(nx ? nx.title : '') : 'J0 ' + fmtD(sch.j0.get(c.n))}</small></span></a>`; };
+  v.innerHTML = `<div class="page wide"><h1>Pipeline</h1><p class="sub">Une étape à la fois, avec un seuil à atteindre. Nouveaux chapitres jusqu'au ${fmtD(sch.stop)}, puis examens blancs complets.</p>
+    ${sch.late ? '<div class="alert">Il ne reste plus assez de jours pour démarrer tous les chapitres avant la phase d\'examens blancs : démarre-en deux par jour.</div>' : ''}
+    <section class="grp"><div class="kpis pp-kpis">
+      <div><label>Aujourd'hui</label><b class="num">${sch.minutes}<small> min</small></b></div>
+      <div><label>Bouclés</label><b class="num">${doneN}<small> / ${chs.length}</small></b></div>
+      <div><label>En cours</label><b class="num">${startedN - doneN}</b></div>
+      <div><label>Derniers J0</label><b class="pp-kdate">${fmtD(addDays(sch.stop, -7))}</b></div></div></section>
+    <section class="grp"><div class="ghead"><span>Aujourd'hui</span><span class="num">${groups.length} bloc${groups.length > 1 ? 's' : ''}</span></div>
+      ${f ? (() => { const rec = p.chapters[f.n], nx = nextStep(f, rec), pr = progressOf(f, rec);
+        return `<div class="pad2 pp-today"><div class="pp-focus">${ring(pr.pct, 58)}<span class="grow"><small>Chapitre du jour</small><b class="pp-big">Ch${f.n} · ${esc(f.name)}</b><small class="num">${pr.done}/${pr.total} étapes · prochaine : ${esc(nx ? nx.title : '')}</small></span><a class="btn pri" href="#/pipe/${f.n}">Continuer</a></div></div>`; })() : ''}
+      <div class="plist">${groups.filter(g => g.n !== sch.focus || !f).map(g => { const c = chs.find(x => x.n === g.n);
+        return `<a class="prow pp-row" href="#/pipe/${g.n}"><span class="pill ${g.retry ? 'ko' : tagCls(g.tag) === 'pp-new' ? '' : 'wa'}">${g.tag}</span><span class="grow"><b>Ch${g.n} · ${esc(c.name)}</b><small>${esc(g.steps.join(' · '))}${g.retry ? ' · reprise' : ''}</small></span><span class="num mut">${g.min} min</span>${ic('chev', { size: 18 })}</a>`; }).join('')
+        || (f ? '' : '<div class="prow"><span class="grow"><b>Rien à faire aujourd\'hui</b><small>Tu peux démarrer le prochain chapitre en avance.</small></span></div>')}</div></section>
+    <section class="grp"><div class="ghead"><span>7 prochains jours</span><span class="pp-legend"><span class="pill">J0</span><span class="pill wa">rappel</span></span></div>
+      <div class="pp-week">${week.map(w => `<div class="pp-day"><small>${fmtD(w.d)}</small>${w.g.length ? w.g.map(g => `<a class="pill ${tagCls(g.tag) === 'pp-new' ? '' : 'wa'}" href="#/pipe/${g.n}">Ch${g.n}<i>${g.tag}</i></a>`).join('') : '<span class="mut">repos</span>'}</div>`).join('')}</div></section>
+    <div class="sech"><h2>Chapitres</h2><span class="mut">par poids aux examens</span></div>
+    <div class="pp-grid">${chs.slice().sort((a, b) => b.weight - a.weight).map(card).join('')}</div></div>`;
 }
 const shortT = t => (t.day ? 'J+' + t.day : 'J0');
-// une ligne par chapitre et par type de jour (les étapes de J0 d'un même chapitre sont regroupées)
+// une ligne par chapitre et par type de jour (les étapes d'un même jour d'un chapitre sont regroupées)
 export function groupToday(tasks) {
   const m = new Map();
   for (const t of tasks) { const k = t.n + ':' + shortT(t), g = m.get(k) || m.set(k, { n: t.n, tag: shortT(t), steps: [], min: 0, retry: false }).get(k); g.steps.push(t.title); g.min += t.min; g.retry = g.retry || t.retry; }
   return [...m.values()];
-}
-function taskRow(g, chs) {
-  const c = chs.find(x => x.n === g.n), title = g.steps.length > 1 ? `${g.steps.length} étapes : ${g.steps[0]} → ${g.steps[g.steps.length - 1]}` : g.steps[0];
-  return `<a class="prow now" href="#/pipe/${g.n}"><span class="grow"><b>Ch${g.n} · ${g.tag} · ${C.esc(title)}</b><small>${C.esc(c.name)} · ${g.min} min${g.retry ? ' · reprise' : ''}</small></span>${C.ic('chev', { size: 18 })}</a>`;
 }
 
 function viewChapter(n, chs, p, sch) {
   const v = C.$('#view'), { esc, ic } = C, c = chs.find(x => x.n === n);
   if (!c) return C.go('pipe');
   const rec = p.chapters[n] || { steps: {} }, st = rec.steps || {}, pr = progressOf(c, rec), j0 = sch.j0.get(n);
-  const max = Math.max(1, ...c.notions.map(x => x.n));
-  const firstOpen = c.steps.find(s => s.kind !== 'gift' && !(st[s.id] && st[s.id].ok));
-  v.innerHTML = `<div class="page wide"><p><a href="#/pipe" class="mut">${ic('back', { size: 16 })} Pipeline</a></p><h1>Ch${n}, ${esc(c.name)}</h1>
-    <p class="sub num">${c.weight} QCM tombés · TutAnat ${esc(c.pages)} · ≈ ${c.total} min au total · ${pr.done}/${pr.total} étapes</p>
-    <div class="pipebar"><span style="width:${pr.pct}%"></span></div>
-    ${c.notions.length ? `<section class="grp"><div class="ghead"><span>Notions prioritaires (QCM qui les citent)</span></div><div class="pad2">${c.notions.map(x => `<div class="pnot"><span>${esc(x.label)}</span><i style="--w:${Math.round(x.n / max * 100)}%"></i><b class="num">${x.n}</b></div>`).join('')}
-      <small class="mut">Calculé depuis tes annales et examens blancs. Croise avec l'encadré « notions récurrentes » du TutAnat.</small></div></section>` : ''}
-    <section class="grp"><div class="ghead"><span>Étapes</span></div><div class="plist">${c.steps.map((s, i) => stepRow(s, i, st[s.id], j0, firstOpen)).join('')}</div></section>
-    <div class="alert">Interdit : relire le chapitre en entier, recopier une fiche, refaire les QCM déjà justes.</div></div>`;
+  const max = Math.max(1, ...c.notions.map(x => x.n)), cur = nextStep(c, rec);
+  v.innerHTML = `<div class="page wide"><p><a href="#/pipe" class="pp-back">${ic('back', { size: 16 })} Pipeline</a></p>
+    <div class="pp-head">${ring(pr.pct, 64)}<div class="grow"><h1>Ch${n} · ${esc(c.name)}</h1><p class="sub num">${pr.done}/${pr.total} étapes${cur ? ' · prochaine : ' + esc(cur.title) : ' · chapitre bouclé'}</p></div></div>
+    <section class="grp"><div class="kpis pp-kpis">
+      <div><label>QCM tombés</label><b class="num">${c.weight}</b></div>
+      <div><label>TutAnat</label><b class="pp-kdate">${esc(c.pages.replace(/^p\./, 'p. '))}</b></div>
+      <div><label>Durée totale</label><b class="num">${c.total}<small> min</small></b></div>
+      <div><label>J0</label><b class="pp-kdate">${fmtD(j0)}${c.split ? '<small> + J+1</small>' : ''}</b></div></div></section>
+    <div class="pp-cols"><div class="hcol pp-c-steps">
+      <section class="grp"><div class="ghead"><span>Étapes</span><span class="num">${pr.done}/${pr.total}</span></div><ol class="pp-steps">${c.steps.map((s, i) => stepRow(s, i, st[s.id], j0, cur)).join('')}</ol></section>
+      <section class="grp"><div class="ghead"><span>Règles</span></div><ul class="pp-rules"><li>${ic('x', { size: 16 })} Relire tout le chapitre</li><li>${ic('x', { size: 16 })} Recopier une fiche</li><li>${ic('x', { size: 16 })} Refaire les QCM déjà justes</li><li class="ok">${ic('check', { size: 16 })} Sous le seuil : refaire l'étape</li></ul></section>
+    </div><div class="hcol pp-c-side">
+      ${c.notions.length ? `<section class="grp"><div class="ghead"><span>Notions prioritaires</span><span>QCM</span></div><div class="pad2">${c.notions.map(x => `<div class="pnot"><span>${esc(x.label)}</span><i style="--w:${Math.round(x.n / max * 100)}%"></i><b class="num">${x.n}</b></div>`).join('')}
+        <p class="pp-note">Calculé depuis tes annales et examens blancs. Croise avec l'encadré « notions récurrentes » du TutAnat.</p></div></section>` : ''}
+
+    </div></div></div>`;
   v.querySelectorAll('[data-go]').forEach(b => b.onclick = () => launch(c, c.steps.find(s => s.id === b.dataset.go)));
-  v.querySelectorAll('[data-val]').forEach(f => f.onsubmit = async e => {
+  v.querySelectorAll('.pnum').forEach(w => {
+    const o = w.querySelector('output'), mx = +w.dataset.max, set = x => { o.value = String(Math.max(0, Math.min(mx, x))); o.textContent = o.value; w.closest('form').querySelector('.err').textContent = ''; };
+    w.querySelector('[data-d="-"]').onclick = () => set(+(o.value || 0) - (w.dataset.step ? +w.dataset.step : 1));
+    w.querySelector('[data-d="+"]').onclick = () => set(+(o.value || 0) + (w.dataset.step ? +w.dataset.step : 1));
+  });
+  v.querySelectorAll('form[data-val]').forEach(f => f.onsubmit = async e => {
     e.preventDefault();
     const s = c.steps.find(x => x.id === f.dataset.val);
     if (f.dataset.one) return record(n, s, 1);
-    const inp = f.querySelector('input'), val = +inp.value, err = f.querySelector('.err');
-    if (inp.value === '' || isNaN(val) || val < 0 || val > s.max) { err.textContent = `Entre un nombre entre 0 et ${s.max}.`; return; }
-    await record(n, s, val);
+    const o = f.querySelector('output'), err = f.querySelector('.err');
+    if (!o.dataset.touched && o.value === '') { err.textContent = 'Indique ton score avec − et +.'; return; }
+    await record(n, s, +o.value);
   });
-  v.querySelectorAll('form[data-val] input').forEach(i => i.oninput = () => { i.closest('form').querySelector('.err').textContent = ''; });
+  v.querySelectorAll('.pnum button').forEach(b => b.addEventListener('click', () => { b.closest('.pnum').querySelector('output').dataset.touched = '1'; }));
   v.querySelectorAll('[data-time]').forEach(b => b.onclick = () => startTimer(b, +b.dataset.time));
+  v.querySelectorAll('.pp-step.done, .pp-step.later').forEach(li => li.querySelector('.pp-st-h').onclick = () => li.classList.toggle('open'));
+  const now = v.querySelector('.pp-step.now'); if (now && pr.done > 2) now.scrollIntoView({ block: 'center' });
 }
-function stepRow(s, i, rec, j0, firstOpen) {
-  const { esc } = C, ok = s.kind === 'gift' || (rec && rec.ok), open = firstOpen && firstOpen.id === s.id;
-  const due = rec && rec.due ? rec.due : addDays(j0, s.day);
-  const res = rec && rec.v != null ? `<small class="num ${rec.ok ? 'okc' : 'koc'}">Dernier résultat : ${s.kind === 'app' ? Math.round(rec.v * 100) + ' %' : rec.v + (s.kind === 'pct' ? ' %' : '/' + s.max)}${rec.ok ? '' : ' · à refaire le ' + fmtD(due)}</small>` : '';
-  const input = s.kind === 'app'
-    ? `<button type="button" class="btn pri" data-go="${s.id}">Lancer les QCM</button>`
-    : s.kind === 'gift' ? '' : s.max === 1 ? `<form class="pform" data-val="${s.id}" data-one="1"><button class="btn">C'est fait</button></form>` : `<form class="pform" data-val="${s.id}"><label>${s.kind === 'pct' ? '% de « À revoir »' : 'Score'}<input type="number" inputmode="numeric" min="0" max="${s.max}" step="1"></label><span class="mut">${s.kind === 'pct' ? '' : '/ ' + s.max}</span><button class="btn">Valider</button><small class="err koc"></small></form>`;
-  return `<div class="prow pstep ${ok ? 'done' : open ? 'now' : ''}"><span class="pn num">${ok ? C.ic('check', { size: 18 }) : i}</span><span class="grow">
-    <b>${esc(s.title)}</b><small class="num">${s.day ? 'J+' + s.day + ' · ' + fmtD(due) : 'J0'}${s.min ? ' · ' + s.min + ' min' : ''}${s.pages ? ' · ' + esc(s.pages) : ''}</small>
-    ${s.action && !ok ? `<p>${esc(s.action)}</p><p class="mut">Validé si : ${esc(s.pass)}${s.fail ? '. Sinon : ' + esc(s.fail) : ''}</p>` : ''}${res}
-    ${!ok && s.kind !== 'gift' ? `<div class="row wrap" style="gap:8px;margin-top:8px">${s.min ? `<button type="button" class="chip2" data-time="${s.min}">Minuteur ${s.min} min</button>` : ''}${input}</div>` : ''}</span></div>`;
+function stepRow(s, i, rec, j0, cur) {
+  const { esc, ic } = C, ok = s.kind === 'gift' || (rec && rec.ok), isCur = cur && cur.id === s.id;
+  const due = rec && rec.due ? rec.due : addDays(j0, s.day), cls = ok ? 'done' : isCur ? 'now' : 'later';
+  const resTxt = rec && rec.v != null ? (s.kind === 'app' ? Math.round(rec.v * 100) + ' %' : rec.v + (s.kind === 'pct' ? ' %' : '/' + s.max)) : '';
+  const badge = ok ? `<span class="pill ok">${resTxt || 'fait'}</span>` : rec && !rec.ok ? `<span class="pill ko">${resTxt} · ${fmtD(due)}</span>` : `<span class="pill">${s.day ? 'J+' + s.day : 'J0'}</span>`;
+  const step = s.kind === 'pct' ? 5 : 1, start = s.kind === 'pct' ? '' : '';
+  const input = s.kind === 'app' ? `<button type="button" class="btn pri" data-go="${s.id}">${ic('train', { size: 18 })} Lancer les QCM</button>`
+    : s.max === 1 ? `<form data-val="${s.id}" data-one="1"><button class="btn pri">${ic('check', { size: 18 })} C'est fait</button></form>`
+    : `<form class="pform" data-val="${s.id}"><span class="pnum" data-max="${s.max}" data-step="${step}"><button type="button" class="btn ico" data-d="-" aria-label="Moins">−</button><output class="num" aria-live="polite">${start}</output><button type="button" class="btn ico" data-d="+" aria-label="Plus">+</button></span><span class="mut">${s.kind === 'pct' ? '% à revoir' : '/ ' + s.max}</span><button class="btn pri">Valider</button><small class="err koc"></small></form>`;
+  return `<li class="pp-step ${cls}"><div class="pp-st-h"><span class="pp-dot">${ok ? ic('check', { size: 16 }) : i}</span><span class="grow"><b>${esc(s.title)}</b><small class="num">${s.min ? s.min + ' min' : ''}${s.pages ? ' · ' + esc(s.pages) : ''}${s.day ? ' · ' + fmtD(due) : ''}</small></span>${badge}</div>
+    ${s.kind !== 'gift' && !ok ? `<div class="pp-st-b"><p>${esc(s.action)}</p><p class="pp-pass">${ic('target', { size: 15 })} <span>Validé si ${esc(s.pass)}${s.fail ? `<br><span class="mut">Sinon : ${esc(s.fail)}</span>` : ''}</span></p>
+      <div class="pp-act">${s.min ? `<button type="button" class="chip2 pp-timer" data-time="${s.min}">${ic('clock', { size: 16 })} <span>${s.min}:00</span></button>` : ''}${input}</div></div>` : ''}</li>`;
 }
 function startTimer(b, min) {
   clearInterval(timer);
-  const end = Date.now() + min * 60000, tick = () => { const r = Math.max(0, end - Date.now()), m = Math.floor(r / 60000), s = Math.floor(r / 1000) % 60;
+  const lab = b.querySelector('span'), end = Date.now() + min * 60000;
+  b.classList.add('on');
+  const tick = () => { const r = Math.max(0, end - Date.now()), m = Math.floor(r / 60000), s = Math.floor(r / 1000) % 60;
     if (!b.isConnected) return clearInterval(timer);
-    b.textContent = r ? `${m}:${String(s).padStart(2, '0')}` : 'Temps écoulé'; if (!r) { clearInterval(timer); C.toast('Temps écoulé : arrête-toi et valide l\'étape.'); } };
+    lab.textContent = r ? `${m}:${String(s).padStart(2, '0')}` : 'Terminé'; if (!r) { clearInterval(timer); b.classList.remove('on'); C.toast('Temps écoulé : arrête-toi et valide l\'étape.'); } };
   tick(); timer = setInterval(tick, 1000);
 }
 async function record(n, s, val) {

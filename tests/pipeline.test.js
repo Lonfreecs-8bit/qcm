@@ -50,7 +50,8 @@ test('planification : J0 par poids décroissant, J+7 avant la phase d\'examens b
   const prog = { 10: { start: new Date('2026-12-03T00:00').getTime(), steps: Object.fromEntries(chs[0].steps.filter(s => s.day === 0).map(s => [s.id, { ok: true }])) } };
   const sc2 = schedule({ chapters: chs, prog, examDate: '2027-01-22', now: now + 2 * 864e5 });
   assert.ok(sc2.today.some(t => t.n === 10 && t.step === 'ann'));
-  assert.equal(progressOf(chs[0], prog[10]).done, 6);
+  assert.equal(progressOf(chs[0], prog[10]).done, 5);
+  assert.equal(progressOf(chs[0], {}).pct, 0);
 });
 
 test('chapitre absent de la base : pages du sommaire, étapes en auto-évaluation, pas de notions inventées', () => {
