@@ -7,13 +7,14 @@ import { mergeNote } from './study.js';
 import { mergeReports, validateList } from './reports.js';
 import { mergeChests, validChests } from './loot.js';
 import { cleanColors, cleanPresets, colorsActive } from './suggest.js';
+import { merge as mergePlaytime } from './playtime.js';
 
 export const BACKUP_VERSION = 4; // 3 : achats de la boutique et thèmes perso ; 4 : Vrai/Faux, quêtes, focus, Doudou, planning, vitrine
 
-export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, purchases = [], customThemes = [], tf = [], questsDone = [], focusLog = [], doudou = null, plan = null, pipe = null, showcase = null, profile = null, reports = [], chests = [], barColors = null, barPresets = [], includeBase = true, now = Date.now() }) {
+export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, purchases = [], customThemes = [], tf = [], questsDone = [], focusLog = [], doudou = null, plan = null, pipe = null, showcase = null, profile = null, reports = [], chests = [], barColors = null, barPresets = [], playtime = [], includeBase = true, now = Date.now() }) {
   const doc = {
     kind: 'qcm-backup', schemaVersion: BACKUP_VERSION, app: 'qcm-trainer', ts: now, settings, lastExam: lastExam || null,
-    attempts, state, notes, sessions, purchases, customThemes, tf, questsDone, focusLog, doudou, plan, pipe, showcase, profile, reports, chests, barColors, barPresets,
+    attempts, state, notes, sessions, purchases, customThemes, tf, questsDone, focusLog, doudou, plan, pipe, showcase, profile, reports, chests, barColors, barPresets, playtime,
     corrections: items.filter(i => i.ksrc === 'claude').map(i => ({ id: i.id, key: i.key })),
   };
   if (pending && pending.endAt && !pending.race) doc.examSession = { ...pending, pausedAt: undefined, leftMs: Math.max(0, pending.endAt - (pending.pausedAt || now)) };
@@ -26,7 +27,7 @@ export function validateBackup(doc) {
   if (!Array.isArray(doc.attempts)) return { ok: false, errors: ['Sauvegarde sans historique.'] };
   if (doc.reports != null && !validateList(doc.reports)) return { ok: false, errors: ['Sauvegarde invalide : "reports" doit être une liste de signalements.'] };
   if (doc.chests != null && !validChests(doc.chests)) return { ok: false, errors: ['Sauvegarde invalide : "chests" doit être une liste de coffres.'] };
-  for (const k of ['state', 'notes', 'corrections', 'sessions', 'items', 'purchases', 'customThemes', 'tf', 'questsDone', 'focusLog']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
+  for (const k of ['state', 'notes', 'corrections', 'sessions', 'items', 'purchases', 'customThemes', 'tf', 'questsDone', 'focusLog', 'playtime']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
   if (doc.attempts.some(a => !a || typeof a.itemId !== 'string' || typeof a.ts !== 'number' || typeof a.score !== 'number')) return { ok: false, errors: ['Sauvegarde invalide : une réponse est incomplète.'] };
   if ((doc.state || []).some(s => !s || typeof s.id !== 'string') || (doc.notes || []).some(n => !n || typeof n.id !== 'string')) return { ok: false, errors: ['Sauvegarde invalide : entrée sans identifiant.'] };
   if ((doc.sessions || []).some(s => !s || typeof s.id !== 'string' || !Array.isArray(s.ids) || !Array.isArray(s.ans))) return { ok: false, errors: ['Sauvegarde invalide : une session est incomplète.'] };
@@ -123,6 +124,7 @@ export function planImport(doc, local, mode, now = Date.now()) {
   if ((doc.focusLog || []).length) { const m = uni(local.focusLog, doc.focusLog, f => f.start + '|' + f.end); if (m.length !== (local.focusLog || []).length) ops.push({ store: 'kv', put: m.sort((x, y) => x.end - y.end), key: 'focusLog' }); }
   if ((doc.reports || []).length) { const m = mergeReports(local.reports, doc.reports); if (JSON.stringify(m) !== JSON.stringify(local.reports || [])) ops.push({ store: 'kv', put: m, key: 'reports' }); } // jamais effacés, même en « Remplacer »
   if ((doc.chests || []).length) { const m = mergeChests(local.chests, doc.chests); if (JSON.stringify(m) !== JSON.stringify(local.chests || [])) ops.push({ store: 'kv', put: m, key: 'chests' }); } // coffres ouverts, gels utilisés, boss vaincus : jamais perdus
+  if ((doc.playtime || []).length) { const m = mergePlaytime(local.playtime, doc.playtime); if (JSON.stringify(m) !== JSON.stringify(mergePlaytime(local.playtime))) ops.push({ store: 'kv', put: m, key: 'playtime' }); } // temps de jeu : réuni, jamais perdu
   const newer = (a, b) => b && (!a || (b.ts || 0) > (a.ts || 0));
   if (newer(local.doudou, doc.doudou)) ops.push({ store: 'kv', put: doc.doudou, key: 'doudou' });
   if (newer(local.plan, doc.plan)) ops.push({ store: 'kv', put: doc.plan, key: 'plan' });

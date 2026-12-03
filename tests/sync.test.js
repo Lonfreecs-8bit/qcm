@@ -64,3 +64,11 @@ test('test de connexion : durée mesurée, aucune écriture, codes d\'erreur lis
   syncInit({ DB: { kvGet: async () => null, kvSet: async () => {} }, rpc: async () => { throw Object.assign(new Error('Could not find the function public.qcm_sync_get'), { code: 'PGRST202' }); } });
   assert.equal((await ping()).code, 'E-SRV-OLD');
 });
+
+test('fusion : temps de jeu réuni par appareil et par jour, sans double compte', () => {
+  const a = { playtime: [{ d: 'ipad', k: 20261203, ms: 600000, m: {}, u: 5 }] }, b = { playtime: [{ d: 'ipad', k: 20261203, ms: 300000, m: {}, u: 3 }, { d: 'mac', k: 20261203, ms: 120000, m: {}, u: 4 }] };
+  const m = merge(a, b);
+  assert.equal(m.playtime.length, 2);
+  assert.equal(m.playtime.find(x => x.d === 'ipad').ms, 600000);
+  assert.notEqual(digest(merge(a, {})), digest(m)); // une différence de temps de jeu déclenche bien un envoi
+});

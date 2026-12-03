@@ -4,11 +4,12 @@ import * as Cloud from './cloud.js';
 import * as DB from './db.js';
 import { streak } from './stats.js';
 import { flame } from './icons.js';
+import * as PT from './playtime.js';
 
 let C = null; // contexte fourni par app.js : S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal, examMin, pickRaceIds, startRace
 export const initGroup = ctx => { C = ctx; };
 
-const G = { gen: 0, timers: [], cd: 0, vis: null, unsub: null, stats: null, statsAt: 0, race: null, tab: 'ch', period: 'today', sel: null, launched: null, sawCd: null, stale: false };
+const G = { gen: 0, timers: [], cd: 0, vis: null, unsub: null, stats: null, statsAt: 0, race: null, tab: 'ch', period: 'today', sel: null, launched: null, sawCd: null, stale: false, pt: null, ptPeriod: 'week' };
 
 export function stopGroup() {
   G.gen++;
@@ -143,13 +144,15 @@ function renderShell() {
   v.innerHTML = `<div class="page wide"><h1>${esc(id.name)}</h1><div id="g-top"></div><div id="g-alert"></div><section class="grp" id="g-chal" hidden></section>
     <div class="cols"><div><section class="grp" id="g-race"></section><section class="grp" id="g-board"></section></div>
     <div><section class="grp" id="g-map"></section><section class="grp" id="g-detail"></section></div></div>
+    <section class="grp" id="g-time" hidden></section>
     <section class="grp" id="g-people"></section>
     <section class="grp" id="g-journey"></section>
     <div class="cols"><section class="grp" id="g-league"></section><section class="grp" id="g-duels"></section></div>
     <section class="grp" id="g-set"></section></div>`;
   if (C.onShell) setTimeout(() => C.onShell(), 0);
   const gen = G.gen;
-  G.race = undefined; G.stats = null; G.stale = false; G.launched = null; G.sawCd = null;
+  G.race = undefined; G.stats = null; G.stale = false; G.launched = null; G.sawCd = null; G.pt = null;
+  Cloud.cachedPlaytime().then(c => { if (c && G.gen === gen && !G.pt) { G.pt = c.data; renderTime(); } }).catch(() => {});
   Cloud.cachedStats().then(c => { if (c && G.gen === gen && !G.stats) { G.stats = c.data; G.statsAt = c.at; G.stale = true; renderStats(); } }).catch(() => {})
   renderTop(); renderRace(); renderStats(); renderSettings(); renderAlert();
   G.unsub = Cloud.subscribe(() => { if (G.gen === gen) { renderAlert(); renderTop(); renderSettingsStatus(); } });
@@ -164,8 +167,9 @@ function renderShell() {
 async function tick(gen, full) {
   if (G.gen !== gen || document.hidden) return;
   try {
-    const [rs, gs] = await Promise.all([Cloud.call('qcm_race_state', {}, 6000), full ? Cloud.fetchStats() : null]);
+    const [rs, gs, pt] = await Promise.all([Cloud.call('qcm_race_state', {}, 6000), full ? Cloud.fetchStats() : null, full ? Cloud.fetchPlaytime().catch(() => null) : null]);
     if (G.gen !== gen) return;
+    if (pt) { G.pt = pt; renderTime(); renderDetail(); }
     G.race = rs.race;
     if (gs) { G.stats = gs; G.statsAt = Date.now(); G.stale = false; }
     renderRace(); if (gs) { renderStats(); renderTop(); }
@@ -262,7 +266,34 @@ function renderDetail() {
         <div class="pb" style="--c:${C.colVar(c)}"><i style="--p:${x ? x.avg : 0}"></i></div><span class="r" style="color:${x ? C.colVar(c) : 'var(--mut)'}">${x ? Math.round(x.avg * 100) + ' %' : '—'}</span></div>`; }).join('')}</div>`
       : `<div class="pad2"><p class="mut">Rien à afficher pour l'instant.</p></div>`);
   }
+  const pm = (ptMembers() || []).find(x => x.id === m.id);
+  if (pm && pm.total != null) el.querySelector('.ghead').insertAdjacentHTML('afterend', `<div class="pad2" style="padding-bottom:4px"><p class="mut num" style="margin:0">Temps de jeu : <b>${PT.fmt(pm.today)}</b> aujourd'hui · <b>${PT.fmt(pm.week)}</b> cette semaine · <b>${PT.fmt(pm.month)}</b> ce mois · <b>${PT.fmt(pm.total)}</b> au total</p></div>`);
   el.querySelector('#g-sel').onchange = e => { G.sel = e.target.value; renderDetail(); };
+}
+
+/* ---------- temps de jeu du groupe ---------- */
+// Mes chiffres : le plus grand entre le serveur (tous mes appareils) et l'appareil (toujours à jour, même avant l'envoi).
+function ptMembers() {
+  if (!G.pt) return null;
+  const id = Cloud.me(), loc = PT.summary();
+  return G.pt.members.map(m => (m.id === id.member ? { ...m, shared: Cloud.ptShare(), today: Math.max(m.today || 0, loc.today), week: Math.max(m.week || 0, loc.week), month: Math.max(m.month || 0, loc.month), total: Math.max(m.total || 0, loc.total) } : m));
+}
+function renderTime() {
+  const el = C.$('#g-time'); if (!el) return;
+  const ms = ptMembers(); if (!ms) { el.hidden = true; return; }
+  el.hidden = false;
+  const { esc } = C, id = Cloud.me(), key = G.ptPeriod, fmt = PT.fmt;
+  const seg = [['today', "Aujourd'hui"], ['week', 'Semaine'], ['month', 'Mois'], ['total', 'Total']];
+  const shown = ms.filter(m => m[key] != null).sort((a, b) => b[key] - a[key] || a.pseudo.localeCompare(b.pseudo)), hidden = ms.filter(m => m[key] == null);
+  const max = Math.max(60000, ...shown.map(m => m[key])), sum = shown.filter(m => m.shared).reduce((t, m) => t + m[key], 0);
+  const lbl = { today: "aujourd'hui", week: 'depuis lundi', month: 'ce mois-ci', total: 'au total' }[key];
+  el.innerHTML = `<div class="ghead"><span>Temps de jeu</span><span class="seg" style="--n:4;--k:${seg.findIndex(x => x[0] === key)}" role="radiogroup" aria-label="Période du temps de jeu">${seg.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === key}" data-v="${v}">${l}</button>`).join('')}</span></div>
+    <div class="pad2" style="padding-bottom:6px"><p class="mut num" style="margin:0">Le groupe a joué <b>${fmt(sum)}</b> ${lbl}. Seul le temps actif dans l'app compte.</p></div>
+    <div class="tbl" role="table" aria-label="Temps de jeu du groupe">${shown.map((m, i) => { const mine = m.id === id.member;
+      return `<div class="tr" role="row"><span><b>${i + 1}. ${esc(m.pseudo)}${mine ? ' <small>(toi)</small>' : ''}</b>${mine && !m.shared ? ' <small class="mut">masqué pour les autres</small>' : ''}</span><span class="r num">${fmt(m[key])}</span>
+        <div class="pb" style="--c:var(--acc)"><i style="--p:${(m[key] / max).toFixed(3)}"></i></div><span class="r num mut">${m.days ? m.days + ' j' : ''}</span></div>`; }).join('')}</div>
+    ${hidden.length ? `<p class="mut" style="padding:8px 22px 14px;font-size:16px">Temps masqué : ${hidden.map(m => esc(m.pseudo)).join(', ')}.</p>` : '<div style="height:12px"></div>'}`;
+  el.querySelector('.seg').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.v !== G.ptPeriod) { G.ptPeriod = b.dataset.v; renderTime(); } };
 }
 
 /* ---------- réglages du groupe ---------- */
@@ -279,6 +310,8 @@ function renderSettings() {
   el.innerHTML = `<div class="setrow"><span class="lb">Synchronisation</span><p class="desc" id="g-syncst">${esc(syncText(Cloud.status()))}</p><button type="button" class="btn block big" id="g-sync">Synchroniser maintenant</button></div>
     <div class="setrow"><span class="lb">Ce que les autres voient de moi</span><p class="desc">Dans tous les cas, le groupe voit combien de QCM tu fais et ta série. Les notes par chapitre sont facultatives.</p>
       <div class="seg full" style="--n:2;--k:${id.share === 'all' ? 0 : 1}" id="g-share" role="radiogroup" aria-label="Partage"><button type="button" role="radio" aria-checked="${id.share === 'all'}" data-v="all">Tout</button><button type="button" role="radio" aria-checked="${id.share === 'totals'}" data-v="totals">Activité</button></div></div>
+    <div class="setrow"><span class="lb">Mon temps de jeu</span><p class="desc">Ton temps actif dans l'app (aujourd'hui, semaine, mois, total). Tu le vois toujours dans tes Stats ; ici, tu choisis si le groupe le voit aussi.</p>
+      <div class="seg full" style="--n:2;--k:${Cloud.ptShare() ? 0 : 1}" id="g-ptshare" role="radiogroup" aria-label="Temps de jeu visible par le groupe"><button type="button" role="radio" aria-checked="${Cloud.ptShare()}" data-v="1">Visible par le groupe</button><button type="button" role="radio" aria-checked="${!Cloud.ptShare()}" data-v="0">Rien que pour moi</button></div></div>
     <div class="setrow"><label class="lb" for="g-pseudo">Mon pseudo</label><div class="row"><input id="g-pseudo" type="text" maxlength="24" value="${esc(id.pseudo)}"><button type="button" class="btn" id="g-pseudo-ok">Changer</button></div></div>
     <div class="setrow"><span class="lb">Utiliser un autre appareil</span><p class="desc">Sur l'autre appareil, choisis « J'ai déjà rejoint depuis un autre appareil » et colle cette clé. Ne la partage avec personne : elle donne accès à ton profil.</p>
       <button type="button" class="btn block big" id="g-key">Afficher la clé de cet appareil</button><p class="num" id="g-keyv" style="word-break:break-all;margin-top:10px"></p></div>
@@ -289,6 +322,14 @@ function renderSettings() {
   sg.onclick = async e => {
     const b = e.target.closest('button'); if (!b || b.getAttribute('aria-checked') === 'true') return;
     try { await Cloud.setProfile({ share: b.dataset.v }); sg.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b))); sg.style.setProperty('--k', b.dataset.v === 'all' ? 0 : 1); tick(G.gen, true); } catch (er) { C.toast(errMsg(er)); }
+  };
+  const ps = C.$('#g-ptshare');
+  ps.onclick = async e => {
+    const b = e.target.closest('button'); if (!b || b.getAttribute('aria-checked') === 'true') return;
+    const on = b.dataset.v === '1'; await Cloud.setPtShare(on);
+    ps.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b))); ps.style.setProperty('--k', on ? 0 : 1);
+    renderTime(); C.toast(on ? 'Ton temps de jeu est visible par le groupe' : 'Ton temps de jeu est masqué pour le groupe');
+    Cloud.sync().then(() => tick(G.gen, true));
   };
   C.$('#g-pseudo-ok').onclick = async () => { const p = C.$('#g-pseudo').value.trim(); if (!p || p === id.pseudo) return; try { await Cloud.setProfile({ pseudo: p }); C.toast('Pseudo modifié'); tick(G.gen, true); } catch (er) { C.toast(errMsg(er)); } };
   C.$('#g-key').onclick = async () => { const t = await Cloud.deviceToken(); C.$('#g-keyv').textContent = Cloud.showToken(t); };

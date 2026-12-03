@@ -49,6 +49,7 @@ import * as Admin from './admin.js';
 import * as Market from './market.js';
 import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
+import * as Playtime from './playtime.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
 const DEFAULT_EXAM = '2027-01-22';
@@ -339,6 +340,7 @@ async function noteRaceWin(raceId) {
 /* ---------- chargement ---------- */
 async function load() {
   S.mode = await DB.open();
+  try { await Playtime.reload(); } catch (e) { /* temps de jeu relu plus tard */ }
   S.items = await DB.getAll('items');
   S.items.sort((a, b) => a.id.localeCompare(b.id));
   S.byId = new Map(S.items.map(i => [i.id, i]));
@@ -1530,6 +1532,7 @@ function viewSettings(arg) {
     if ((await Sync.state()).on) await Sync.tomb({ resetTs: Date.now() }); // la remise à zéro se propage aux autres appareils synchronisés
     for (const st of ['attempts', 'state', 'notes', 'tf']) await DB.clear(st);
     for (const k of ['questsDone', 'focusLog', 'questsGen']) await DB.kvDel(k);
+    await Playtime.reset();
     for (const x of S.sessions) await DB.sessDel(x.id); S.sessions = [];
     for (const k of ['lastExam', 'examSession', 'badgesSeen', 'raceWins']) await DB.kvDel(k);
     await DB.kvSet('pipe', { chapters: {}, ts: Date.now() }); // pipeline vidé (et non supprimé) : la version vide, plus récente, gagne aussi à la synchro
@@ -1590,7 +1593,7 @@ async function exportBackup(includeBase = true) {
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
   return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
-    plan: (await DB.kvGet('plan')) || null, pipe: (await DB.kvGet('pipe')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [] };
+    plan: (await DB.kvGet('plan')) || null, pipe: (await DB.kvGet('pipe')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [], playtime: (await DB.kvGet('playtime')) || [] };
 }
 async function exportCSV() {
   download(`qcm-reponses-${stamp()}.csv`, toCSV(await DB.getAll('attempts'), S.byId), 'text/csv;charset=utf-8');
@@ -1788,6 +1791,15 @@ function previewIntro() {
 }
 
 /* ---------- démarrage ---------- */
+// Temps de jeu : à quoi sert le temps passé en ce moment (répartition dans les statistiques).
+function playMode() {
+  const r = currentRoute();
+  if (r === 'q') { const m = S.session && S.session.mode; return m === 'daily' || m === 'exam' ? m : 'train'; }
+  if (r === 'tf') return 'tf';
+  if (['learn', 'pipe', 'plan', 'cards', 'print'].includes(r)) return 'learn';
+  if (r === 'train' || r === 'errors') return 'train';
+  return 'autre';
+}
 // Examen solo : on note l'heure où l'app passe en arrière-plan. Si elle est fermée et rouverte, le temps d'absence n'est pas décompté.
 function markPause(on) {
   const s = S.session; if (!s || s.mode !== 'exam' || s.race || s.finishing) return;
@@ -1851,6 +1863,7 @@ window.addEventListener('hashchange', route);
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, extraRewards: box => renderLootSection(box), doudouName: () => Doudou.data().name || 'Doudou',
     doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); await DB.kvSet('showcaseTs', Date.now()); Cloud.scheduleSync(1500); Sync.schedule(5000); },
+    playtime: { summary: () => Playtime.summary(), series: n => Playtime.series(Playtime.records(), n), fmt: Playtime.fmt, flush: () => Playtime.flush() }, ptShared: () => !!Cloud.me() && Cloud.ptShare(),
     predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
@@ -1863,9 +1876,11 @@ window.addEventListener('hashchange', route);
   S.syncSt = await Sync.state(); updateFoot();
   if (S.syncSt.on) Sync.schedule(2500);
   setInterval(() => { if (S.syncSt && S.syncSt.on && !document.hidden) Sync.schedule(0); }, 5 * 60000);
+  setInterval(() => { if (Cloud.me() && !document.hidden) Cloud.scheduleSync(0); }, 5 * 60000); // temps de jeu envoyé au groupe régulièrement
   addEventListener('online', () => { Sync.schedule(1000); Duel.flush(); });
   Duel.flush();
   try { await Focus.load(); } catch (e) { console.error(e); }
+  try { await Playtime.init({ DB, mode: playMode }); } catch (e) { console.error(e); }
   checkQuests(); refreshTipCtx();
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) {
