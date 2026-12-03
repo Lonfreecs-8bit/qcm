@@ -31,6 +31,7 @@ import * as BG from './bgfx.js';
 import * as Study from './study.js';
 import * as Learn from './learn.js';
 import * as Plan from './plan.js';
+import * as Pipe from './pipeline.js';
 import * as Print from './print.js';
 import { predict } from './predict.js';
 import * as Quests from './quests.js';
@@ -50,7 +51,7 @@ import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
-const DEFAULT_EXAM = '2027-01-15';
+const DEFAULT_EXAM = '2027-01-22';
 const EXAM_MIN = 45;
 const $ = s => document.querySelector(s);
 const clip = (t, n) => { t = String(t ?? ''); return t.length > n ? t.slice(0, n) + '…' : t; };
@@ -444,10 +445,10 @@ function route() {
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou'), gacha: () => GachaUI.view(), guide: a => GuideUI.view(a) };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, pipe: a => Pipe.view(a), print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou'), gacha: () => GachaUI.view(), guide: a => GuideUI.view(a) };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view; if (view !== 'q') ComboUI.hide();
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : (view === 'plan' || view === 'pipe') ? 'home' : view === 'print' ? 'errors' : view;
   toggleMore(false); const tm = $('#tabmore'); if (tm) tm.classList.toggle('on', !TAB_MAIN.includes(active));
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
@@ -602,7 +603,7 @@ function viewHome() {
         <div><label>Série</label><b>${st}<small> j</small></b><div class="days" aria-label="7 derniers jours">${days.map(x => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div></div>
         <div><label>Dernier blanc</label><b>${S.lastExam ? fmt(S.lastExam.score) : '—'}${S.lastExam ? `<small> / ${S.lastExam.max}</small>` : ''}</b></div></section>
       ${resumeCard()}
-      <section class="grp hplan" id="hplan" hidden></section>
+      <section class="grp hplan" id="hpipe" hidden></section><section class="grp hplan" id="hplan" hidden></section>
       <section class="grp hquests" id="hquests" hidden></section>
       <section class="grp hgroup" id="hgroup" hidden></section>
       <section class="grp hblocks"><div class="ghead"><span title="${esc(info)}">Blocs</span><span class="num" title="${esc(info)}">${n} QCM</span></div><div class="tbl scroll-in" role="group" aria-label="Progression par bloc">
@@ -611,7 +612,7 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
+  homeGroupCard($('#hgroup')); Pipe.homeCard($('#hpipe')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
   Plan.current().then(pl => { S.planToday = pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
@@ -655,9 +656,9 @@ async function viewLauncher() {
 }
 
 /* ---------- SESSIONS ---------- */
-function startSession(mode, list, tab, label = '') {
+function startSession(mode, list, tab, label = '', pipe = null) {
   if (!list.length) return toast('Aucun QCM à traiter.');
-  S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now() };
+  S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now(), pipe };
   go('q');
 }
 async function startExamSession(list, saved, sim = null) {
@@ -1258,6 +1259,7 @@ function viewResult() {
   if (!s.fromHistory && xp) M.countTo($('#xpg'), xp, { fmtFn: x => `+${Math.round(x)} XP` });
   if (!s.fromHistory && done.length && perfect === done.length && !s.celebrated) { s.celebrated = true; setTimeout(() => { FX.burstFrom($('#tot'), { n: 60 }); FX.chime('level'); }, 500); }
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
+  if (s.pipe && !s.pipeSaved && !s.fromHistory && done.length) { s.pipeSaved = true; Pipe.onResult(s.pipe, sum / done.length).catch(console.error); }
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { const k = +b.dataset.k; startReview(s.list[k], s.ans[k], true, 'result'); });
   $('#home').onclick = () => { const h = s.fromHistory; S.session = null; go(h ? 'stats/history' : 'home'); };
   $('#again').onclick = () => { if (s.boss) return startBoss(s.boss.ch); const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
@@ -1652,7 +1654,7 @@ function commands() {
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
-  if (has) { c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
+  if (has) { c.push({ label: 'Ouvrir mon pipeline de révision', icon: 'target', words: 'pipeline etapes chapitre methode', run: () => go('pipe') }); c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
   c.push({ label: S.prefs.navHide === 'on' ? 'Afficher le menu' : 'Masquer le menu', icon: 'settings', keys: [MOD, '\\'], words: 'barre laterale bandeau cacher plein ecran', run: () => setNavHidden(S.prefs.navHide !== 'on') });
   c.push({ label: S.prefs.homeStyle === 'launcher' ? 'Accueil classique' : 'Accueil en lanceur (tuiles animées)', icon: 'home', words: 'accueil tuiles lanceur menu', run: () => { setPref('homeStyle', S.prefs.homeStyle === 'launcher' ? 'classic' : 'launcher'); if (currentRoute() === 'home') viewHome(); } });
   c.push({ label: 'Mon profil (photo, bannière, statut)', icon: 'group', words: 'avatar pfp banniere statut profil gif dessin', run: () => go('profile') });
@@ -1818,6 +1820,7 @@ window.addEventListener('hashchange', route);
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
+  Pipe.init({ S, DB, $, esc, ic, go, toast, start: startSession, onChange: () => Sync.schedule(8000) });
   Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '10', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });

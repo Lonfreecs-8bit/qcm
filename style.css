@@ -1291,3 +1291,11 @@ html, body { overflow-x: clip; } /* la transition de glissé décale la vue de 2
 .updbar { position: fixed; left: 50%; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px) + 76px); transform: translateX(-50%); z-index: 70; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 16px; background: var(--s1); border: 1px solid var(--acc); box-shadow: 0 12px 40px rgba(0,0,0,.35); max-width: calc(100vw - 24px); font: 600 16px var(--font); }
 .pp-bar { height: 6px; border-radius: 3px; background: var(--bt, var(--l)); margin-top: 10px; overflow: hidden; } .pp-bar i { display: block; height: 100%; width: 62%; background: var(--bar, var(--ac)); }
 .pp-combo { display: inline-flex; gap: 6px; align-items: center; margin-top: 8px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--cb, var(--ac)); color: var(--cb, var(--ac)); font-weight: 700; }
+/* Pipeline de révision */
+.pipebar { height: 10px; border-radius: 6px; background: var(--s2); overflow: hidden; margin-top: 14px; } .pipebar span { display: block; height: 100%; background: var(--acc); transition: width .3s; }
+.pnot { display: grid; grid-template-columns: minmax(0, 1fr) 90px 34px; align-items: center; gap: 10px; font-size: 16px; margin: 6px 0; }
+.pnot i { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--acc) var(--w), var(--s2) var(--w)); } .pnot b { text-align: right; font-size: 15px; }
+.pstep p { font-size: 15px; margin: 6px 0 0; line-height: 1.45; } .pstep .pn .ic { color: var(--ok); }
+.pform { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .pform label { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.pform input { width: 80px; min-height: 44px; } .pform .btn { min-height: 44px; } .pform .err { flex-basis: 100%; font-size: 13px; }
+a.prow { color: inherit; text-decoration: none; }
