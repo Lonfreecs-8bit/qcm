@@ -79,7 +79,7 @@ function drawDuels(el) {
     if (d.theirs.score == null) return ['Gagné (adversaire absent)', 'ok'];
     return d.mine.score > d.theirs.score ? ['Gagné', 'ok'] : d.mine.score < d.theirs.score ? ['Perdu', 'ko'] : (d.mine.elapsed || 0) <= (d.theirs.elapsed || 0) ? ['Égalité, plus rapide', 'ok'] : ['Égalité', 'wa'];
   };
-  const left = d => { const h = Math.max(0, Math.round((d.expires_ms - Date.now()) / 3600e3)); return h ? `${h} h restantes` : 'moins d\'une heure'; };
+  const left = d => { const h = Math.max(0, Math.round((d.expires_ms - Date.now()) / 3600e3)); return h ? `${h} h restante${h > 1 ? 's' : ''}` : 'moins d\'une heure'; };
   el.querySelector('.pad2').innerHTML = `${others.length ? `<div class="row" style="gap:10px;flex-wrap:wrap"><select id="duto" aria-label="Adversaire" style="width:auto;min-width:160px">${others.map(m => `<option value="${m.id}">${esc(m.pseudo)}</option>`).join('')}</select>
       <button type="button" class="btn pri" id="dunew">${ic('duel', { size: 18 })}Défier (10 QCM, 10 min)</button></div>` : '<p class="mut">Invite quelqu\'un dans le groupe pour lancer un duel.</p>'}
     <p class="mut" style="font-size:15px;margin:10px 0">Mêmes 10 QCM pour les deux, 10 minutes chacun, à jouer dans les 48 h. Les scores sont révélés quand les deux ont fini. Il faut la même base de QCM.</p>

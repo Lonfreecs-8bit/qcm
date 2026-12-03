@@ -31,7 +31,7 @@ export function recommend(items, stats, chapters, blocks, { now = Date.now(), rn
 
   const due = pool.filter(it => { const s = stats.get(it.id); return s && s.due <= now; });
   const express = due.length ? shuffle(due, rnd).slice(0, 10) : pickPrio(pool, 10);
-  if (express.length) out.push({ id: 'express', title: 'Révision express', why: due.length ? `10 QCM parmi tes ${due.length} à revoir` : '10 QCM mélangés, tout le programme', list: express });
+  if (express.length) out.push({ id: 'express', title: 'Révision express', why: due.length ? `${express.length} QCM parmi tes ${due.length} à revoir` : '10 QCM mélangés, tout le programme', list: express });
 
   return out.slice(0, 4);
 }

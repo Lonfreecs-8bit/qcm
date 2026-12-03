@@ -109,7 +109,7 @@ export const ACC_ITEMS = [
   // dos
   A('sac', 'Sac à dos', 'back', 'common', 150, 'classe', ['.bbbb.', 'bbbbbb', 'bddddb', 'bddddb', 'bbbbbb'], { b: '#3A5BA0', d: '#2B4478' }, { w: 6, oy: 0.45 }),
   A('hero', 'Cape de héros', 'back', 'rare', 420, 'magie', ['.rrrrrrr.', 'rrrrrrrrr', 'rrrrrrrrr', 'rrrrrrrrr', '.rrrrrrr.'], { r: '#E5484D' }, { oy: 0.4 }),
-  A('papillon', 'Ailes de papillon', 'back', 'epic', 1000, 'kawaii', ['aa.........aa', 'aaa.......aaa', 'aaaa.....aaaa', 'abaa.....aaba', 'aaa.......aaa', '.aa.......aa.'], { a: '#8FD0FF', b: '#FFFFFF' }, { oy: 0.1, flap: 1 }),
+  A('ailes-papillon', 'Ailes de papillon', 'back', 'epic', 1000, 'kawaii', ['aa.........aa', 'aaa.......aaa', 'aaaa.....aaaa', 'abaa.....aaba', 'aaa.......aaa', '.aa.......aa.'], { a: '#8FD0FF', b: '#FFFFFF' }, { oy: 0.1, flap: 1 }),
   A('demon', 'Ailes de petit démon', 'back', 'epic', 1000, 'magie', ['a....a.....a....a', 'aa..aaa...aaa..aa', '.aaaaaaa.aaaaaaa.', '..aaaaa...aaaaa..', '...aaa.....aaa...'], { a: '#7A1F3A' }, { oy: 0.1, flap: 1 }),
   A('ange', 'Ailes d\'ange', 'back', 'legend', 0, 'precieux', ['.....aa.....aa.....', '...aaaa.....aaaa...', '.aaaaaaa...aaaaaaa.', 'aaabbaaa...aaabbaaa', '.aaaaaa.....aaaaaa.', '..aaaa.......aaaa..'], { a: '#FFFFFF', b: '#DCE8FF' }, { oy: 0.1, flap: 1, glow: '#FFFFFF' }),
   // auras (particules autour de Doudou : a = type de motif)

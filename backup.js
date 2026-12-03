@@ -30,6 +30,10 @@ export function validateBackup(doc) {
   if (doc.attempts.some(a => !a || typeof a.itemId !== 'string' || typeof a.ts !== 'number' || typeof a.score !== 'number')) return { ok: false, errors: ['Sauvegarde invalide : une réponse est incomplète.'] };
   if ((doc.state || []).some(s => !s || typeof s.id !== 'string') || (doc.notes || []).some(n => !n || typeof n.id !== 'string')) return { ok: false, errors: ['Sauvegarde invalide : entrée sans identifiant.'] };
   if ((doc.sessions || []).some(s => !s || typeof s.id !== 'string' || !Array.isArray(s.ids) || !Array.isArray(s.ans))) return { ok: false, errors: ['Sauvegarde invalide : une session est incomplète.'] };
+  const le = doc.lastExam;
+  if (le != null && (typeof le !== 'object' || ['score', 'max', 'ts'].some(k => typeof le[k] !== 'number' || !isFinite(le[k])))) return { ok: false, errors: ['Sauvegarde invalide : "lastExam" est incomplet.'] };
+  const st = doc.settings;
+  if (st != null && (typeof st !== 'object' || Array.isArray(st) || (st.examDate != null && !/^\d{4}-\d\d-\d\d$/.test(st.examDate)))) return { ok: false, errors: ['Sauvegarde invalide : "settings" est incorrect.'] };
   return { ok: true, errors: [] };
 }
 

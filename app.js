@@ -53,6 +53,7 @@ Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalemen
 const DEFAULT_EXAM = '2027-01-15';
 const EXAM_MIN = 45;
 const $ = s => document.querySelector(s);
+const clip = (t, n) => { t = String(t ?? ''); return t.length > n ? t.slice(0, n) + '…' : t; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent || ''));
 const MOD = APPLE ? '⌘' : 'Ctrl';
@@ -204,7 +205,7 @@ function nextCelebration() {
   if (document.body.classList.contains('sim')) { CEL.on = true; setTimeout(nextCelebration, 2000); return; } // pas de bannière pendant une simulation concours
   const c = CEL.q.shift(); if (!c) { CEL.on = false; return; }
   CEL.on = true;
-  let el = $('#cel'); if (!el) { el = document.createElement('div'); el.id = 'cel'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  let el = $('#cel'); if (!el) { el = document.createElement('div'); el.id = 'cel'; document.body.appendChild(el); }
   el.className = 'cel ' + c.kind;
   el.innerHTML = `<span class="cel-ic">${ic(c.kind === 'level' ? 'star' : c.kind === 'quest' ? 'gift' : c.kind === 'focus' ? 'clock' : 'trophy', { size: 28, w: 2.2 })}</span><span><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></span>`;
   requestAnimationFrame(() => el.classList.add('on'));
@@ -527,7 +528,8 @@ function bindSync(v) {
 async function afterSync({ attemptsChanged }) {
   if (attemptsChanged) { const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); }
   await load(); applyPrefs(); updateFoot();
-  const r = currentRoute(); if (!['q', 'tf'].includes(r)) route();
+  const r = currentRoute(), ae = document.activeElement, typing = ae && $('#view').contains(ae) && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) && !/^(checkbox|radio|button|range)$/.test(ae.type) || ae.isContentEditable);
+  if (!['q', 'tf'].includes(r) && !typing) route(); // pas de réaffichage pendant une saisie : elle serait perdue
 }
 /* ---------- duels ---------- */
 function startDuel(d) {
@@ -540,13 +542,22 @@ function startDuel(d) {
 }
 /* ---------- mode focus : panneau ---------- */
 function openFocus() {
-  let el = $('#focusov'); if (el) el.remove();
+  let el = $('#focusov'); if (el) { if (el._close) el._close(); else el.remove(); }
+  const prev = document.activeElement;
   el = document.createElement('div'); el.id = 'focusov'; el.className = 'focusov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Mode focus');
   document.body.appendChild(el);
   const draw = async () => { const st = await Focus.stats(); el.innerHTML = `<div class="fo-card">${Focus.panelHTML()}<p class="num mut" style="margin-top:10px">Aujourd'hui : ${st.today} min · cette semaine : ${Math.floor(st.week / 60)} h ${String(st.week % 60).padStart(2, '0')} · ${st.n} session${st.n > 1 ? 's' : ''} en tout</p><button type="button" class="btn block" id="foclose" style="margin-top:12px">Fermer</button></div>`; Focus.bindPanel(el, draw); el.querySelector('#foclose').onclick = close; };
-  const close = () => { el.remove(); clearInterval(t); }, t = setInterval(() => { const b = el.querySelector('.fbig'); if (b) draw(); }, 1000);
+  // Chaque seconde on ne met à jour que le temps : tout redessiner ferait perdre le focus clavier et avalerait des touchers.
+  const tick = () => {
+    const b = el.querySelector('.fbig'); if (!b) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = Focus.panelHTML();
+    const nb = tmp.querySelector('.fbig'), m = el.querySelector('.fbig + .mut'), nm = tmp.querySelector('.fbig + .mut');
+    if (nb && m && nm && m.textContent === nm.textContent) b.textContent = nb.textContent; else draw();
+  };
+  const close = () => { el.remove(); clearInterval(t); if (prev && prev.isConnected && prev.focus) prev.focus(); }, t = setInterval(tick, 1000);
+  el._close = close;
   el.onclick = e => { if (e.target === el) close(); };
-  draw();
+  draw().then(() => { const b = el.querySelector('#foclose'); if (b) b.focus(); });
 }
 function resumeCard() {
   const rows = S.sessions.filter(x => x.status === 'active').sort((a, b) => b.updatedTs - a.updatedTs).map(x => ({ id: x.id, t: x.label || MODE_LABEL[x.mode] || x.mode, ts: x.updatedTs, a: x.answered, m: x.max }));
@@ -577,7 +588,7 @@ function viewHome() {
     S.groupNotice && (S.groupNotice.help || S.groupNotice.review) ? `<a class="pill" href="#/admin">${ic('shield', { size: 18 })}${S.groupNotice.help ? S.groupNotice.help + ' demande(s) d\'aide' : ''}${S.groupNotice.help && S.groupNotice.review ? ' · ' : ''}${S.groupNotice.review ? S.groupNotice.review + ' thème(s) à examiner' : ''}</a>` : '',
     Loot.unopened(S.chests).length ? `<a class="pill" href="#/rewards">${ic('gift', { size: 18 })}${Loot.unopened(S.chests).length} coffre${plural(Loot.unopened(S.chests).length, '', 's')} à ouvrir</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
-    <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d >= 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : 'examen terminé'}</p></div>
+    <div class="fit-head"><div class="grow"><h1>Aujourd'hui</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))}, ${d > 0 ? `examen dans ${d} jour${plural(d, '', 's')}` : d === 0 ? "examen aujourd'hui" : 'examen terminé'}</p></div>
       <div class="pills">${pills}</div>${showcaseHTML()}<button type="button" class="pill hfocus" id="hfocus">${ic('clock', { size: 18 })}${Focus.running() ? 'Focus en cours' : 'Focus'}</button>
       <a class="lvcard spot" href="#/rewards" aria-label="Niveau ${L.n}, ${esc(L.title)}, ${L.xp} XP"><span class="lvn num">${L.n}</span><span class="lvtx"><b>${esc(L.title)}</b><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span><small class="num">encore ${L.need} XP</small></span></a></div>
     <div class="fill homegrid">
@@ -594,9 +605,9 @@ function viewHome() {
       <section class="grp hplan" id="hplan" hidden></section>
       <section class="grp hquests" id="hquests" hidden></section>
       <section class="grp hgroup" id="hgroup" hidden></section>
-      <section class="grp hblocks"><div class="ghead"><span title="${esc(info)}">Blocs</span><span class="num" title="${esc(info)}">${n} QCM</span></div><div class="tbl scroll-in" role="table" aria-label="Progression par bloc">
+      <section class="grp hblocks"><div class="ghead"><span title="${esc(info)}">Blocs</span><span class="num" title="${esc(info)}">${n} QCM</span></div><div class="tbl scroll-in" role="group" aria-label="Progression par bloc">
         ${need.map((o, i) => { const pct = o.avg == null ? 0 : Math.round(o.avg * 100), c = o.avg == null ? '' : colorFor(o.avg), t = m.blk[o.b] && m.blk[o.b].tier;
-          return `<a class="tr spot hb" role="row" href="#/train/pick" data-b="${esc(o.b)}"><span><i class="dot" style="background:${colVar(c)}"></i><b>${esc(S.blocks[o.b] || o.b)}</b>${medal(t, 18)}</span><span class="r">${o.seen}/${o.total}</span>
+          return `<a class="tr spot hb" href="#/train/pick" data-b="${esc(o.b)}"><span><i class="dot" style="background:${colVar(c)}"></i><b>${esc(S.blocks[o.b] || o.b)}</b>${medal(t, 18)}</span><span class="r">${o.seen}/${o.total}</span>
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
@@ -669,7 +680,7 @@ async function startExamSession(list, saved, sim = null) {
   saveExam(); go('q');
 }
 const saveExam = () => {
-  const s = S.session; if (!s || s.mode !== 'exam') return;
+  const s = S.session; if (!s || s.mode !== 'exam' || s.finishing) return;
   const picked = {}, struck = {}; s.list.forEach((it, k) => { picked[it.id] = s.ans[k].picked; if (s.ans[k].strike && s.ans[k].strike.length) struck[it.id] = s.ans[k].strike; });
   const rec = { ids: s.list.map(i => i.id), picked, struck, sim: s.sim || null, duel: s.duel || null, label: s.label || '', startTs: s.startTs, endAt: s.endAt, race: s.race || null, sid: s.id, createdTs: s.createdTs, pausedAt: s.pausedAt || null };
   S.pending = rec; // toujours à jour : « Reprendre » repart des dernières réponses, pas de celles du chargement de la page
@@ -789,6 +800,7 @@ function qBodyNode(i) {
 function viewQuestion() {
   const s = S.session, v = $('#view');
   if (!s || !s.list.length) { S.session = null; return go('home'); }
+  if (s.mode === 'exam' && s.finishing) return go('result'); // retour arrière après la fin : l'examen n'est plus modifiable
   const exam = s.mode === 'exam';
   v.innerHTML = `<div class="qwrap"><div class="prog" id="prog" aria-hidden="true"><i></i></div><div class="crumb" id="crumb"></div>
     ${s.sim ? '<div class="sheet" id="sheet" hidden aria-label="Grille de réponses"></div>' : ''}
@@ -970,7 +982,7 @@ function renderPanel(anim) {
     ${flags.includes('blague') ? al('Une proposition est une plaisanterie du sujet.') : ''}
     ${it.note && !flags.length ? `<div class="pr"><label>Note</label><span class="grow mut">${esc(it.note)}</span></div>` : ''}
     ${it.ksrc === 'claude' ? al('Corrigé établi par Claude : à vérifier dans le TutAnat.') : ''}
-    <div class="pr"><label>TutAnat</label><span class="grow">${esc(tutLabel(it))}<small style="display:block;font-size:16px">${esc(t ? tutConf(t.conf) : '')}${t && t.alt ? ' · autre possibilité : Ch' + t.alt.join(', Ch') : ''}</small></span></div>
+    <div class="pr"><label>TutAnat</label><span class="grow">${esc(tutLabel(it))}<small style="display:block;font-size:16px">${esc(t ? tutConf(t.conf) : '')}${t && t.alt ? ' · autre possibilité : Ch' + esc([].concat(t.alt).join(', Ch')) : ''}</small></span></div>
     ${s.mode !== 'exam' && sc < 1 ? Learn.twinsHTML(it, s) : ''}
     ${Learn.notesHTML(it)}
     <div class="pr"><label for="notep">Ma page</label><input id="notep" class="note-page" type="text" inputmode="numeric" placeholder="ex. 512" aria-label="Ma page exacte dans le Tut" value="${esc(nt ? nt.page : '')}"><kbd>P</kbd></div></div>
@@ -1031,7 +1043,7 @@ async function advance() {
 }
 function quit() {
   const s = S.session; if (!s) return go('home');
-  if (s.mode === 'exam') { if (!Q.asked) { Q.asked = true; const q = $('#quit'); if (q) q.textContent = 'Confirmer ?'; return; } return finishExam(); }
+  if (s.mode === 'exam') { if (!Q.asked) { Q.asked = true; const q = $('#quit'); if (q) q.textContent = 'Confirmer ?'; setTimeout(() => { if (S.session !== s || !Q.asked) return; Q.asked = false; const b = $('#quit'); if (b) b.textContent = 'Terminer'; }, 4000); return; } return finishExam(); }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
   if (s.boss) { if (!s.quitAsked) { s.quitAsked = true; toast('Appuie encore pour abandonner le combat.'); setTimeout(() => { if (S.session === s) s.quitAsked = false; }, 3000); return; } S.session = null; return go('boss'); }
   persistSession();
@@ -1092,7 +1104,7 @@ async function refreshBrain(force = false) {
 }
 // Action proposée dans une bulle de Doudou (un toucher la lance).
 function doudouAction(act) {
-  const daily = () => { go('home'); setTimeout(() => { const b = $('#daily'); if (b && !b.disabled) b.click(); else toast('Séance du jour terminée : bravo !'); }, 80); };
+  const daily = () => { go('home'); setTimeout(() => { const b = $('#daily') || $('#ltiles [data-go="daily"]'); if (b && !b.disabled) b.click(); else toast('Séance du jour terminée : bravo !'); }, 80); };
   switch (act.do) {
     case 'daily': return daily();
     case 'weak': { const list = S.items.filter(it => scorable(it) && it.tut && it.tut.ch === act.ch).sort((x, y) => ((S.stats.get(x.id) || { last: 0.5 }).last) - ((S.stats.get(y.id) || { last: 0.5 }).last)).slice(0, 10);
@@ -1208,16 +1220,17 @@ function viewBoss() {
   v.innerHTML = `<div class="page wide"><h1>Boss de chapitre</h1>
     <p class="sub">10 QCM, du plus simple au plus redoutable. Le boss a 7 points de vie : un QCM parfait en retire 1, un QCM presque juste ½. Un QCM raté te coûte un cœur (tu en as 3) et revient une fois. Vaincs-le pour gagner un coffre : un coffre or la première fois.</p>
     ${rows.length ? `<div class="bosses">${rows.map(({ c, tot, mm, wins, rec }) => { const seen = mm.total ? Math.round(100 * mm.seen / mm.total) : 0, ready = !!mm.tier || seen >= 50;
-      return `<article class="bosscard ${wins ? 'won' : ''}"><span class="bossic">${ic('boss', { size: 38 })}</span><div class="grow"><b>Ch. ${c.n} · ${esc(c.name || '')}</b>
+      return `<article class="bosscard ${wins ? 'won' : ''}"><span class="bossic">${ic('boss', { size: 38 })}</span><div class="grow"><b>Ch. ${esc(c.n)} · ${esc(c.name || '')}</b>
         <p class="mut" style="margin:2px 0 0">${wins ? `Vaincu ${wins} fois · meilleur : ${rec && rec.h ? rec.h : '?'} cœur${plural(rec && rec.h, '', 's')} restant${plural(rec && rec.h, '', 's')}` : ready ? 'Prêt à être affronté' : `Entraîne-toi d'abord (${seen} % vus)`}${mm.tier ? ' · ' + medal(mm.tier, 16) : ''}</p></div>
-        <button type="button" class="btn ${wins || !ready ? '' : 'pri'} brk" data-boss="${c.n}">${wins ? 'Revanche' : 'Affronter'}</button></article>`; }).join('')}</div>`
+        <button type="button" class="btn ${wins || !ready ? '' : 'pri'} brk" data-boss="${esc(c.n)}">${wins ? 'Revanche' : 'Affronter'}</button></article>`; }).join('')}</div>`
       : `<section class="grp"><div class="pad2"><p class="mut">Aucun chapitre n'a encore ${Loot.BOSS.n} QCM notés : il faut une base de QCM classée par chapitre du TutAnat.</p></div></section>`}</div>`;
   v.querySelectorAll('[data-boss]').forEach(b => b.onclick = () => startBoss(+b.dataset.boss));
 }
 
 /* ---------- BILAN ---------- */
 function viewResult() {
-  const s = S.session, v = $('#view');
+  let s = S.session; const v = $('#view');
+  if (s && s.mode === 'review') s = S.session = s.back === 'result' ? s.parent : null; // retour arrière depuis une relecture : on retrouve le vrai bilan
   if (!s) return go('home');
   const done = s.ans.map((a, k) => ({ a, it: s.list[k], k })).filter(x => x.a.done);
   const sum = done.reduce((t, x) => t + x.a.score, 0);
@@ -1237,7 +1250,7 @@ function viewResult() {
       ${s.sim ? simBlock(s) : ''}
       <section class="grp"><div class="ghead"><span>Par bloc</span></div><div class="gauges">${Object.entries(byB).map(([b, o]) => { const p = o.sum / o.n, c = colorFor(p);
         return `<div class="gauge" title="${esc(S.blocks[b] || b)} : ${fmt(o.sum)} / ${o.n}"><span class="ring" style="--p:${p};--c:${colVar(c)}"><span class="num">${Math.round(p * 100)}</span></span><small>${esc(S.blocks[b] || b)}</small></div>`; }).join('')}</div></section>
-    </div><div class="hcol"><section class="grp grow-card"><div class="ghead"><span>Questions</span><span class="num">${done.length}</span></div><div class="scroll-in qlist">${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(x.it.q.slice(0, 70))}…</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div></section></div></div>
+    </div><div class="hcol"><section class="grp grow-card"><div class="ghead"><span>Questions</span><span class="num">${done.length}</span></div><div class="scroll-in qlist">${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(clip(x.it.q, 70))}</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div></section></div></div>
     <div class="trbar"><span class="grow"></span><button type="button" class="btn big" id="home">${s.fromHistory ? 'Historique' : 'Accueil'}</button><button type="button" class="btn pri big brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
   mountChest();
@@ -1303,7 +1316,7 @@ function viewErrors() {
     ${!errs.length ? '<section class="grp"><div class="pad2"><p class="mut">Rien à revoir pour le moment. Les QCM ratés apparaîtront ici avec leur chapitre et leurs pages dans le TutAnat.</p></div></section>' : ''}
     ${Object.keys(groups).sort().map(g => `<h2>${esc(g)}</h2><div>${groups[g].map(it => {
       const st = S.stats.get(it.id), nt = S.notes.get(it.id);
-      return `<button type="button" class="item spot" data-id="${esc(it.id)}"><div class="row between"><span>${esc(it.q.slice(0, 80))}…</span><span class="badge ${st.last === 0 ? 'ko' : 'wa'}">${fmt(st.last)}</span></div>
+      return `<button type="button" class="item spot" data-id="${esc(it.id)}"><div class="row between"><span>${esc(clip(it.q, 80))}</span><span class="badge ${st.last === 0 ? 'ko' : 'wa'}">${fmt(st.last)}</span></div>
         <small>${esc(examName(it))}, Q${esc(it.n)}, ${esc(tutLabel(it))}${nt && nt.page ? ' · <b>ma page : ' + esc(nt.page) + '</b>' : ''}${st.lastConf === 'sure' ? ' · <b style="color:var(--ko)">sûr de toi</b>' : ''}</small></button>`;
     }).join('')}</div>`).join('')}</div>`;
   bindSeg($('#ctab'), t => { S.errTab = t; viewErrors(); });
@@ -1435,7 +1448,7 @@ function viewSettings(arg) {
       <div class="setrow"><span class="lb">Navigation</span><p class="desc">Auto : barre latérale sur grand écran (iPad en paysage, PC), bandeau en bas sinon. Latérale ou horizontale : toujours le même mode.</p>${seg('pn', [['auto', 'Auto'], ['side', 'Latérale'], ['bottom', 'Horizontale']], P.nav, '', 'Navigation')}</div>
       <div class="setrow"><span class="lb">Menu</span><p class="desc">Masque la barre latérale ou le bandeau du bas pour plus de place. Pour le rappeler : le petit bouton dans le coin, un glissement depuis le bord, ou ${MOD} \\.</p>${seg('pnh', [['off', 'Visible'], ['on', 'Masqué']], P.navHide, '', 'Menu')}</div>
       <div class="setrow"><span class="lb">Accueil</span><p class="desc">Classique : la séance du jour, tes stats et tes blocs. Lanceur : une grille de grandes tuiles animées, un toucher pour tout lancer.</p>${seg('phs', [['classic', 'Classique'], ['launcher', 'Lanceur']], P.homeStyle, '', 'Accueil')}</div>
-      <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>`)}
+      <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent, dans l'ordre du menu. Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>`)}
     ${pane('animations', `<section class="grp">${setHead('Animations')}
       ${animSetHTML(P)}
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div></section>`)}
@@ -1471,7 +1484,7 @@ function viewSettings(arg) {
     <section class="grp"><div class="setrow" id="errbox"><span class="lb">Journal des erreurs</span><p class="desc">Les 20 dernières erreurs techniques de cet appareil, chacune avec son code. Aucune donnée personnelle n'y figure. Copie le rapport pour le partager.</p><div id="errlist">${errListHTML()}</div><div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="errcopy">Copier le rapport</button><button type="button" class="btn" id="errclear">Vider le journal</button></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Astuces</span><p class="desc">Une petite astuce sur l'accueil, et de temps en temps dans la bouche de Doudou.</p>${seg('p-tips', [['on', 'Afficher'], ['off', 'Masquer']], S.prefs.tips, '', 'Astuces')}</div></section>
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes, cartes Vrai/Faux, quêtes, historique des sessions). La base de QCM, les réglages et les thèmes achetés sont conservés. Si la synchro est active, l'effacement s'applique aussi à tes autres appareils : pour n'effacer que celui-ci, désactive d'abord la synchro.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
-        <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 8</p>`)}
+        <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 10</p>`)}
     </div></div></div>`;
   bindSettingsTabs(v); bindPrefRows(v); Reports.bindSettings(v); ColorUI.bind(v); bindErrors(v);
   bindSeg($('#p-tips'), x => setPref('tips', x));
@@ -1533,7 +1546,7 @@ async function previewBase(file) {
     const old = new Map(S.byId);
     const merged = r.items.map(it => { const o = old.get(it.id); return o && o.ksrc === 'claude' && !Array.isArray(it.key) ? o : it; });
     await DB.putMany('items', merged);
-    await DB.kvSet('meta', { blocks: doc.blocks || S.blocks, chapters: (doc.tut && doc.tut.chapters) || S.chapters, exam: doc.exam || S.examBlocks });
+    await DB.kvSet('meta', { blocks: doc.blocks || S.blocks, chapters: (doc.tut && doc.tut.chapters) || S.chapters, exam: (r.errors.some(e => /"exam"/.test(e)) ? null : doc.exam) || S.examBlocks });
     await load(); updateFoot(); toast(`${merged.length} QCM importés`); go('home');
   };
 }
@@ -1608,7 +1621,7 @@ function commands() {
   const has = S.items.length > 0, c = [];
   const nav = (id, label, icon, k) => c.push({ label, icon, keys: k ? [MOD, k] : undefined, words: 'aller ouvrir ecran', run: () => go(id) });
   if (has) {
-    c.push({ label: 'Lancer la séance du jour', icon: 'exam', keys: ['S'], words: 'revoir demarrer', run: () => { go('home'); setTimeout(() => { const b = $('#daily'); if (b && !b.disabled) b.click(); else toast('Aucun QCM à traiter.'); }, 0); } });
+    c.push({ label: 'Lancer la séance du jour', icon: 'exam', keys: ['S'], words: 'revoir demarrer', run: () => { go('home'); setTimeout(() => { const b = $('#daily') || $('#ltiles [data-go="daily"]'); if (b && !b.disabled) b.click(); else toast('Aucun QCM à traiter.'); }, 0); } });
     c.push({ label: 'Démarrer un examen blanc', icon: 'exam', words: 'chrono concours', run: () => go('exam') });
   }
   NAV.forEach(([id, label, icon, k]) => nav(id, label, icon, k));
@@ -1658,7 +1671,7 @@ const SHORTCUTS = () => [
 const ov = initOverlay({ getCommands: commands, getShortcuts: SHORTCUTS });
 
 /* ---------- glisser entre les écrans (tactile) ---------- */
-// Un glissement horizontal sur un des 7 écrans passe à l'écran voisin du menu. Désactivable dans Réglages.
+// Un glissement horizontal sur un écran du menu passe à l'écran voisin du menu. Désactivable dans Réglages.
 // Jamais pendant une question, ni depuis un champ de saisie, un sélecteur, une zone qui défile en largeur, ni depuis le bord de l'écran (geste « retour » de Safari).
 const SWIPE = { x: 0, y: 0, t: 0, ok: false };
 const horizScroll = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { if (e.scrollWidth > e.clientWidth + 16 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) return true; } return false; };
@@ -1712,6 +1725,10 @@ function questionKey(e) {
 }
 document.addEventListener('keydown', e => {
   if (ov.isOpen()) return;
+  const fo = document.getElementById('focusov'); // panneau focus ouvert : Échap le ferme, aucun raccourci n'agit derrière lui
+  if (fo) { if (e.key === 'Escape') { e.preventDefault(); if (fo._close) fo._close(); else fo.remove(); } return; }
+  const more = document.getElementById('more');
+  if (more && !more.hidden && e.key === 'Escape') { e.preventDefault(); toggleMore(false); const b = document.getElementById('tabmore'); if (b) b.focus(); return; }
   const t = e.target, typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   const mod = e.metaKey || e.ctrlKey, key = e.key || '';
   if (!typing && !mod && Learn.tfKey(e)) return;
@@ -1730,7 +1747,7 @@ document.addEventListener('keydown', e => {
     if (r === 'home') click('#daily'); else if (r === 'train') click('#go'); else if (r === 'exam') click('#resume') || click('#start'); else if (r === 'result') click('#again');
   } else if (r === 'home' && S.items.length) {
     const lk = key.toLowerCase();
-    if (lk === 's') click('#daily'); else if (lk === 't') click('#gtrain'); else if (lk === 'e') click('#gexam');
+    if (lk === 's') click($('#daily') ? '#daily' : '#ltiles [data-go="daily"]'); else if (lk === 't') click('#gtrain'); else if (lk === 'e') click('#gexam');
   }
 });
 
@@ -1803,7 +1820,7 @@ window.addEventListener('hashchange', route);
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
   Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
-  Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '8', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
+  Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '10', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
   Admin.init({ $, esc, ic, seg, bindSeg, toast, go, cloud: { me: Cloud.me, rotateToken: Cloud.rotateToken, serverV7: Cloud.serverV7 } });
   Duel.init({ S, DB, $, esc, ic, toast, fmt, seg, bindSeg, onBadges: () => checkBadges(), startDuel, badgeName: id => (BADGES.find(b => b.id === id) || {}).name || id,

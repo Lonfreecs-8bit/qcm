@@ -35,7 +35,7 @@ export async function rpc(fn, args = {}, timeout = 8000) {
   try {
     res = await fetch(`${CLOUD.url.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args), signal: ctl.signal });
   } catch (e) {
-    if (ST.online) { ST.online = false; emit(); }
+    if (e && e.name !== 'AbortError' && ST.online) { ST.online = false; emit(); } // un délai dépassé (serveur lent) n'est pas « hors-ligne »
     throw new CloudError('offline', 0, true);
   } finally { clearTimeout(tm); }
   const rtt = performance.now() - t0;
@@ -77,6 +77,7 @@ async function setIdent(r, token) {
   ST.authLost = false;
   await DB.kvSet('cloud', ident); await DB.kvSet('cloudToken', token); await DB.kvSet('cloudPseudo', r.pseudo);
   await DB.kvSet('syncCursor', 0); await DB.kvDel('groupCache');
+  for (const k of ['syncCursorTF', 'showcaseSent', 'profileSentTs']) await DB.kvDel(k); // nouveau groupe : tout est à renvoyer
   ST.pending = await countPending(); emit();
   return ident;
 }
@@ -92,7 +93,7 @@ export async function joinGroup(code, pseudo, tokenOpt) {
 }
 async function forget() {
   ident = null; ST.pending = 0; ST.authLost = false;
-  for (const k of ['cloud', 'groupCache', 'syncCursor', 'racePending', 'pendingClear']) await DB.kvDel(k);
+  for (const k of ['cloud', 'groupCache', 'syncCursor', 'syncCursorTF', 'showcaseSent', 'profileSentTs', 'racePending', 'pendingClear']) await DB.kvDel(k);
   emit();
 }
 export async function leaveGroup() { await call('qcm_leave_group'); await forget(); }
@@ -174,7 +175,7 @@ export async function sync() {
   finally { ST.syncing = false; emit(); }
 }
 // À appeler quand l'historique local change autrement qu'en répondant (import de sauvegarde) : on renverra tout (sans doublons côté serveur).
-export async function resetCursor() { await DB.kvSet('syncCursor', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
+export async function resetCursor() { await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
 // Effacement de la progression locale : on efface aussi les réponses du membre côté serveur (réessayé plus tard si hors-ligne).
 export async function afterLocalReset() {
   if (!ident) return;

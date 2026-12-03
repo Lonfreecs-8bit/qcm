@@ -84,7 +84,7 @@ export const PAGES = [
     { id: 'gif', q: 'Puis-je mettre ma photo ou un GIF en fond ?', tags: 'image photo gif fond personnalise poids mo',
       a: 'Oui : une photo ou un **GIF animé de 4 Mo au plus**. Les photos sont réduites automatiquement ; un GIF garde son animation, et une image fixe le remplace quand tu actives « animations réduites ». L\'image reste sur tes appareils (sauvegarde complète, synchro chiffrée).' },
     { id: 'doudou', q: 'Que fait Doudou ?', tags: 'doudou compagnon coeur accessoire humeur grandit', act: [{ label: 'Voir Doudou', go: 'doudou' }],
-      a: 'Un petit cœur compagnon qui **grandit en 6 stades** avec ton niveau, change d\'humeur selon tes révisions, parle et réagit à tes réponses. Tu l\'habilles d\'accessoires (tête, yeux, cou, main, dos), d\'une aura animée et d\'un pelage. Réglages : partout, accueil et bilans, ou masqué. Il ne vient jamais pendant un examen.' },
+      a: 'Un petit cœur compagnon qui **grandit en 6 stades** avec ton niveau, change d\'humeur selon tes révisions, parle et réagit à tes réponses. Tu l\'habilles d\'accessoires (tête, yeux, cou, main, dos), d\'une aura animée et d\'un pelage. Réglages : partout, accueil et bilans, ou masqué. Par défaut il reste caché pendant un examen blanc (réglable), et toujours pendant une simulation concours.' },
     { id: 'drag', q: 'Je peux déplacer Doudou et le Focus ?', tags: 'glisser deplacer doudou focus position aimant',
       a: 'Oui : appui long (ou glisser direct selon le réglage) puis déplace-le au doigt, à l\'Apple Pencil ou à la souris. Il s\'aimante aux bords, rebondit avec de l\'inertie et mémorise sa position.' },
     { id: 'profil', q: 'Comment personnaliser mon profil ?', tags: 'profil photo banniere statut cadre titre pseudo', act: [{ label: 'Ouvrir mon profil', go: 'profile' }],
@@ -97,7 +97,7 @@ export const PAGES = [
   { id: 'group', title: 'Le groupe', icon: 'group', blurb: 'Rejoindre, classement, courses, marché de thèmes, administration.', items: [
     { id: 'rejoindre', q: 'Comment rejoindre un groupe ?', tags: 'groupe rejoindre code en ligne inviter', act: [{ label: 'Ouvrir Groupe', go: 'group' }],
       a: 'Le mode en ligne est **facultatif**. Dans Groupe, entre le code de ton groupe. Ce qui est partagé : ta progression, ton profil, et rien d\'autre ; tes données de révision restent sur ton appareil.' },
-    { id: 'classement', q: 'Comment marche le classement et la ligue ?', tags: 'classement ligue bronze diamant xp semaine duel course',
+    { id: 'classement', q: 'Comment marchent le classement et la ligue ?', tags: 'classement ligue bronze diamant xp semaine duel course',
       a: 'Une **ligue** personnelle par semaine (Bronze → Diamant selon ton XP) et un podium de la semaine passée. Tu peux aussi défier un membre en **duel** (mêmes 10 questions, en différé) ou lancer une **course d\'examen blanc**.' },
     { id: 'marche', pop: 1, q: 'Comment vendre un thème au groupe ?', tags: 'marche vendre theme publier prix groupe vente', act: [{ label: 'Ouvrir la boutique', go: 'shop' }],
       a: `Boutique → onglet **Groupe**, ou « Prix et vente » dans l'éditeur. Il faut avoir répondu à **${RULES.sellerAnswers} QCM**. Le **prix est imposé** par le contenu du thème (${RULES.minPrice} à ${RULES.maxPrice} pièces). Un thème passe en vente après **${RULES.delayHours} h** de vérification, et tu peux en avoir **${RULES.maxItems}** en vente au plus.` },

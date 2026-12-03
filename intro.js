@@ -301,7 +301,7 @@ export function runIntro(plan, { data = null, beforeHandoff = null } = {}) {
       handing = true; tgt = target();
       app.forEach(a => {
         a.inert = false; a.style.opacity = '';
-        if (a.animate) a.animate([{ opacity: 0, transform: 'scale(.975)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: Math.max(400, (tl.end - tl.hand) * 1000), easing: 'cubic-bezier(.2,.8,.2,1)' });
+        if (a.animate) a.animate(sc.logo === 'fade' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'scale(.975)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: Math.max(400, (tl.end - tl.hand) * 1000), easing: 'cubic-bezier(.2,.8,.2,1)' });
       });
       audio.close(1.2);
     }

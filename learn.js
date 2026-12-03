@@ -88,7 +88,7 @@ async function answerTF(said, dx = 0) {
   C.$('#tfnext').onclick = nextTF;
   if (ok) TF.autoT = setTimeout(nextTF, 1100);
 }
-function nextTF() { clearTimeout(TF.autoT); if (!TF.answered) return; TF.answered = false; TF.i++; drawTF(); }
+function nextTF() { clearTimeout(TF.autoT); if (!TF.answered || document.body.dataset.route !== 'tf') return; TF.answered = false; TF.i++; drawTF(); }
 function drawTFEnd() {
   const v = C.$('#view'), { esc } = C, n = TF.deck.length;
   v.innerHTML = `<div class="page"><h1>Vrai / Faux : bilan</h1><section class="grp"><div class="pad2 tfend"><b class="big num">${TF.ok} / ${n}</b><span class="mut num">+${TF.xp} XP</span></div>
@@ -101,7 +101,7 @@ export function tfKey(e) {
   if (document.body.dataset.route !== 'tf') return false;
   const k = e.key;
   if (k === 'Escape') { C.go('train'); return true; }
-  if (TF.answered) { if (k === 'Enter' || k === ' ') { e.preventDefault(); nextTF(); return true; } return false; }
+  if (TF.answered) { if ((k === 'Enter' || k === ' ') && !(e.target.closest && e.target.closest('#tfsee, #tfquit'))) { e.preventDefault(); nextTF(); return true; } return false; }
   if (k === 'ArrowLeft' || k === 'f' || k === 'F') { e.preventDefault(); answerTF(false); return true; }
   if (k === 'ArrowRight' || k === 'v' || k === 'V') { e.preventDefault(); answerTF(true); return true; }
   return false;

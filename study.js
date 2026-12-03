@@ -183,4 +183,4 @@ export function bindPad(host) {
   host.addEventListener('click', e => { if (P.open && (P.lastPen && Date.now() - P.lastPen < 350)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   host.addEventListener('pointerup', e => { if (draws(e)) P.lastPen = Date.now(); }, true);
 }
-export const toolsHTML = () => `<span class="qtools"><button type="button" class="qt brk" id="t-hl" aria-pressed="${T.hl}" title="Surligner (H)">${C.ic('palette', { size: 20 })}<span>Surligner</span></button><button type="button" class="qt brk" id="t-pad" aria-pressed="${P.open}" title="Brouillon (D)">${C.ic('train', { size: 20 })}<span>Brouillon</span></button></span>`;
+export const toolsHTML = () => `<span class="qtools"><button type="button" class="qt brk" id="t-hl" aria-pressed="${T.hl}" title="Surligner (H)">${C.ic('palette', { size: 20 })}<span>Surligner</span></button><button type="button" class="qt brk" id="t-pad" aria-pressed="${P.open}" title="Brouillon (W)">${C.ic('train', { size: 20 })}<span>Brouillon</span></button></span>`;

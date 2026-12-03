@@ -77,8 +77,10 @@ export async function render(box, hooks) {
   const { esc, ic } = C;
   box.innerHTML = `<section class="grp"><div class="pad2 wallet"><span class="coinbig">${ic('group', { size: 34, w: 2 })}</span><div class="grow"><b>Marché du groupe</b><small class="mut">Chargement…</small></div>${hooks.tabs}</div></section>`;
   const bindTabs = () => hooks.bindTabs(box);
-  bindTabs();
-  try { await load(); } catch (e) { box.innerHTML = `<section class="grp"><div class="pad2 wallet"><span class="coinbig">${ic('group', { size: 34, w: 2 })}</span><div class="grow"><b>Marché du groupe</b></div>${hooks.tabs}</div><section class="grp"><div class="pad2"><p class="koc">${esc(/PGRST202|Could not find|qcm_market/.test(String(e.code)) ? 'Le serveur du groupe n\'a pas la mise à jour du marché : exécute à nouveau supabase/schema.sql dans Supabase.' : errMsg(e))}</p></div></section>`; return bindTabs(); }
+  bindTabs(); M.armed = null;
+  const mark = box.firstElementChild, stale = () => !mark || !mark.isConnected; // #shop est partagé : si un autre onglet l'a repris entre-temps, on n'écrit plus dedans
+  try { await load(); } catch (e) { if (stale()) return; box.innerHTML = `<section class="grp"><div class="pad2 wallet"><span class="coinbig">${ic('group', { size: 34, w: 2 })}</span><div class="grow"><b>Marché du groupe</b></div>${hooks.tabs}</div><section class="grp"><div class="pad2"><p class="koc">${esc(/PGRST202|Could not find|qcm_market/.test(String(e.code)) ? 'Le serveur du groupe n\'a pas la mise à jour du marché : exécute à nouveau supabase/schema.sql dans Supabase.' : errMsg(e))}</p></div></section>`; return bindTabs(); }
+  if (stale()) return;
   const b = M.data.budget, mine = M.mine, st = M.state || {}, wk = Math.min(100, Math.round(100 * (b.week_gain || 0) / b.week_cap));
   const myItems = M.data.items.filter(i => i.mine), others = M.data.items.filter(i => !i.mine), recent = (mine.bought || []).filter(x => x.refund_until_ms > M.data.now);
   box.innerHTML = `<section class="grp"><div class="pad2 wallet"><span class="coinbig">${ic('group', { size: 34, w: 2 })}</span><div class="grow"><b class="num">Budget de marché : ${b.budget} pièces</b>
@@ -94,7 +96,7 @@ export async function render(box, hooks) {
     ${(mine.sales || []).length ? `<div class="sech"><h2>Mes ventes</h2></div><section class="grp">${mine.sales.slice(0, 15).map(s => `<div class="setrow row between" style="gap:10px"><span><b>${esc(s.item)}</b> <small class="mut">acheté par ${esc(s.buyer)} · ${esc(fmtD(s.at_ms))}${s.refunded ? ' · remboursé' : ''}</small></span><b class="num ${s.refunded ? 'mut' : 'okc'}">${s.refunded ? '—' : '+' + s.gain}</b></div>`).join('')}</section>` : ''}`;
   bindTabs();
   C.bindSeg(box.querySelector('#mk-sort'), s => { M.sort = s; render(box, hooks); });
-  const left = box.querySelectorAll('[data-left]'); if (left.length) { const t0 = Date.now(), base = M.data.now; const tm = setInterval(() => { if (!box.isConnected) return clearInterval(tm); left.forEach(s => { const ms = +s.dataset.left - (base + Date.now() - t0); s.textContent = mmss(ms); if (ms <= 0) { clearInterval(tm); render(box, hooks); } }); }, 1000); }
+  const left = box.querySelectorAll('[data-left]'); if (left.length) { const t0 = Date.now(), base = M.data.now; const tm = setInterval(() => { if (!left[0].isConnected) return clearInterval(tm); left.forEach(s => { const ms = +s.dataset.left - (base + Date.now() - t0); s.textContent = mmss(ms); if (ms <= 0) { clearInterval(tm); render(box, hooks); } }); }, 1000); }
   box.onclick = async e => {
     const bt = e.target.closest('button'); if (!bt || bt.disabled) return;
     try {
