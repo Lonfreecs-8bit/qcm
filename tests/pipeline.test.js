@@ -123,8 +123,8 @@ test('gros chapitre : J0 coupé sur deux jours, aucun jour au-delà de 90 min', 
   const { MAX_DAY_MIN } = await import('../pipeline.js');
   const big = buildChapter({ n: 2, name: 'Système nerveux', p: [23, 78] }, items), small = buildChapter({ n: 10, name: 'x', p: [305, 320] }, items);
   assert.equal(big.split, true); assert.equal(small.split, false);
-  for (const c of [big, small]) for (const d of [0, 1]) assert.ok(c.steps.filter(s => s.day === d).reduce((a, s) => a + s.min, 0) <= MAX_DAY_MIN + 10, `Ch${c.n} jour ${d}`);
-  assert.equal(big.steps.find(s => s.id === 'tut').day, 1);
+  for (const c of [big, small]) for (let d = 0; d < c.days; d++) assert.ok(c.steps.filter(s => s.day === d).reduce((a, s) => a + s.min, 0) <= MAX_DAY_MIN, `Ch${c.n} jour ${d}`);
+  assert.ok(big.steps.find(s => s.id === 'tut').day >= 1);
   assert.equal(evaluate(big.steps.find(s => s.id === 'tut'), 5).retryIn, 0);
 });
 
@@ -134,4 +134,19 @@ test('un chapitre démarré aujourd\'hui occupe la journée : pas deux J0 le mê
   const sc = schedule({ chapters: chs, prog: { 2: { start: today, steps: {} } }, examDate: '2027-01-22', now });
   assert.equal(sc.j0.get(2), today);
   assert.ok(sc.j0.get(10) > today);
+});
+
+test('pipeline sur mesure : consignes, tableau, QCM du TutAnat et pièges propres au chapitre', async () => {
+  const { CURATED } = await import('../pipeline-data.js');
+  const c = buildChapter({ n: 10, name: 'Ceinture scapulaire', p: [305, 320] }, items), s = id => c.steps.find(x => x.id === id);
+  assert.equal(c.curated, true);
+  assert.match(s('blank').action, /14 muscles/); assert.equal(s('blank').max, 17);
+  assert.equal(s('recall').max, 30); assert.match(s('recall').action, /Subscapulaire/);
+  assert.equal(s('tut').max, 10); assert.equal(c.traps.length, CURATED[10].traps.length);
+  for (const [n, d] of Object.entries(CURATED)) {
+    assert.ok(d.traps.every(t => t.t && /QCM \d/.test(t.ref)), 'Ch' + n + ' : chaque piège cite son QCM');
+    assert.ok(d.parts.every(p => /^\d+(-\d+)?$/.test(p.p)), 'Ch' + n + ' : pages au format x ou x-y');
+    assert.ok(d.parts.every(p => +p.p.split('-').pop() <= d.of), 'Ch' + n + ' : pages dans le chapitre');
+  }
+  assert.equal(buildChapter({ n: 4, name: 'Rachis' }, items).curated, false); // non rédigé : modèle générique
 });

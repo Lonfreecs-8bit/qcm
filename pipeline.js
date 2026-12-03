@@ -1,6 +1,7 @@
 // Pipeline de révision par chapitre : des étapes fermées (action, pages, durée, seuil chiffré),
 // planifiées de J0 à J+7, avec déblocage ou retour en arrière selon le score.
 // Le cœur (notions, steps, evaluate, schedule) est pur et testé ; l'écran utilise le contexte fourni par app.js.
+import { CURATED } from './pipeline-data.js';
 const DAY = 864e5;
 export const REVISION_DAYS = 14; // arrêt des nouveaux chapitres 2 semaines avant le concours (examens blancs complets)
 export const PASS = 0.8;
@@ -90,10 +91,46 @@ export function buildChapter(ch, items) {
       : { id: 'eb', day: 7, kind: 'self', title: 'Carte blanche à J+7', min: 10, max: nn,
           action: 'Recommence la carte blanche de l\'étape 1, sans rien ouvrir.', pass: `au moins ${Math.ceil(nn * PASS)} notions sur ${nn}`, fail: 'Repasse les cartes Anki du chapitre.' },
   ];
-  // gros chapitre : si le J0 dépasse 90 min, le rappel actif, Anki et les QCM du TutAnat passent au lendemain (J+1)
-  const j0min = steps.filter(s => s.day === 0).reduce((a, s) => a + s.min, 0);
-  if (j0min > MAX_DAY_MIN) for (const s of steps) if (['recall', 'anki', 'tut'].includes(s.id)) s.day = 1;
-  return { n: ch.n, name: ch.name, pages: pg, weight: all.length, notions, steps, split: j0min > MAX_DAY_MIN, total: steps.reduce((s, x) => s + x.min, 0) };
+  const cur = CURATED[ch.n];
+  if (cur) curate(steps, cur);
+  // Les longues séries de QCM du TutAnat sont coupées en deux séances.
+  const tut = steps.find(s => s.id === 'tut');
+  if (tut.max > 24) {
+    const h = Math.ceil(tut.max / 2), part = (id, from, to) => ({ ...tut, id, title: `QCM du TutAnat ${from} à ${to}`, max: to - from + 1, min: Math.ceil((to - from + 1) * 1.5),
+      action: tut.action.replace(/Les \d+ QCM/, `Les QCM ${from} à ${to}`), pass: `au moins ${Math.ceil((to - from + 1) * PASS)}/${to - from + 1}` });
+    steps.splice(steps.indexOf(tut), 1, part('tut', 1, h), part('tut2', h + 1, tut.max));
+  }
+  // Répartition : les étapes d'apprentissage remplissent les jours dans l'ordre sans dépasser MAX_DAY_MIN,
+  // puis les rappels gardent leur écart (J+2 et J+7 après le dernier jour d'apprentissage).
+  let day = 0, load = 0;
+  for (const s of steps) {
+    if (s.kind === 'gift' || s.id === 'ann' || s.id === 'eb') continue;
+    if (load && load + s.min > MAX_DAY_MIN) { day++; load = 0; }
+    s.day = day; load += s.min;
+  }
+  steps.find(s => s.id === 'ann').day = day + 2; steps.find(s => s.id === 'eb').day = day + 7;
+  const j0min = day;
+  return { n: ch.n, name: ch.name, pages: pg, weight: all.length, notions, steps, split: j0min > 0, days: j0min + 1, total: steps.reduce((s, x) => s + x.min, 0),
+    curated: !!cur, traps: cur ? cur.traps : [], mnemos: cur ? cur.mnemos : [], parts: cur ? cur.parts : [], of: cur ? cur.of : null };
+}
+
+// Remplace les consignes génériques par celles rédigées pour le chapitre (pipeline-data.js).
+export function curate(steps, cur) {
+  const s = id => steps.find(x => x.id === id), n80 = m => Math.ceil(m * PASS);
+  const b = s('blank'); b.max = cur.blank.max;
+  b.action = `Sans rien ouvrir, écris ${cur.blank.what}. Puis compare avec le TutAnat et compte les éléments justes.`;
+  b.pass = `au moins ${n80(b.max)} justes sur ${b.max}`;
+  const r = s('read'); r.min = Math.min(45, Math.max(10, Math.round(cur.of * 0.8)));
+  r.pages = `${cur.of} pages`; r.parts = cur.parts;
+  r.action = 'Une seule passe, partie par partie (pages du PDF du chapitre ci-dessous). Arrête-toi sur chaque piège listé à droite. Pas de surlignage, pas de recopie.';
+  const rc = s('recall'), cells = cur.recall.rows.length * cur.recall.cols.length; rc.max = cells; rc.table = cur.recall;
+  rc.min = Math.max(10, Math.round(cells * 0.6));
+  rc.action = `Livre fermé, remplis le tableau ${cur.recall.cols.join(' / ')} pour : ${cur.recall.rows.join(', ')}. Corrige ensuite avec le TutAnat.`;
+  rc.pass = `au moins ${n80(cells)} cases justes sur ${cells}`;
+  const t = s('tut'); t.max = cur.tut; t.min = Math.ceil(cur.tut * 1.5);
+  t.action = `Les ${cur.tut} QCM de fin de chapitre du TutAnat, 90 s par QCM, cours fermé. Pour chaque erreur, retrouve le piège dans la liste et la phrase exacte du cours.`;
+  t.pass = `au moins ${n80(cur.tut)}/${cur.tut}`;
+  const a = s('ann'); if (a.kind === 'self') { a.max = cur.tut; a.min = t.min; a.pass = `au moins ${n80(cur.tut)}/${cur.tut}`; }
 }
 
 /* ---------- évaluation ---------- */
@@ -111,16 +148,19 @@ export function evaluate(step, value) {
 // order : ordre des chapitres choisi dans le Planning (sinon par poids) ; skip : chapitres sautés dans le Planning.
 export function schedule({ chapters, prog = {}, examDate, rest = [], order = [], skip = [], now = Date.now() }) {
   const today = sod(now), exam = sod(new Date(examDate + 'T00:00:00').getTime()), stop = addDays(exam, -REVISION_DAYS);
-  const R = new Set(rest), lastJ0 = addDays(stop, -7);
-  // un chapitre déjà démarré aujourd'hui occupe la journée : le suivant commence demain
-  const busy = new Set(Object.values(prog).filter(r => r && r.start).map(r => sod(r.start)));
-  const days = []; for (let t = today; t <= lastJ0; t = addDays(t, 1)) if (!R.has(new Date(t).getDay()) && !busy.has(t)) days.push(t);
+  const R = new Set(rest), lastJ0 = addDays(stop, -9); // J+7 du dernier jour d'apprentissage avant la phase d'examens blancs
   const sk = new Set(skip), pos = new Map(order.map((n, i) => [n, i]));
   chapters = chapters.filter(c => !sk.has(c.n) || (prog[c.n] && prog[c.n].start));
+  // les jours d'apprentissage des chapitres déjà démarrés sont occupés : le chapitre suivant commence après
+  const busy = new Set();
+  for (const c of chapters) { const r = prog[c.n]; if (r && r.start) for (let k = 0; k < (c.days || 1); k++) busy.add(addDays(sod(r.start), k)); }
+  const days = []; for (let t = today; t <= lastJ0; t = addDays(t, 1)) if (!R.has(new Date(t).getDay()) && !busy.has(t)) days.push(t);
   const todo = chapters.filter(c => !prog[c.n] || !prog[c.n].start).sort((a, b) => (pos.has(a.n) && pos.has(b.n) ? pos.get(a.n) - pos.get(b.n) : pos.has(a.n) ? -1 : pos.has(b.n) ? 1 : b.weight - a.weight || a.n - b.n));
-  const perDay = days.length ? Math.ceil(todo.length / days.length) : todo.length;
-  const j0 = new Map();
-  todo.forEach((c, i) => j0.set(c.n, days.length ? days[Math.min(days.length - 1, Math.floor(i / perDay))] : today));
+  // chaque chapitre occupe ses jours d'apprentissage ; si tout ne tient pas, les départs sont resserrés
+  const need = todo.reduce((s, c) => s + (c.days || 1), 0), f = days.length && need > days.length ? days.length / need : 1;
+  const perDay = days.length ? Math.max(1, Math.ceil(need / days.length)) : todo.length;
+  const j0 = new Map(); let cum = 0;
+  for (const c of todo) { j0.set(c.n, days.length ? days[Math.min(days.length - 1, Math.floor(cum * f))] : today); cum += c.days || 1; }
   chapters.forEach(c => { if (prog[c.n] && prog[c.n].start) j0.set(c.n, sod(prog[c.n].start)); });
   const tasks = [];
   for (const c of chapters) {
@@ -253,12 +293,14 @@ function viewChapter(n, chs, p, sch) {
       <div><label>QCM tombés</label><b class="num">${c.weight}</b></div>
       <div><label>TutAnat</label><b class="pp-kdate">${esc(c.pages.replace(/^p\./, 'p. '))}</b></div>
       <div><label>Durée totale</label><b class="num">${c.total}<small> min</small></b></div>
-      <div><label>J0</label><b class="pp-kdate">${fmtD(j0)}${c.split ? '<small> + J+1</small>' : ''}</b></div></div></section>
-    <div class="pp-cols"><div class="hcol pp-c-steps">
+      <div><label>J0</label><b class="pp-kdate">${fmtD(j0)}</b>${c.days > 1 ? `<small class="pp-kdays">apprentissage sur ${c.days} jours</small>` : ''}</div></div></section>
+    <div class="pp-cols ${c.curated ? 'cur' : ''}"><div class="hcol pp-c-steps">
       <section class="grp"><div class="ghead"><span>Étapes</span><span class="num">${pr.done}/${pr.total}</span></div><ol class="pp-steps">${c.steps.map((s, i) => stepRow(s, i, st[s.id], j0, cur)).join('')}</ol></section>
       <section class="grp"><div class="ghead"><span>Règles</span></div><ul class="pp-rules"><li>${ic('x', { size: 16 })} Relire tout le chapitre</li><li>${ic('x', { size: 16 })} Recopier une fiche</li><li>${ic('x', { size: 16 })} Refaire les QCM déjà justes</li><li class="ok">${ic('check', { size: 16 })} Sous le seuil : refaire l'étape</li></ul></section>
     </div><div class="hcol pp-c-side">
-      ${c.notions.length ? `<section class="grp"><div class="ghead"><span>Notions prioritaires</span><span>QCM</span></div><div class="pad2">${c.notions.map(x => `<div class="pnot"><span>${esc(x.label)}</span><i style="--w:${Math.round(x.n / max * 100)}%"></i><b class="num">${x.n}</b></div>`).join('')}
+      ${c.curated ? `<section class="grp"><div class="ghead"><span>Pièges tombés en QCM</span><span class="num">${c.traps.length}</span></div><ul class="pp-traps">${c.traps.map(x => `<li><span>${esc(x.t)}</span><small class="num">${esc(x.ref)}</small></li>`).join('')}</ul></section>
+      ${c.mnemos.length ? `<section class="grp"><div class="ghead"><span>Mnémos du TutAnat</span></div><ul class="pp-mnemo">${c.mnemos.map(m => `<li>${esc(m)}</li>`).join('')}</ul></section>` : ''}` : ''}
+      ${!c.curated && c.notions.length ? `<section class="grp"><div class="ghead"><span>Notions prioritaires</span><span>QCM</span></div><div class="pad2">${c.notions.map(x => `<div class="pnot"><span>${esc(x.label)}</span><i style="--w:${Math.round(x.n / max * 100)}%"></i><b class="num">${x.n}</b></div>`).join('')}
         <p class="pp-note">Calculé depuis tes annales et examens blancs. Croise avec l'encadré « notions récurrentes » du TutAnat.</p></div></section>` : ''}
 
     </div></div></div>`;
@@ -291,7 +333,7 @@ function stepRow(s, i, rec, j0, cur) {
     : s.max === 1 ? `<form data-val="${s.id}" data-one="1"><button class="btn pri">${ic('check', { size: 18 })} C'est fait</button></form>`
     : `<form class="pform" data-val="${s.id}"><span class="pnum" data-max="${s.max}" data-step="${step}"><button type="button" class="btn ico" data-d="-" aria-label="Moins">−</button><output class="num" aria-live="polite">${start}</output><button type="button" class="btn ico" data-d="+" aria-label="Plus">+</button></span><span class="mut">${s.kind === 'pct' ? '% à revoir' : '/ ' + s.max}</span><button class="btn pri">Valider</button><small class="err koc"></small></form>`;
   return `<li class="pp-step ${cls}"><div class="pp-st-h"><span class="pp-dot">${ok ? ic('check', { size: 16 }) : i}</span><span class="grow"><b>${esc(s.title)}</b><small class="num">${s.min ? s.min + ' min' : ''}${s.pages ? ' · ' + esc(s.pages) : ''}${s.day ? ' · ' + fmtD(due) : ''}</small></span>${badge}</div>
-    ${s.kind !== 'gift' && !ok ? `<div class="pp-st-b"><p>${esc(s.action)}</p><p class="pp-pass">${ic('target', { size: 15 })} <span>Validé si ${esc(s.pass)}${s.fail ? `<br><span class="mut">Sinon : ${esc(s.fail)}</span>` : ''}</span></p>
+    ${s.kind !== 'gift' && !ok ? `<div class="pp-st-b"><p>${esc(s.action)}</p>${s.parts ? `<ul class="pp-parts">${s.parts.map(x => `<li><span>${esc(x.t)}</span><small class="num">p. ${esc(x.p)}</small></li>`).join('')}</ul>` : ''}<p class="pp-pass">${ic('target', { size: 15 })} <span>Validé si ${esc(s.pass)}${s.fail ? `<br><span class="mut">Sinon : ${esc(s.fail)}</span>` : ''}</span></p>
       <div class="pp-act">${s.min ? `<button type="button" class="chip2 pp-timer" data-time="${s.min}">${ic('clock', { size: 16 })} <span>${s.min}:00</span></button>` : ''}${input}</div></div>` : ''}</li>`;
 }
 function startTimer(b, min) {
