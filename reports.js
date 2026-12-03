@@ -190,7 +190,7 @@ export function settingsHTML() {
     <div class="setrow"><label class="lb" for="rb-d">Description</label><textarea id="rb-d" rows="4" maxlength="${MAX_DESC}" placeholder="Qu'est-ce qui ne va pas ? Qu'attendais-tu ?"></textarea>
       <label class="lb sm" for="rb-s">Comment le reproduire (facultatif)</label><textarea id="rb-s" rows="3" maxlength="${MAX_DESC}" placeholder="1. J'ouvre… 2. Je touche… 3. Il se passe…"></textarea></div>
     <div class="setrow"><span class="lb">Capture ou croquis (facultatif)</span><p class="desc">Joins une image de l'appareil (réduite automatiquement) ou dessine ce qui cloche.</p>
-      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="btn" for="rb-f">${ic('upload', { size: 18 })}Joindre une image</label><input type="file" id="rb-f" accept="image/*" hidden><button type="button" class="btn" id="rb-sk">${ic('note', { size: 18 })}Dessiner</button><span class="mut" id="rb-fn"></span></div><div id="rb-pad"></div></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="btn" for="rb-f" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">${ic('upload', { size: 18 })}Joindre une image</label><input type="file" id="rb-f" accept="image/*" hidden><button type="button" class="btn" id="rb-sk">${ic('note', { size: 18 })}Dessiner</button><span class="mut" id="rb-fn"></span></div><div id="rb-pad"></div></div>
     <div class="setrow"><label class="lb row" style="gap:10px;align-items:center"><input type="checkbox" id="rb-t" checked style="width:22px;height:22px;flex:none">Joindre les informations techniques</label>
       <p class="desc">Appareil, navigateur, taille d'écran, version, réglages d'affichage, fluidité mesurée et les 20 dernières erreurs. Aucun contenu de QCM.</p><details><summary class="linkbtn">Voir ce qui sera joint</summary><pre class="techpre" id="rb-tp"></pre></details></div>
     <div class="setrow"><p class="koc" id="rb-err" role="alert" hidden></p><button type="button" class="btn pri big block brk" id="rb-go">${ic('flag', { size: 18 })}Enregistrer le signalement</button></div></section>
@@ -211,8 +211,8 @@ function listBody() {
   if (!rows.length) return head + `<div class="setrow"><p class="mut" style="margin:0">${all.length ? 'Aucun signalement dans ce filtre.' : "Rien pour l'instant. Le drapeau à côté de chaque QCM sert à signaler une erreur."}</p></div>`;
   return head + rows.map(r => {
     const it = r.k === 'q' ? C.S.byId.get(r.q) : null;
-    const title = r.k === 'q' ? `${esc(it ? short(it.q, 70) : r.q)}` : `${esc(BUG_CATS.find(c => c[0] === r.cat)?.[1] || 'Bug')} · ${esc(short(r.d, 70))}`;
-    const sub = r.k === 'q' ? r.w.map(w => REASONS.find(x => x[0] === w)?.[1] || w).join(', ') + (r.p.length ? ' · ' + r.p.join(' ') : '') : esc(r.sev) + (r.e && r.e.length ? ` · ${r.e.length} erreur${r.e.length > 1 ? 's' : ''} jointe${r.e.length > 1 ? 's' : ''}` : '');
+    const title = r.k === 'q' ? `${esc(it ? short(it.q, 70) : r.q)}` : `${esc(BUG_CATS.find(c => c[0] === r.cat)?.[1] || 'Bug')} · ${esc(short(r.d || '', 70))}`;
+    const sub = r.k === 'q' ? esc((Array.isArray(r.w) ? r.w : []).map(w => REASONS.find(x => x[0] === w)?.[1] || w).join(', ')) + (Array.isArray(r.p) && r.p.length ? ' · ' + esc(r.p.join(' ')) : '') : esc(r.sev) + (r.e && r.e.length ? ` · ${r.e.length} erreur${r.e.length > 1 ? 's' : ''} jointe${r.e.length > 1 ? 's' : ''}` : '');
     return `<div class="setrow rrow"><div class="row between" style="gap:10px;align-items:flex-start"><div><b>${ic(r.k === 'q' ? 'flag' : 'bug', { size: 16 })} ${title}</b><br><small class="mut">${fmtD(r.t)} · ${sub}${r.n ? ' · « ' + esc(short(r.n, 80)) + ' »' : ''}${r.sk ? ' · croquis' : ''}</small></div>
       <div class="row" style="gap:8px;flex:none"><select data-st="${esc(r.i)}" aria-label="Statut">${STATUS.map(([k, l]) => `<option value="${k}" ${r.s === k ? 'selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="btn" data-del="${esc(r.i)}" aria-label="Supprimer">${ic('trash', { size: 18 })}</button></div></div></div>`;
   }).join('');
@@ -235,7 +235,7 @@ export function bindSettings(root) {
   let cat = 'bug', sev = 'gênant', pad = null, shot = null;
   C.bindSeg(root.querySelector('#rb-cat'), x => { cat = x; }); C.bindSeg(root.querySelector('#rb-sev'), x => { sev = x; });
   root.querySelector('#rb-sk').onclick = e => { if (!pad) { pad = sketchPad(root.querySelector('#rb-pad')); e.currentTarget.hidden = true; } };
-  root.querySelector('#rb-f').onchange = async e => { const f = e.target.files[0]; if (!f) return; shot = await shrinkImage(f); root.querySelector('#rb-fn').textContent = shot ? f.name : "Image illisible."; };
+  root.querySelector('#rb-f').onchange = async e => { const f = e.target.files[0]; if (!f) return; shot = await shrinkImage(f); e.target.value = ''; root.querySelector('#rb-fn').textContent = shot ? f.name : "Image illisible."; };
   root.querySelector('#rb-go').onclick = async () => {
     const withTech = root.querySelector('#rb-t').checked, sketch = (pad && pad.getURL()) || shot;
     const r = makeBugReport({ cat, sev, desc: root.querySelector('#rb-d').value, steps: root.querySelector('#rb-s').value, sketch }, withTech ? { ...techInfo(), fps: SET.fps || null } : null, withTech ? errors() : []);

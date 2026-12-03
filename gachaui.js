@@ -35,6 +35,7 @@ function reveal(rec, fresh) {
   el.innerHTML = `<div class="gov-card"><div class="gov-machine shake" id="gov-m" style="--col:${col}"><span class="gov-cap"></span></div><h2 id="gov-t">Tirage en cours…</h2><div class="gov-grid ${items.length > 1 ? 'ten' : ''}" id="gov-g" aria-live="polite"></div>
     <div class="row" style="gap:10px;justify-content:center"><button type="button" class="btn" id="gov-skip" hidden>Tout révéler</button><button type="button" class="btn pri big" id="gov-ok" hidden>Super !</button></div></div>`;
   document.body.appendChild(el);
+  el.tabIndex = -1; el.focus({ preventScroll: true }); // le focus quitte « Tirer » : Entrée ne relance pas un tirage payant derrière
   const $ = s => el.querySelector(s), grid = $('#gov-g'); let opened = 0;
   // Équiper tout de suite l'objet gagné (thème, accessoire du doudou, cadre, titre, effet, son). Un objet déjà équipé peut être retiré (retour au réglage par défaut).
   const EQ = ['theme', 'acc', 'frame', 'title', 'fx', 'sound'], canEq = it => EQ.includes(it.kind), eqOn = it => { try { return !!Shop.isEquipped(it); } catch (e) { return false; } };

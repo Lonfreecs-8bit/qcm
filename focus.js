@@ -27,11 +27,14 @@ async function tick() {
 }
 async function finish() {
   const st = K.st, wasWork = st.phase === 'work';
+  if (st.finishing) return; st.finishing = true; // deux « tick » simultanés (minuterie + retour sur l'onglet) ne terminent la session qu'une fois
   if (wasWork) {
     const log = (await C.DB.kvGet('focusLog')) || [];
-    log.push({ start: st.startedAt, end: st.endAt, mins: st.mins }); await C.DB.kvSet('focusLog', log.slice(-2000));
+    // « Terminer maintenant » : on ne crédite que le temps réellement passé, pas la durée prévue.
+    const mins = st.skipped ? Math.min(st.mins, Math.max(0, Math.round((st.endAt - st.startedAt) / 60000))) : st.mins;
+    if (mins >= 1) { log.push({ start: st.startedAt, end: st.endAt, mins }); await C.DB.kvSet('focusLog', log.slice(-2000)); }
     const n = (st.n || 0) + 1; K.st = { phase: null, n, next: n % 4 === 0 ? 'long' : 'break' };
-    C.onDone && C.onDone({ type: 'work', mins: st.mins, n });
+    C.onDone && C.onDone({ type: 'work', mins, n });
   } else { K.st = { phase: null, n: st.n || 0, next: 'work' }; C.onDone && C.onDone({ type: 'break' }); }
   await persist(); clearInterval(K.timer); K.timer = 0;
 }
@@ -78,7 +81,7 @@ export function bindPanel(root, rerender) {
   root.querySelectorAll('[data-f]').forEach(b => b.onclick = async () => {
     const f = b.dataset.f;
     if (f === 'pause') await pause(); else if (f === 'resume') await resume(); else if (f === 'stop') await stop();
-    else if (f === 'skip') { if (K.st) { K.st.endAt = Date.now(); K.st.paused = false; await tick(); } }
+    else if (f === 'skip') { if (K.st) { K.st.endAt = Date.now(); K.st.paused = false; K.st.skipped = true; await tick(); } }
     else await start(f);
     rerender();
   });

@@ -19,7 +19,8 @@ export function decodeGif(bytes, lift = false) {
     } else if (t === 0x2C) { // image
       const ix = u16(), iy = u16(), iw = u16(), ih = u16(), f = b[p++], lpal = f & 0x80 ? readPal(2 << (f & 7)) : null, pal = lpal || gpal, interlaced = !!(f & 0x40);
       if (!pal) throw new Error('GIF sans palette.');
-      const minCode = b[p++], chunks = []; while (b[p]) { chunks.push(b.subarray(p + 1, p + 1 + b[p])); p += b[p] + 1; } p++;
+      const minCode = b[p++], chunks = []; if (minCode < 2 || minCode > 8) throw new Error('GIF invalide.'); // hors norme : le décodage ne terminerait pas
+       while (b[p]) { chunks.push(b.subarray(p + 1, p + 1 + b[p])); p += b[p] + 1; } p++;
       const data = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0)); let o = 0; for (const c of chunks) { data.set(c, o); o += c.length; }
       const pixels = lzw(data, minCode, iw * ih);
       if (prev && prev.disposal === 3 && prev.snap) canvas.set(prev.snap); // restaurer l'état précédent

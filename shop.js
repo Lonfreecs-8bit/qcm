@@ -81,11 +81,13 @@ export async function syncMarket(bought, sales) {
 // Aperçu de 15 s d'un thème du groupe (données reçues du serveur) ; onBuy lance l'achat.
 export function previewCustom(c, o) {
   endPreview(false); K.preview = { custom: c }; K.pvEnd = Date.now() + PREVIEW_S * 1000; C.applyPrefs();
+  let made = null; // le bandeau n'est construit qu'une fois : ensuite seul le décompte change (focus et clics préservés)
   const draw = () => {
     const left = Math.max(0, Math.ceil((K.pvEnd - Date.now()) / 1000)); if (!left) return endPreview();
+    const sec = made && made.isConnected && made.querySelector('.pv-s'); if (sec) { sec.textContent = left + ' s'; return; }
     const b = banner(`<span class="pv-t">${C.ic('eye', { size: 20 })}<span>Aperçu : <b>${C.esc(o.name)}</b></span><span class="num pv-s">${left} s</span></span>
       <span class="pv-a">${o.owned ? '' : `<button type="button" class="btn pri" data-pv="buy">${C.ic('coin', { size: 18 })}<span class="num">${o.price}</span></button>`}<button type="button" class="btn" data-pv="end">Fermer</button></span>`);
-    b.onclick = e => { const a = e.target.closest('[data-pv]'); if (!a) return; if (a.dataset.pv === 'end') endPreview(); else { endPreview(false); o.onBuy(); } };
+    made = b; b.onclick = e => { const a = e.target.closest('[data-pv]'); if (!a) return; if (a.dataset.pv === 'end') endPreview(); else { endPreview(false); o.onBuy(); } };
   };
   draw(); K.pvTimer = setInterval(draw, 500);
 }
@@ -138,9 +140,10 @@ export function startPreview(id) {
   const draw = () => {
     const left = Math.max(0, Math.ceil((K.pvEnd - Date.now()) / 1000));
     if (!left) return endPreview();
+    const sec = made && made.isConnected && made.querySelector('.pv-s'); if (sec) { sec.textContent = left + ' s'; return; }
     const b = banner(`<span class="pv-t">${C.ic('eye', { size: 20 })}<span>Aperçu : <b>${C.esc(t.name)}</b></span><span class="num pv-s">${left} s</span></span>
       <span class="pv-a">${owns(id) ? `<button type="button" class="btn pri" data-pv="use">Utiliser</button>` : `<button type="button" class="btn pri" data-pv="buy">${C.ic('coin', { size: 18 })}<span class="num">${t.price}</span></button>`}<button type="button" class="btn" data-pv="end">Annuler</button></span>`);
-    b.onclick = e => { const a = e.target.closest('[data-pv]'); if (!a) return; if (a.dataset.pv === 'end') endPreview(); else if (a.dataset.pv === 'use') { endPreview(false); useSkin(id); } else purchase(id, true); };
+    made = b; b.onclick = e => { const a = e.target.closest('[data-pv]'); if (!a) return; if (a.dataset.pv === 'end') endPreview(); else if (a.dataset.pv === 'use') { endPreview(false); useSkin(id); } else purchase(id, true); };
   };
   draw(); K.pvTimer = setInterval(draw, 500);
 }
@@ -152,7 +155,7 @@ export function endPreview(reapply = true) {
 // Aperçu interrompu : début d'une question ou d'un examen, app en arrière-plan, sortie de l'éditeur.
 export function onRoute(view) {
   if (view === 'q') endPreview();
-  if (K.editing && view !== 'shop') { K.editing = null; endPreview(); }
+  if (K.editing && view !== 'shop') { Studio.stopPlay(); K.editing = null; endPreview(); }
   BG.setDim(view === 'q'); Layers.setDim(view === 'q');
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && K.preview && !K.editing) endPreview(); });
@@ -285,7 +288,7 @@ function renderShop() {
     <div class="shopgrid">${list.map(card).join('')}${showEditor ? card({ ...T.EDITOR, tier: 'tool' }) : ''}</div>
     ${owns('editor') ? `<div class="sech"><h2>Mes thèmes</h2><button type="button" class="btn" data-new>${ic('plus', { size: 18 })}Créer</button></div>
       <div class="shopgrid">${K.custom.map(c => { const d = T.paletteOf(c), p = d[m], act = cur === c.id && !K.preview;
-        return `<article class="thc ${act ? 'act' : ''}"><div class="th-mock" style="--b:${p.bg};--s:${p.s1};--a:${p.acc};--t:${p.tx}${c.image ? `;background-image:url('${c.image}');background-size:cover` : ''}">${c.scene && !c.image ? `<canvas data-scene="${c.scene}"></canvas>` : ''}<i></i><b></b><u></u></div>
+        return `<article class="thc ${act ? 'act' : ''}"><div class="th-mock" style="--b:${p.bg};--s:${p.s1};--a:${p.acc};--t:${p.tx}${c.image ? `;background-image:url('${C.esc(c.image)}');background-size:cover` : ''}">${c.scene && !c.image ? `<canvas data-scene="${c.scene}"></canvas>` : ''}<i></i><b></b><u></u></div>
           <div class="thb"><div class="thh"><b>${esc(c.name)}</b><span class="tier k">Perso</span></div>
           <div class="tha">${act ? '<span class="tag on">Actif</span>' : `<button type="button" class="btn pri" data-use="${c.id}">Utiliser</button>`}<button type="button" class="btn" data-edit="${c.id}">Modifier</button></div></div></article>`; }).join('') || '<p class="mut">Aucun thème perso pour l\'instant.</p>'}</div>` : ''}`;
   C.bindSeg(document.getElementById('shf'), f => { K.filter = f; renderShop(); });
@@ -370,7 +373,7 @@ function renderBase(box, top) {
       <div class="setrow" style="padding:0;border:0"><span class="lb2">Harmonies automatiques d'après le fond</span><div class="bcgrid" id="ce-harm" role="group" aria-label="Harmonies d'accent">${sugHarm(seed.bg, seed.acc).map((h, i) => `<button type="button" class="bcp" data-harm="${i}" title="${esc(h.name)}"><span class="bcsw"><i style="background:${h.barTrack}"></i><i style="background:${h.acc}"></i></span><span>${esc(h.name)}</span></button>`).join('')}</div></div>
       ${cm === 'light' && e.lt ? '<button type="button" class="btn" id="ce-ltauto" style="margin-top:8px">Clair calculé automatiquement</button>' : cm === 'light' ? '<p class="mut" style="margin:8px 0 0">Clair calculé automatiquement d\'après le sombre. Change une couleur pour le régler à la main.</p>' : ''}
       ${fixed ? `<p class="alert">L'accent a été ajusté pour que le texte reste lisible.</p>` : ''}
-      ${sugs ? `<p class="lb2" style="margin-top:14px">Palettes assorties à ton image <small class="mut">(sombre et clair, chacune calibrée)</small></p><div class="sugs">${sugs}</div>` : e.image ? '<p class="mut" style="margin-top:12px">Recherche des palettes assorties…</p>' : ''}</div>
+      ${sugs ? `<p class="lb2" style="margin-top:14px">Palettes assorties à ton image <small class="mut">(sombre et clair, chacune calibrée)</small></p><div class="sugs">${sugs}</div>` : e.image && !e.suggest ? '<p class="mut" style="margin-top:12px">Recherche des palettes assorties…</p>' : ''}</div>
     ${owned.length ? `<div class="setrow"><label class="lb" for="ce-from">Partir d'un thème que tu possèdes</label><p class="desc">Copie ses couleurs, son animation et son style, puis modifie ce que tu veux.</p><select id="ce-from"><option value="">Choisir…</option>${owned.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : ''}
     <div class="setrow"><label class="lb" for="ce-sc">Animation</label><p class="desc">${e.image ? 'Désactivée : une image de fond est choisie (retire l\'image pour utiliser une animation).' : scenes.length ? 'Les animations des thèmes que tu possèdes.' : 'Débloque un thème animé pour pouvoir utiliser son animation ici.'}</p>
       <select id="ce-sc" ${e.image ? 'disabled' : ''}><option value="">Aucune</option>${scenes.map(s => `<option value="${s.scene}" ${e.scene === s.scene ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -402,7 +405,7 @@ function renderBase(box, top) {
   };
   const noimg = $('#ce-noimg'); if (noimg) noimg.onclick = () => { snapHist(e); e.image = null; e.poster = null; e.suggest = null; live(); top(); };
   // Les suggestions ne disparaissent plus à la réouverture : on les recalcule d'après l'image enregistrée.
-  if (e.image && !e.suggest && !e._sugBusy) { e._sugBusy = true; suggestFromImage(e.image).then(sg => { e._sugBusy = false; if (K.editing === e) { e.suggest = sg; if ((e._tab || 'base') === 'base' && box.isConnected) top(); } }).catch(() => { e._sugBusy = false; e.suggest = []; }); }
+  if (e.image && !e.suggest && !e._sugBusy) { e._sugBusy = true; suggestFromImage(e.image).then(sg => { e._sugBusy = false; if (K.editing === e) { e.suggest = sg; if ((e._tab || 'base') === 'base' && box.isConnected) top(); } }).catch(() => { e._sugBusy = false; e.suggest = []; if (K.editing === e && (e._tab || 'base') === 'base' && box.isConnected) top(); }); }
   box.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const p = e.suggest[+b.dataset.sug]; snapHist(e); e.bg = p.bg; e.acc = p.acc; e.lt = p.lt ? { ...p.lt } : null; K.pmode = K.cm = K.cm || 'dark'; live(); top(); C.toast('Palette appliquée aux deux modes (sombre et clair)'); });
 }
 // Palettes d'une image déjà enregistrée : on la redécode réduite, comme à l'import.
@@ -414,6 +417,7 @@ async function pickLayerImage(e, idx, hooks) {
     const f = inp.files[0]; if (!f) { if (e.layers && e.layers[idx] && e.layers[idx].t === 'img' && !e.layers[idx].src) { e.layers.splice(idx, 1); if (!e.layers.length) e.layers = null; hooks.goto('layers'); } return; }
     try {
       const r = await readImage(f, false, K.admin === 2 ? Infinity : 8e5); if (!e.layers || !e.layers[idx]) return;
+      if (r.image.length > 4e6 && K.admin !== 2) throw new Error('image trop lourde'); // au-delà, le calque serait rejeté en silence à l'enregistrement
       e.layers[idx].src = r.image; if (r.image.length > 8e5 && K.admin !== 2) C.toast('Image lourde : utilisable pour toi, mais trop volumineuse pour la vente (800 Ko au plus).');
       hooks.live(); hooks.goto('layers');
     } catch (err) { console.error(err); C.toast('Image illisible ou trop lourde.'); }
@@ -442,7 +446,7 @@ function importTheme(e, hooks) {
 
 /* ---------- historique du brouillon : annuler / rétablir pour tout l'éditeur, brouillon enregistré tout seul ---------- */
 // Copie légère : les images (très longues chaînes) sont partagées, jamais recopiées.
-const cloneT = e => ({ ...e, layers: e.layers && e.layers.map(l => ({ ...l, c: Array.isArray(l.c) ? l.c.slice() : l.c, pal: l.pal && l.pal.slice(), fr: l.fr && l.fr.slice() })), ov: e.ov && JSON.parse(JSON.stringify(e.ov)), lt: e.lt && { ...e.lt }, shape: e.shape && { ...e.shape }, type: e.type && { ...e.type }, suggest: undefined, _sugBusy: undefined });
+const cloneT = e => ({ ...e, layers: e.layers && e.layers.map(l => ({ ...l, c: Array.isArray(l.c) ? l.c.slice() : l.c, pal: l.pal && l.pal.slice(), fr: l.fr && l.fr.slice(), _fr: undefined })), ov: e.ov && JSON.parse(JSON.stringify(e.ov)), lt: e.lt && { ...e.lt }, shape: e.shape && { ...e.shape }, type: e.type && { ...e.type }, suggest: undefined, _sugBusy: undefined });
 const lightKey = e => JSON.stringify(e, (k, v) => (typeof v === 'string' && v.length > 600 ? v.length + ':' + v.slice(-24) : k === 'suggest' || k === '_sugBusy' || k === '_tab' || k === '_dirty' ? undefined : v));
 function snapHist(e) { const H = K.hist || (K.hist = { list: [], pos: -1 }), k = lightKey(e), cur = H.list[H.pos]; if (cur && cur.k === k) return; H.list = H.list.slice(0, H.pos + 1); H.list.push({ k, t: cloneT(e) }); if (H.list.length > 40) H.list.shift(); H.pos = H.list.length - 1; }
 function markDirty(e) {

@@ -3,7 +3,7 @@
 // pour la part du bloc jamais vue, elle suit ta répartition « première rencontre » (premières réponses à un QCM).
 const SC = [1, 0.5, 0.2, 0];
 const rngOf = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const dist = arr => { const c = [0, 0, 0, 0]; for (const s of arr) c[Math.max(0, SC.indexOf(s))]++; return c; };
+const dist = arr => { const c = [0, 0, 0, 0]; for (const s of arr) c[SC.indexOf(s) >= 0 ? SC.indexOf(s) : s >= .75 ? 0 : s >= .35 ? 1 : s > .1 ? 2 : 3]++; return c; };
 // Lissage : on ajoute k réponses « fictives » réparties comme la référence, pour ne pas sur-réagir à peu de données.
 const smooth = (c, ref, k) => { const n = c.reduce((a, b) => a + b, 0), rn = ref.reduce((a, b) => a + b, 0) || 1; return c.map((x, i) => (x + k * ref[i] / rn) / (n + k)); };
 const draw = (p, r) => { let x = r(); for (let i = 0; i < 4; i++) { x -= p[i]; if (x <= 0) return SC[i]; } return 0; };
@@ -13,7 +13,7 @@ export function predict({ items, attempts, blocks, scorable = () => true, now = 
   const byId = new Map(items.map(i => [i.id, i])), from = now - days * 864e5;
   const recent = attempts.filter(a => a.ts >= from && typeof a.score === 'number' && byId.has(a.itemId));
   const total = Object.values(blocks).reduce((a, b) => a + b, 0);
-  if (recent.length < 100) return { ok: false, reason: `Encore ${100 - recent.length} réponses (sur les ${days} derniers jours) pour une prévision fiable.`, total };
+  if (recent.length < 100) return { ok: false, reason: `Encore ${100 - recent.length} réponse${100 - recent.length > 1 ? 's' : ''} (sur les ${days} derniers jours) pour une prévision fiable.`, total };
   // premières rencontres : la première réponse à chaque QCM
   const firstSeen = new Map(); for (const a of attempts.slice().sort((x, y) => x.ts - y.ts)) if (!firstSeen.has(a.itemId)) firstSeen.set(a.itemId, a.score);
   const global = dist(recent.map(a => a.score)), first = smooth(dist([...firstSeen.values()]), global, 10);

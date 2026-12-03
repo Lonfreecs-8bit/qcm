@@ -37,6 +37,7 @@ export function view(arg) {
   const input = box.querySelector('#gq'), res = box.querySelector('#gres'), main = box.querySelector('#gbody');
   input.oninput = () => { const q = input.value.trim(); if (!q) { res.innerHTML = ''; main.hidden = false; return; } main.hidden = true; res.innerHTML = resultsHTML(Guide.search(q), q) + missHTML(); };
   box.onclick = async e => {
+    if (!input.isConnected) return; // #view est permanent : hors du Guide, ce gestionnaire ne doit plus rien intercepter
     const go = e.target.closest('[data-go]'), op = e.target.closest('[data-open]'), cp = e.target.closest('[data-copy]'), tr = e.target.closest('[data-tour]'), ky = e.target.closest('[data-keys]');
     if (go) C.go(go.dataset.go); else if (op) C.go('guide/' + op.dataset.open);
     else if (cp) { const url = location.href.split('#')[0] + '#/guide/' + cp.dataset.copy; try { await navigator.clipboard.writeText(url); C.toast('Lien copié'); } catch (err) { C.toast(url); } }
@@ -51,7 +52,7 @@ export function runTour(name, force = false) {
   mark(name); let i = 0; const old = document.getElementById('tour'); if (old) old.remove();
   const el = document.createElement('div'); el.id = 'tour'; el.className = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Visite guidée'); document.body.appendChild(el);
   const end = () => { el.remove(); window.removeEventListener('resize', draw); document.removeEventListener('keydown', onKey, true); };
-  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); next(); } };
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); } else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('#tour button'))) { e.preventDefault(); e.stopPropagation(); next(); } };
   const next = () => { if (++i >= steps.length) end(); else draw(); };
   function draw() {
     const s = steps[i], t = document.querySelector(s.sel); if (!t) return end(); t.scrollIntoView({ block: 'center', behavior: 'instant' });

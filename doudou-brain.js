@@ -109,7 +109,7 @@ export function toneFor(em, ctx = {}) {
 // Bavardage : délai minimal entre deux messages spontanés (ms). Toucher Doudou répond toujours.
 export const TALK = { chatty: 20e3, normal: 60e3, quiet: 180e3, mute: Infinity };
 export const blankMemory = () => ({ seen: {}, texts: [], followed: {}, ignored: {}, journal: [], marks: {}, lastAuto: 0 });
-const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v[k] == null || v[k] === '' ? m : String(v[k])));
+const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v[k] == null || v[k] === '' ? m : String(v[k]))).replace(/(^|\D)([01]) jours\b/g, '$1$2 jour'); // « 1 jour », pas « 1 jours »
 const ok = s => !/\{\w+\}/.test(s); // une phrase dont une variable manque n'est pas proposée
 const fillNote = (s, v) => fill(s, v).replace(/\{\w+\}/g, ''); // dans une remarque du journal, une variable absente disparaît
 // Variables disponibles dans les phrases.

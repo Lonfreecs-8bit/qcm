@@ -104,6 +104,8 @@ async function apply(local, merged) {
   const ops = [], kvp = (key, val) => ops.push({ store: 'kv', put: val, key });
   const la = new Set(local.attempts.map(akey)), ma = new Set(merged.attempts.map(akey));
   let changed = false, attemptsChanged = false;
+  // Une réponse donnée pendant la synchro (après la lecture de « local ») ne doit pas être effacée par la réécriture ci-dessous.
+  for (const a of await DB.getAll('attempts')) if (!la.has(akey(a)) && !ma.has(akey(a))) { merged.attempts.push(a); ma.add(akey(a)); }
   if (merged.attempts.length !== local.attempts.length || merged.attempts.some(a => !la.has(akey(a))) || local.attempts.some(a => !ma.has(akey(a)))) {
     ops.push({ store: 'attempts', clear: true }); merged.attempts.forEach(a => ops.push({ store: 'attempts', put: a })); attemptsChanged = changed = true;
   }

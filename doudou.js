@@ -49,7 +49,7 @@ export function draw(g, st) {
   // pieds et bras
   if (stage >= 1) { rect(cx - 5, hh - 1, 3, 2, PAL.out); rect(cx + 2, hh - 1, 3, 2, PAL.out); }
   const armY = Math.round(hh * 0.5);
-  if (stage >= 2) { rect(-2, armY, 3, 2, PAL.out); rect(size - 1, armY, 3, 2, PAL.out); px(-1, armY, BODY); px(size, armY, PAL.body); }
+  if (stage >= 2) { rect(-2, armY, 3, 2, PAL.out); rect(size - 1, armY, 3, 2, PAL.out); px(-1, armY, BODY); px(size, armY, BODY); }
   // corps
   for (let y = 0; y < hh; y++) for (let x = 0; x < size; x++) {
     if (!mask[y][x]) continue;
@@ -274,6 +274,7 @@ function frame(now) {
 }
 export function react(kind) {
   if (!F.el || F.el.hidden) return;
+  if (C.reduced()) { if (kind === 'party') { F.party = Date.now() + 8000; refresh(); } return; } // animations réduites : pas de cœurs ni de secousse, qui resteraient figés à l'écran
   F.ev = { kind, t0: performance.now() };
   if (kind === 'perfect' || kind === 'tap') for (let i = 0; i < (kind === 'tap' ? 3 : 5); i++) F.hearts.push({ x: 12 + i * 4, y: 10, t0: performance.now() + i * 70 });
   if (kind === 'party') { F.party = Date.now() + 8000; refresh(); }
@@ -289,8 +290,8 @@ export function say(text, ms = 3800, act = null) {
     btn.onclick = e => { e.stopPropagation(); F.mem = Brain.feedback(F.mem, act, true); F.pending = null; memSave(); hide(); C.doAction(act); };
     b.appendChild(btn); F.pending = act;
   }
-  b.hidden = false; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
-  const hide = () => { clearTimeout(F.bubbleT); b.classList.remove('on'); setTimeout(() => { b.hidden = true; }, 250); };
+  clearTimeout(F.hideT); b.hidden = false; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
+  const hide = () => { clearTimeout(F.bubbleT); b.classList.remove('on'); clearTimeout(F.hideT); F.hideT = setTimeout(() => { b.hidden = true; }, 250); };
   clearTimeout(F.bubbleT); F.bubbleT = setTimeout(() => { if (F.pending === act && act) { F.mem = Brain.feedback(F.mem, act, false); F.pending = null; memSave(); } hide(); }, ms);
 }
 // Réaction à une réponse : animation tout de suite, et peut-être un mot (selon le bavardage). ev : { conf, ch, chName }.

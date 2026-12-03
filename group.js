@@ -12,6 +12,7 @@ const G = { gen: 0, timers: [], cd: 0, vis: null, unsub: null, stats: null, stat
 
 export function stopGroup() {
   G.gen++;
+  if (G.netSync) { window.removeEventListener('online', G.netSync); window.removeEventListener('offline', G.netSync); G.netSync = null; }
   G.timers.forEach(t => { clearInterval(t); clearTimeout(t); }); G.timers = [];
   clearInterval(G.cd); G.cd = 0;
   if (G.unsub) { G.unsub(); G.unsub = null; }
@@ -79,7 +80,8 @@ function renderJoin(arg) {
   const gen = G.gen, off = C.$('#g-off');
   C.$('#jr-go').onclick = async () => { try { await Cloud.rescueUse(C.$('#jr').value); C.toast('Place retrouvée : bienvenue de nouveau'); C.go('group'); } catch (er) { C.toast(er && er.code === 'not_ready' ? 'Ce code n\'est pas encore utilisable (délai de 24 heures).' : er && er.code === 'bad_code' ? 'Code invalide, utilisé ou expiré.' : errMsg(er)); } };
   const sync = () => { if (G.gen === gen && off) off.hidden = navigator.onLine; };
-  window.addEventListener('online', sync, { once: true }); window.addEventListener('offline', sync, { once: true });
+  if (G.netSync) { window.removeEventListener('online', G.netSync); window.removeEventListener('offline', G.netSync); }
+  G.netSync = sync; window.addEventListener('online', sync); window.addEventListener('offline', sync);
   DB.kvGet('cloudPseudo').then(p => { if (p && G.gen === gen) for (const id of ['jp', 'cp']) { const i = C.$('#' + id); if (i && !i.value) i.value = p; } }).catch(() => { /* base pas encore ouverte : pseudo non prérempli */ })
   const done = async msg => { C.toast(msg); C.go('group'); };
   C.$('#join').onclick = e => withBusy(e.currentTarget, async () => {
@@ -216,7 +218,7 @@ function renderBoard() {
     ${G.stale ? `<p class="mut" style="padding:10px 22px;font-size:16px">Dernière mise à jour ${G.statsAt ? ago(G.statsAt) : 'inconnue'}.</p>` : ''}`;
   const sg = el.querySelector('.seg');
   sg.onclick = e => { const b = e.target.closest('button'); if (b) { G.period = b.dataset.v; renderBoard(); } };
-  el.querySelectorAll('.tr[data-id]').forEach(r => { const pick = () => { G.sel = r.dataset.id; renderDetail(); const d = C.$('#g-detail'); if (d && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }; r.onclick = pick; r.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pick(); } }; });
+  el.querySelectorAll('.tr[data-id]').forEach(r => { const pick = () => { G.sel = r.dataset.id; renderDetail(); const d = C.$('#g-detail'); if (d && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }; r.onclick = pick; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } }; });
 }
 
 function tabSeg() {

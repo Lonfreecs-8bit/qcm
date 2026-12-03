@@ -7,7 +7,7 @@ import * as Doudou from './doudou.js';
 let C = null;
 export const init = ctx => { C = ctx; };
 const P = { me: null, cache: null, edit: null };
-const DATA = /^data:image\/(png|jpeg|gif|webp);base64,/;
+const DATA = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/; // ancré : rien d'autre que du base64, la valeur finit dans du HTML
 export const LIMITS = { pfp: 450e3, banner: 1.1e6, statusImg: 550e3 }; // en caractères (data URL)
 export const DEFAULT = { name: '', color: '#6FD3FF', pfp: null, banner: null, grad: ['#6FD3FF', '#B9A4FF'], status: { kind: 'text', text: '', emoji: '', img: null }, frame: null, title: null, ts: 0 };
 // Nettoyage : jamais de valeur inattendue (venue d'un fichier ou du serveur) affichée.
