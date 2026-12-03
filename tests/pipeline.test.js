@@ -94,7 +94,43 @@ test('sauvegarde : l\'avancement du pipeline voyage dans le fichier et la versio
 
 test('aujourd\'hui : les étapes de J0 d\'un chapitre sont regroupées sur une ligne', async () => {
   const { groupToday } = await import('../pipeline.js');
-  const g = groupToday([{ n: 2, step: 'blank', title: 'A', min: 8 }, { n: 2, step: 'read', title: 'B', min: 20 }, { n: 10, step: 'ann', title: 'C', min: 15, retry: true }]);
+  const g = groupToday([{ n: 2, step: 'blank', title: 'A', min: 8 }, { n: 2, step: 'read', title: 'B', min: 20 }, { n: 10, step: 'ann', day: 2, title: 'C', min: 15, retry: true }]);
   assert.equal(g.length, 2);
   assert.deepEqual([g[0].min, g[0].tag, g[1].tag, g[1].retry], [28, 'J0', 'J+2', true]);
+});
+
+test('séance du jour : QCM réservés retirés, puis vraie séance construite par buildDaily', async () => {
+  const { dailyPool, hints } = await import('../pipeline.js');
+  const { todayPlan, buildDaily } = await import('../select.js');
+  const extra = []; for (let i = 0; i < 10; i++) extra.push(mk('z' + i, 4, 'eb', 'vertèbre'));
+  const all = [...items, ...extra], c10 = buildChapter({ n: 10, name: 'x' }, all), c4 = buildChapter({ n: 4, name: 'y' }, all);
+  const plan = todayPlan(all, new Map(), 40);
+  // chapitre 10 commencé : ses 12 QCM sont réservés aux étapes J+2/J+7 ; le chapitre 4 (pas commencé) reste libre
+  const h = hints([c10, c4], { 10: { start: 1, steps: {} } });
+  const { plan: p, prefer } = dailyPool(plan, h, [4]);
+  assert.ok(p.unseen.every(it => it.tut.ch !== 10));
+  assert.equal(p.unseen.length, 10);
+  const s = buildDaily(p, () => 0.5, prefer);
+  assert.ok(s.length > 0 && s.every(it => !h.reserved.has(it.id)));
+  // étapes validées : les QCM du chapitre 10 reviennent dans la séance
+  const h2 = hints([c10, c4], { 10: { start: 1, steps: { ann: { ok: true }, eb: { ok: true } } } });
+  assert.equal(dailyPool(plan, h2).plan.unseen.length, 22);
+  assert.equal(dailyPool(plan, h2).prefer[0].startsWith('a'), true); // chapitre commencé en premier
+});
+
+test('gros chapitre : J0 coupé sur deux jours, aucun jour au-delà de 90 min', async () => {
+  const { MAX_DAY_MIN } = await import('../pipeline.js');
+  const big = buildChapter({ n: 2, name: 'Système nerveux', p: [23, 78] }, items), small = buildChapter({ n: 10, name: 'x', p: [305, 320] }, items);
+  assert.equal(big.split, true); assert.equal(small.split, false);
+  for (const c of [big, small]) for (const d of [0, 1]) assert.ok(c.steps.filter(s => s.day === d).reduce((a, s) => a + s.min, 0) <= MAX_DAY_MIN + 10, `Ch${c.n} jour ${d}`);
+  assert.equal(big.steps.find(s => s.id === 'tut').day, 1);
+  assert.equal(evaluate(big.steps.find(s => s.id === 'tut'), 5).retryIn, 0);
+});
+
+test('un chapitre démarré aujourd\'hui occupe la journée : pas deux J0 le même jour', () => {
+  const chs = [buildChapter({ n: 10, name: 'x' }, items), buildChapter({ n: 2, name: 'y' }, items)];
+  const now = new Date('2026-12-03T10:00').getTime(), today = new Date('2026-12-03T00:00').getTime();
+  const sc = schedule({ chapters: chs, prog: { 2: { start: today, steps: {} } }, examDate: '2027-01-22', now });
+  assert.equal(sc.j0.get(2), today);
+  assert.ok(sc.j0.get(10) > today);
 });

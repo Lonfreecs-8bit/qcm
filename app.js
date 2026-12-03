@@ -657,9 +657,7 @@ async function startDaily(plan) {
   let p = plan, prefer = null;
   try {
     const h = await Pipe.dailyHints(), pl = await Plan.current();
-    p = { ...plan, unseen: plan.unseen.filter(it => !h.reserved.has(it.id)) };
-    const order = [...h.order, ...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))], rank = new Map(); order.forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
-    prefer = p.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id);
+    ({ plan: p, prefer } = Pipe.dailyPool(plan, h, [...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))]));
   } catch (e) { console.error(e); }
   startSession('daily', buildDaily(p, Math.random, prefer), 'home', 'Séance du jour');
 }

@@ -4,6 +4,7 @@
 const DAY = 864e5;
 export const REVISION_DAYS = 14; // arrêt des nouveaux chapitres 2 semaines avant le concours (examens blancs complets)
 export const PASS = 0.8;
+export const MAX_DAY_MIN = 90; // au-delà, le J0 d'un chapitre est coupé sur deux jours
 const sod = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); };
 const scorable = it => Array.isArray(it.key) && !(it.flags || []).includes('image');
@@ -89,7 +90,10 @@ export function buildChapter(ch, items) {
       : { id: 'eb', day: 7, kind: 'self', title: 'Carte blanche à J+7', min: 10, max: nn,
           action: 'Recommence la carte blanche de l\'étape 1, sans rien ouvrir.', pass: `au moins ${Math.ceil(nn * PASS)} notions sur ${nn}`, fail: 'Repasse les cartes Anki du chapitre.' },
   ];
-  return { n: ch.n, name: ch.name, pages: pg, weight: all.length, notions, steps, total: steps.reduce((s, x) => s + x.min, 0) };
+  // gros chapitre : si le J0 dépasse 90 min, le rappel actif, Anki et les QCM du TutAnat passent au lendemain (J+1)
+  const j0min = steps.filter(s => s.day === 0).reduce((a, s) => a + s.min, 0);
+  if (j0min > MAX_DAY_MIN) for (const s of steps) if (['recall', 'anki', 'tut'].includes(s.id)) s.day = 1;
+  return { n: ch.n, name: ch.name, pages: pg, weight: all.length, notions, steps, split: j0min > MAX_DAY_MIN, total: steps.reduce((s, x) => s + x.min, 0) };
 }
 
 /* ---------- évaluation ---------- */
@@ -98,7 +102,7 @@ export function evaluate(step, value) {
   if (step.kind === 'gift') return { ok: true, retryIn: 0 };
   const r = step.kind === 'app' ? value : step.kind === 'pct' ? value / 100 : step.max ? value / step.max : value;
   const ok = step.invert ? r < 0.2 : r >= PASS;
-  return { ok, ratio: r, retryIn: ok ? 0 : step.day === 0 ? 0 : 2 };
+  return { ok, ratio: r, retryIn: ok ? 0 : step.day <= 1 ? 0 : 2 };
 }
 
 /* ---------- planification ---------- */
@@ -108,7 +112,9 @@ export function evaluate(step, value) {
 export function schedule({ chapters, prog = {}, examDate, rest = [], order = [], skip = [], now = Date.now() }) {
   const today = sod(now), exam = sod(new Date(examDate + 'T00:00:00').getTime()), stop = addDays(exam, -REVISION_DAYS);
   const R = new Set(rest), lastJ0 = addDays(stop, -7);
-  const days = []; for (let t = today; t <= lastJ0; t = addDays(t, 1)) if (!R.has(new Date(t).getDay())) days.push(t);
+  // un chapitre déjà démarré aujourd'hui occupe la journée : le suivant commence demain
+  const busy = new Set(Object.values(prog).filter(r => r && r.start).map(r => sod(r.start)));
+  const days = []; for (let t = today; t <= lastJ0; t = addDays(t, 1)) if (!R.has(new Date(t).getDay()) && !busy.has(t)) days.push(t);
   const sk = new Set(skip), pos = new Map(order.map((n, i) => [n, i]));
   chapters = chapters.filter(c => !sk.has(c.n) || (prog[c.n] && prog[c.n].start));
   const todo = chapters.filter(c => !prog[c.n] || !prog[c.n].start).sort((a, b) => (pos.has(a.n) && pos.has(b.n) ? pos.get(a.n) - pos.get(b.n) : pos.has(a.n) ? -1 : pos.has(b.n) ? 1 : b.weight - a.weight || a.n - b.n));
@@ -124,12 +130,12 @@ export function schedule({ chapters, prog = {}, examDate, rest = [], order = [],
       const rec = st[s.id];
       if (rec && rec.ok) continue;
       const due = rec && rec.due ? sod(rec.due) : addDays(start, s.day);
-      tasks.push({ n: c.n, step: s.id, due, title: s.title, min: s.min, retry: !!(rec && !rec.ok) });
+      tasks.push({ n: c.n, step: s.id, day: s.day, due, title: s.title, min: s.min, retry: !!(rec && !rec.ok) });
     }
   }
   const dueNow = tasks.filter(t => t.due <= today);
   // chapitre du jour : le premier dont il reste une étape de J0 ; le reste du jour = rappels (J+2, J+7, reprises)
-  const firstOpen = dueNow.find(t => t.due <= today && c0(chapters, t).day === 0);
+  const firstOpen = dueNow.find(t => t.due <= today && c0(chapters, t).day <= 1);
   return { chapters, j0, perDay, tasks, today: dueNow, focus: firstOpen ? firstOpen.n : null, stop, late: !!todo.length && !days.length,
     minutes: dueNow.reduce((s, t) => s + t.min, 0) };
 }
@@ -167,6 +173,13 @@ export function hints(chs, prog = {}) {
   }
   return { reserved, order: started.sort((a, b) => a.t - b.t).map(x => x.n) };
 }
+// Séance du jour : retire les QCM réservés et classe les nouveaux QCM (chapitres du pipeline d'abord, puis l'ordre du planning).
+export function dailyPool(plan, h, planOrder = []) {
+  const p = { ...plan, unseen: plan.unseen.filter(it => !h.reserved.has(it.id)) };
+  const rank = new Map(); [...h.order, ...planOrder].forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
+  const prefer = p.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id);
+  return { plan: p, prefer };
+}
 export async function dailyHints() { const { chs, p } = await current(); return hints(chs, p.chapters); }
 export async function focus() { if (!C || !C.S.items.length) return null; const { sch } = await current(); return sch.focus; }
 
@@ -202,7 +215,7 @@ export async function view(arg) {
       ${chs.slice().sort((a, b) => b.weight - a.weight).map(c => { const pr = progressOf(c, p.chapters[c.n]);
         return `<a class="prow ${pr.pct === 100 ? 'done' : ''}" href="#/pipe/${c.n}"><span class="grow"><b>Ch${c.n}, ${esc(c.name)}</b><small class="num">${c.weight} QCM tombés · ${p.chapters[c.n] && p.chapters[c.n].start ? `commencé · ${pr.done - 1}/${pr.total - 1} étapes` : 'J0 ' + fmtD(sch.j0.get(c.n))}</small></span>${ic('chev', { size: 18 })}</a>`; }).join('')}</div></section></div>`;
 }
-const shortT = t => t.step === 'ann' ? 'J+2' : t.step === 'eb' ? 'J+7' : 'J0';
+const shortT = t => (t.day ? 'J+' + t.day : 'J0');
 // une ligne par chapitre et par type de jour (les étapes de J0 d'un même chapitre sont regroupées)
 export function groupToday(tasks) {
   const m = new Map();
