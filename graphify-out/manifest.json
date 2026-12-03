@@ -634,5 +634,23 @@
     "seen": 1796275829.7623324,
     "ast_hash": "05f195accbf6f07c795a9bc3a722c01a",
     "semantic_hash": ""
+  },
+  ".claude/settings.json": {
+    "mtime": 1796275842.3263235,
+    "seen": 1796276064.364917,
+    "ast_hash": "acd227e338c191e7f4de125904d4db81",
+    "semantic_hash": ""
+  },
+  "supabase/schema.sql": {
+    "mtime": 1796275810.4648137,
+    "seen": 1796276064.3649936,
+    "ast_hash": "8996ab22d015c9b55c35807fe69c6cb3",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1796275842.3260224,
+    "seen": 1796276064.3650262,
+    "ast_hash": "dfe5fa7939121e96d61b54077cc9ab84",
+    "semantic_hash": ""
   }
 }
