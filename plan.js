@@ -10,7 +10,9 @@ export const dkey = t => { const d = new Date(t); return `${d.getFullYear()}-${S
 // chapters : [{ n, name }] dans l'ordre du TutAnat ; items : QCM notés ; stats : Map id → état.
 export function buildPlan({ chapters, items, stats, examDate, cfg = {}, now = Date.now() }) {
   const today = sod(now), exam = sod(new Date(examDate + 'T00:00:00').getTime());
-  const all = chapters.map(c => c.n), order = [...(cfg.order || []).filter(n => all.includes(n)), ...all.filter(n => !(cfg.order || []).includes(n))];
+  const weight = new Map(); for (const it of items) { const c = it.tut && it.tut.ch; if (c) weight.set(c, (weight.get(c) || 0) + 1); }
+  // par défaut : les chapitres les plus tombés d'abord (même ordre que le Pipeline)
+  const all = chapters.map(c => c.n).sort((a, b) => (weight.get(b) || 0) - (weight.get(a) || 0) || a - b), order = [...(cfg.order || []).filter(n => all.includes(n)), ...all.filter(n => !(cfg.order || []).includes(n))];
   const done = new Set(cfg.done || []), skip = new Set(cfg.skip || []), rest = new Set(cfg.rest || []);
   const left = new Map(), size = new Map();
   for (const it of items) { const c = it.tut && it.tut.ch; if (!c) continue; size.set(c, (size.get(c) || 0) + 1); if (!stats.has(it.id)) left.set(c, (left.get(c) || 0) + 1); }
@@ -80,7 +82,7 @@ export async function viewPlan() {
   const c = await cfg(), p = await current(); if (document.body.dataset.route !== 'plan') return;
   const next14 = p.days.slice(0, 14);
   const order = p.order;
-  v.innerHTML = `<div class="page wide"><h1>Planning</h1><p class="sub num">${p.totalLeft} QCM jamais vus dans les chapitres prévus · ${p.perDay ? `≈ ${p.perDay} par jour de travail` : ''} · révision générale à partir du ${fmtD(p.studyEnd)}</p>
+  v.innerHTML = `<div class="page wide"><h1>Planning</h1><p class="sub num"><a href="#/pipe">Le Pipeline</a> suit le même ordre de chapitres et les mêmes jours de repos. ${p.totalLeft} QCM jamais vus dans les chapitres prévus · ${p.perDay ? `≈ ${p.perDay} par jour de travail` : ''} · révision générale à partir du ${fmtD(p.studyEnd)}</p>
     ${statusTxt(p) ? `<p class="pill ${p.status && p.status.diff < 0 ? 'ko' : ''}" style="display:inline-flex;margin-top:10px">${esc(statusTxt(p))}</p>` : ''}
     ${p.late ? '<div class="alert">Tous les chapitres ne tiennent pas avant la révision générale : augmente ton rythme, ou marque des chapitres « vus en cours » ou « sautés ».</div>' : ''}
     <h2>Les 14 prochains jours</h2><div class="plan14">${next14.map(d => `<div class="pday ${d.t === p.today?.t ? 'on' : ''}"><small>${WD[new Date(d.t).getDay()]} ${fmtD(d.t)}</small>${d.chs.map(x => `<b>Ch${x.n}</b><span class="num">${x.q} QCM</span>`).join('')}</div>`).join('') || '<p class="mut">Plus de nouveaux chapitres : place à la révision générale.</p>'}</div>

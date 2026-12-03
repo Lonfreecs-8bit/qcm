@@ -33,6 +33,8 @@ export const PAGES = [
       a: '**⌘/Ctrl + K** ouvre la palette : elle lance n\'importe quelle action (« gacha », « thème », « focus »…). **?** affiche la liste des raccourcis. **⌘/Ctrl + 1 à 7** change d\'écran. Pendant une question : **A à E** pour cocher, **Entrée** pour valider.' },
   ] },
   { id: 'revise', title: 'Réviser efficacement', icon: 'train', blurb: 'Planning, quêtes, séries, boss, Vrai/Faux, statistiques.', items: [
+    { id: 'pipe', q: 'Comment marche le Pipeline ?', tags: 'pipeline etapes methode chapitre seuil j0 j+2 j+7 rappel anki', act: [{ label: 'Ouvrir le pipeline', go: 'pipe' }],
+      a: 'Chaque chapitre devient une suite d\'étapes fermées : carte blanche, lecture ciblée unique, rappel actif, Anki, QCM du TutAnat à J0, puis annales à **J+2** et examens blancs ciblés à **J+7**. Chaque étape a sa durée, ses pages et un seuil de **80 %** : en dessous, tu la refais. Les scores des étapes QCM s\'enregistrent seuls. Les QCM réservés à ces étapes ne sortent pas dans la séance du jour avant leur date.' },
     { id: 'plan', q: 'À quoi sert le Planning ?', tags: 'planning calendrier concours chapitres jour retard', act: [{ label: 'Voir le planning', go: 'plan' }],
       a: 'Il répartit les chapitres du TutAnat jour par jour jusqu\'au concours, avec **2 semaines de révision générale** à la fin. Il se recale chaque jour si tu avances ou si tu prends du retard. Tu peux poser des jours de repos ou marquer un chapitre « vu en cours ».' },
     { id: 'quetes', q: 'Comment marchent les quêtes ?', tags: 'quete mission jour semaine bonus pieces', act: [{ label: 'Voir les quêtes', go: 'rewards' }],

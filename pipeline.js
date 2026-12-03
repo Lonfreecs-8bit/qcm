@@ -45,31 +45,32 @@ export function topNotions(items, ch, k = 8, name = '') {
     out.push({ label: g, n: df.get(g) });
     if (out.length >= k) break;
   }
-  return out.sort((a, b) => b.n - a.n);
+  return out.filter(o => o.label.includes(' ') || !out.some(x => x !== o && x.label.includes(' ') && x.label.split(' ').includes(o.label))).sort((a, b) => b.n - a.n);
 }
 
 /* ---------- étapes d'un chapitre ---------- */
 // ch : { n, name } ; items : toute la base. Renvoie les données fixes du pipeline du chapitre.
 export function buildChapter(ch, items) {
   const all = items.filter(i => i.tut && i.tut.ch === ch.n);
-  const pr = all.map(i => i.tut.p).filter(p => Array.isArray(p) && p.length === 2);
-  const p0 = pr.length ? Math.min(...pr.map(p => p[0])) : null, p1 = pr.length ? Math.max(...pr.map(p => p[1])) : null;
-  const pages = p0 ? p1 - p0 + 1 : 15;
+  const ok = p => Array.isArray(p) && p.length === 2 && p[0] && p[1];
+  const pr = (ok(ch.p) ? [ch.p] : all.map(i => i.tut.p)).filter(ok);
+  const p0 = pr.length ? Math.min(...pr.map(p => p[0])) : (Array.isArray(ch.p) && ch.p[0]) || null, p1 = pr.length ? Math.max(...pr.map(p => p[1])) : null;
+  const pages = p0 && p1 ? p1 - p0 + 1 : 15;
   const sc = all.filter(scorable), ann = sc.filter(i => i.src === 'annales'), eb = sc.filter(i => i.src !== 'annales');
   const notions = topNotions(items, ch.n, 8, ch.name);
-  const nn = notions.length || 6;
+  const nn = notions.length || 6, what = notions.length ? `les ${nn} notions prioritaires ci-dessus` : `les ${nn} grandes parties du chapitre (titres du TutAnat)`, eachOf = what.replace(/^les /, 'des ');
   const readMin = Math.min(45, Math.max(10, Math.round(pages * 1.3)));
-  const pg = p0 ? `p.${p0} à ${p1}` : 'tout le chapitre';
+  const pg = p0 && p1 ? `p.${p0} à ${p1}` : p0 ? `p.${p0} à la fin du chapitre` : 'tout le chapitre';
   const steps = [
     { id: 'amphi', day: 0, kind: 'gift', title: 'Cours vu en amphi', min: 0, done: true },
     { id: 'blank', day: 0, kind: 'self', title: 'Carte blanche', min: 8, max: nn,
-      action: `Sans rien ouvrir, écris tout ce que tu sais sur les ${nn} notions prioritaires ci-dessus. Puis compare avec le TutAnat et compte les notions justes.`,
+      action: `Sans rien ouvrir, écris tout ce que tu sais sur ${what}. Puis compare avec le TutAnat et compte celles qui sont justes.`,
       pass: `au moins ${Math.ceil(nn * PASS)} notions justes sur ${nn}`, fail: 'Recommence une fois après l\'étape 2.' },
     { id: 'read', day: 0, kind: 'self', title: 'Lecture ciblée unique', min: readMin, max: 1, pages: pg,
       action: `Une seule passe sur ${pg}. Tu cherches uniquement les notions prioritaires et les encadrés « notions récurrentes ». Pas de surlignage, pas de recopie.`,
       pass: 'lu une fois en entier, sans retour en arrière', fail: '' },
     { id: 'recall', day: 0, kind: 'self', title: 'Rappel actif', min: Math.max(10, Math.round(readMin * 0.8)), max: nn * 3,
-      action: `Livre fermé, remplis un tableau vide : pour chaque notion prioritaire, 3 éléments (rapports, insertion ou origine, innervation, action, chiffre ou niveau). Corrige ensuite.`,
+      action: `Livre fermé, remplis un tableau vide : pour chacune ${eachOf}, 3 éléments (rapports, insertion ou origine, innervation, action, chiffre ou niveau). Corrige ensuite.`,
       pass: `au moins ${Math.ceil(nn * 3 * PASS)} cases justes sur ${nn * 3}`, fail: 'Refais le tableau uniquement sur les cases fausses, puis passe à Anki.' },
     { id: 'anki', day: 0, kind: 'pct', title: 'Anki : cartes nouvelles du chapitre', min: 25, max: 100,
       action: 'Toutes les cartes nouvelles du deck du chapitre, d\'abord celles des notions prioritaires.',
@@ -103,11 +104,14 @@ export function evaluate(step, value) {
 /* ---------- planification ---------- */
 // prog : { [n]: { start: ts J0, steps: { id: { ok, v, ts, due } } } } ; rest : jours de repos (0 = dimanche).
 // Chaque chapitre non commencé reçoit un J0, par poids décroissant (QCM tombés), jusqu'à 7 jours avant la fin des nouveaux chapitres.
-export function schedule({ chapters, prog = {}, examDate, rest = [], now = Date.now() }) {
+// order : ordre des chapitres choisi dans le Planning (sinon par poids) ; skip : chapitres sautés dans le Planning.
+export function schedule({ chapters, prog = {}, examDate, rest = [], order = [], skip = [], now = Date.now() }) {
   const today = sod(now), exam = sod(new Date(examDate + 'T00:00:00').getTime()), stop = addDays(exam, -REVISION_DAYS);
   const R = new Set(rest), lastJ0 = addDays(stop, -7);
   const days = []; for (let t = today; t <= lastJ0; t = addDays(t, 1)) if (!R.has(new Date(t).getDay())) days.push(t);
-  const todo = chapters.filter(c => !prog[c.n] || !prog[c.n].start).sort((a, b) => b.weight - a.weight || a.n - b.n);
+  const sk = new Set(skip), pos = new Map(order.map((n, i) => [n, i]));
+  chapters = chapters.filter(c => !sk.has(c.n) || (prog[c.n] && prog[c.n].start));
+  const todo = chapters.filter(c => !prog[c.n] || !prog[c.n].start).sort((a, b) => (pos.has(a.n) && pos.has(b.n) ? pos.get(a.n) - pos.get(b.n) : pos.has(a.n) ? -1 : pos.has(b.n) ? 1 : b.weight - a.weight || a.n - b.n));
   const perDay = days.length ? Math.ceil(todo.length / days.length) : todo.length;
   const j0 = new Map();
   todo.forEach((c, i) => j0.set(c.n, days.length ? days[Math.min(days.length - 1, Math.floor(i / perDay))] : today));
@@ -126,7 +130,7 @@ export function schedule({ chapters, prog = {}, examDate, rest = [], now = Date.
   const dueNow = tasks.filter(t => t.due <= today);
   // chapitre du jour : le premier dont il reste une étape de J0 ; le reste du jour = rappels (J+2, J+7, reprises)
   const firstOpen = dueNow.find(t => t.due <= today && c0(chapters, t).day === 0);
-  return { j0, perDay, tasks, today: dueNow, focus: firstOpen ? firstOpen.n : null, stop, late: !!todo.length && !days.length,
+  return { chapters, j0, perDay, tasks, today: dueNow, focus: firstOpen ? firstOpen.n : null, stop, late: !!todo.length && !days.length,
     minutes: dueNow.reduce((s, t) => s + t.min, 0) };
 }
 const c0 = (chapters, t) => chapters.find(c => c.n === t.n).steps.find(s => s.id === t.step);
@@ -145,24 +149,37 @@ async function load() { return (await C.DB.kvGet('pipe')) || { chapters: {}, ts:
 async function save(p) { p.ts = Date.now(); await C.DB.kvSet('pipe', p); C.onChange && C.onChange(); }
 function chapterList() {
   const S = C.S, m = new Map();
-  (S.chapters && S.chapters.length ? S.chapters : []).forEach(c => m.set(c.n, { n: c.n, name: c.name }));
+  (S.chapters && S.chapters.length ? S.chapters : []).forEach(c => m.set(c.n, { n: c.n, name: c.name, p: c.p }));
   S.items.forEach(i => { if (i.tut && i.tut.ch && !m.has(i.tut.ch)) m.set(i.tut.ch, { n: i.tut.ch, name: i.tut.name }); });
   return [...m.values()].sort((a, b) => a.n - b.n).map(c => buildChapter(c, S.items));
 }
 async function current() {
   const S = C.S, chs = chapterList(), p = await load(), plan = (await C.DB.kvGet('plan')) || {};
-  return { chs, p, sch: schedule({ chapters: chs, prog: p.chapters, examDate: S.settings.examDate, rest: plan.rest || [] }) };
+  return { chs, p, sch: schedule({ chapters: chs, prog: p.chapters, examDate: S.settings.examDate, rest: plan.rest || [], order: plan.order || [], skip: plan.skip || [] }) };
 }
+// QCM réservés aux étapes à venir (chapitres commencés, étape pas encore validée) et ordre des chapitres à privilégier.
+export function hints(chs, prog = {}) {
+  const reserved = new Set(), started = [];
+  for (const c of chs) {
+    const rec = prog[c.n]; if (!rec || !rec.start) continue;
+    started.push({ n: c.n, t: rec.start });
+    for (const s of c.steps) if (s.ids && !(rec.steps && rec.steps[s.id] && rec.steps[s.id].ok)) s.ids.forEach(id => reserved.add(id));
+  }
+  return { reserved, order: started.sort((a, b) => a.t - b.t).map(x => x.n) };
+}
+export async function dailyHints() { const { chs, p } = await current(); return hints(chs, p.chapters); }
+export async function focus() { if (!C || !C.S.items.length) return null; const { sch } = await current(); return sch.focus; }
 
 export async function homeCard(box) {
-  if (!box || !C.S.items.length) return;
-  const { chs, sch } = await current(); if (!box.isConnected) return;
+  if (!box || !C.S.items.length) return false;
+  const { chs, sch } = await current(); if (!box.isConnected) return true;
   const f = sch.focus && chs.find(c => c.n === sch.focus), rap = sch.today.filter(t => t.n !== sch.focus);
   box.hidden = false;
   box.innerHTML = `<a class="ghead" href="#/pipe"><span>${C.ic('target', { size: 18 })} Pipeline du jour</span><span class="num">${sch.minutes ? '≈ ' + sch.minutes + ' min' : ''}</span></a>
     <div class="pad2 plancard">${f ? `<b>Ch${f.n}, ${C.esc(f.name)}</b><small>${rap.length ? rap.length + ' rappel' + (rap.length > 1 ? 's' : '') + ' en plus · ' : ''}ouvre le pipeline et suis les étapes</small>`
       : rap.length ? `<b>${rap.length} rappel${rap.length > 1 ? 's' : ''} aujourd'hui</b><small>${C.esc(rap.map(t => 'Ch' + t.n).join(' · '))}</small>`
       : '<b>Rien de prévu aujourd\'hui</b><small>Avance un chapitre si tu veux.</small>'}</div>`;
+  return true;
 }
 
 let timer = null;
@@ -179,16 +196,22 @@ export async function view(arg) {
     <p class="sub num">${doneN}/${chs.length} chapitres bouclés · nouveaux chapitres jusqu'au ${fmtD(sch.stop)}, puis examens blancs complets</p>
     ${sch.late ? '<div class="alert">Il ne reste plus de jour pour démarrer tous les chapitres avant la phase d\'examens blancs : démarre-en deux par jour.</div>' : ''}
     <section class="grp"><div class="ghead"><span>Aujourd'hui</span><span class="num">≈ ${sch.minutes} min</span></div><div class="plist">
-      ${sch.today.length ? sch.today.map(t => taskRow(t, chs)).join('') : '<div class="prow"><span class="grow"><b>Rien à faire aujourd\'hui</b><small>Tu peux démarrer le prochain chapitre en avance.</small></span></div>'}</div></section>
-    <h2>À venir</h2><div class="plan14">${next.map(([d, ts]) => `<div class="pday"><small>${fmtD(d)}</small>${[...new Set(ts.map(t => t.n))].map(n => `<b>Ch${n}</b><span>${ts.filter(t => t.n === n).map(t => esc(shortT(t))).join(', ')}</span>`).join('')}</div>`).join('') || '<p class="mut">Tout est planifié.</p>'}</div>
+      ${sch.today.length ? groupToday(sch.today).map(g => taskRow(g, chs)).join('') : '<div class="prow"><span class="grow"><b>Rien à faire aujourd\'hui</b><small>Tu peux démarrer le prochain chapitre en avance.</small></span></div>'}</div></section>
+    <h2>À venir</h2><div class="plan14">${next.map(([d, ts]) => `<div class="pday"><small>${fmtD(d)}</small>${[...new Set(ts.map(t => t.n))].map(n => `<b>Ch${n}</b><span>${[...new Set(ts.filter(t => t.n === n).map(shortT))].join(', ')}</span>`).join('')}</div>`).join('') || '<p class="mut">Tout est planifié.</p>'}</div>
     <section class="grp"><div class="ghead"><span>Chapitres (par poids aux examens)</span></div><div class="plist">
       ${chs.slice().sort((a, b) => b.weight - a.weight).map(c => { const pr = progressOf(c, p.chapters[c.n]);
-        return `<a class="prow ${pr.pct === 100 ? 'done' : ''}" href="#/pipe/${c.n}"><span class="grow"><b>Ch${c.n}, ${esc(c.name)}</b><small class="num">${c.weight} QCM tombés · J0 ${fmtD(sch.j0.get(c.n))} · ${pr.pct} %</small></span>${ic('chev', { size: 18 })}</a>`; }).join('')}</div></section></div>`;
+        return `<a class="prow ${pr.pct === 100 ? 'done' : ''}" href="#/pipe/${c.n}"><span class="grow"><b>Ch${c.n}, ${esc(c.name)}</b><small class="num">${c.weight} QCM tombés · ${p.chapters[c.n] && p.chapters[c.n].start ? `commencé · ${pr.done - 1}/${pr.total - 1} étapes` : 'J0 ' + fmtD(sch.j0.get(c.n))}</small></span>${ic('chev', { size: 18 })}</a>`; }).join('')}</div></section></div>`;
 }
 const shortT = t => t.step === 'ann' ? 'J+2' : t.step === 'eb' ? 'J+7' : 'J0';
-function taskRow(t, chs) {
-  const c = chs.find(x => x.n === t.n);
-  return `<a class="prow now" href="#/pipe/${t.n}"><span class="grow"><b>Ch${t.n} · ${C.esc(t.title)}</b><small>${C.esc(c.name)} · ${t.min} min${t.retry ? ' · reprise' : ''}</small></span>${C.ic('chev', { size: 18 })}</a>`;
+// une ligne par chapitre et par type de jour (les étapes de J0 d'un même chapitre sont regroupées)
+export function groupToday(tasks) {
+  const m = new Map();
+  for (const t of tasks) { const k = t.n + ':' + shortT(t), g = m.get(k) || m.set(k, { n: t.n, tag: shortT(t), steps: [], min: 0, retry: false }).get(k); g.steps.push(t.title); g.min += t.min; g.retry = g.retry || t.retry; }
+  return [...m.values()];
+}
+function taskRow(g, chs) {
+  const c = chs.find(x => x.n === g.n), title = g.steps.length > 1 ? `${g.steps.length} étapes : ${g.steps[0]} → ${g.steps[g.steps.length - 1]}` : g.steps[0];
+  return `<a class="prow now" href="#/pipe/${g.n}"><span class="grow"><b>Ch${g.n} · ${g.tag} · ${C.esc(title)}</b><small>${C.esc(c.name)} · ${g.min} min${g.retry ? ' · reprise' : ''}</small></span>${C.ic('chev', { size: 18 })}</a>`;
 }
 
 function viewChapter(n, chs, p, sch) {
@@ -207,10 +230,13 @@ function viewChapter(n, chs, p, sch) {
   v.querySelectorAll('[data-go]').forEach(b => b.onclick = () => launch(c, c.steps.find(s => s.id === b.dataset.go)));
   v.querySelectorAll('[data-val]').forEach(f => f.onsubmit = async e => {
     e.preventDefault();
-    const s = c.steps.find(x => x.id === f.dataset.val), inp = f.querySelector('input'), val = +inp.value, err = f.querySelector('.err');
+    const s = c.steps.find(x => x.id === f.dataset.val);
+    if (f.dataset.one) return record(n, s, 1);
+    const inp = f.querySelector('input'), val = +inp.value, err = f.querySelector('.err');
     if (inp.value === '' || isNaN(val) || val < 0 || val > s.max) { err.textContent = `Entre un nombre entre 0 et ${s.max}.`; return; }
     await record(n, s, val);
   });
+  v.querySelectorAll('form[data-val] input').forEach(i => i.oninput = () => { i.closest('form').querySelector('.err').textContent = ''; });
   v.querySelectorAll('[data-time]').forEach(b => b.onclick = () => startTimer(b, +b.dataset.time));
 }
 function stepRow(s, i, rec, j0, firstOpen) {
@@ -219,7 +245,7 @@ function stepRow(s, i, rec, j0, firstOpen) {
   const res = rec && rec.v != null ? `<small class="num ${rec.ok ? 'okc' : 'koc'}">Dernier résultat : ${s.kind === 'app' ? Math.round(rec.v * 100) + ' %' : rec.v + (s.kind === 'pct' ? ' %' : '/' + s.max)}${rec.ok ? '' : ' · à refaire le ' + fmtD(due)}</small>` : '';
   const input = s.kind === 'app'
     ? `<button type="button" class="btn pri" data-go="${s.id}">Lancer les QCM</button>`
-    : s.kind === 'gift' ? '' : `<form class="pform" data-val="${s.id}"><label>${s.kind === 'pct' ? '% de « À revoir »' : s.max === 1 ? 'Fait (1)' : 'Score'}<input type="number" inputmode="numeric" min="0" max="${s.max}" step="1"></label><span class="mut">${s.kind === 'pct' ? '' : '/ ' + s.max}</span><button class="btn">Valider</button><small class="err koc"></small></form>`;
+    : s.kind === 'gift' ? '' : s.max === 1 ? `<form class="pform" data-val="${s.id}" data-one="1"><button class="btn">C'est fait</button></form>` : `<form class="pform" data-val="${s.id}"><label>${s.kind === 'pct' ? '% de « À revoir »' : 'Score'}<input type="number" inputmode="numeric" min="0" max="${s.max}" step="1"></label><span class="mut">${s.kind === 'pct' ? '' : '/ ' + s.max}</span><button class="btn">Valider</button><small class="err koc"></small></form>`;
   return `<div class="prow pstep ${ok ? 'done' : open ? 'now' : ''}"><span class="pn num">${ok ? C.ic('check', { size: 18 }) : i}</span><span class="grow">
     <b>${esc(s.title)}</b><small class="num">${s.day ? 'J+' + s.day + ' · ' + fmtD(due) : 'J0'}${s.min ? ' · ' + s.min + ' min' : ''}${s.pages ? ' · ' + esc(s.pages) : ''}</small>
     ${s.action && !ok ? `<p>${esc(s.action)}</p><p class="mut">Validé si : ${esc(s.pass)}${s.fail ? '. Sinon : ' + esc(s.fail) : ''}</p>` : ''}${res}
@@ -237,7 +263,7 @@ async function record(n, s, val) {
   if (!rec.start) rec.start = sod(Date.now());
   const e = evaluate(s, val);
   rec.steps[s.id] = { ok: e.ok, v: val, ts: Date.now(), due: e.ok ? null : addDays(sod(Date.now()), e.retryIn) };
-  await save(p);
+  await save(p); C.onStep && C.onStep(e.ok);
   C.toast(e.ok ? 'Étape validée.' : `Seuil non atteint : ${s.fail || 'refais l\'étape.'}`);
   view(String(n));
 }
@@ -246,7 +272,7 @@ function launch(c, s) {
   if (!pool.length) return C.toast('Ces QCM ne sont pas dans ta base actuelle.');
   const rank = it => { const x = S.stats.get(it.id); return !x ? 0 : x.last != null && x.last < 1 ? 1 : 2; };
   const list = pool.slice().sort((a, b) => rank(a) - rank(b) || Math.random() - 0.5).slice(0, s.take || pool.length);
-  C.start('pipe', list, 'home', `Pipeline Ch${c.n} · ${s.title}`, { ch: c.n, step: s.id });
+  C.start('train', list, 'home', `Pipeline Ch${c.n} · ${s.title}`, { ch: c.n, step: s.id });
 }
 // Appelé par le bilan d'une séance lancée depuis le pipeline.
 export async function onResult(tag, ratio) {
@@ -255,6 +281,6 @@ export async function onResult(tag, ratio) {
   const p = await load(), rec = p.chapters[c.n] || (p.chapters[c.n] = { start: sod(Date.now()), steps: {} });
   const e = evaluate(s, ratio);
   rec.steps[s.id] = { ok: e.ok, v: ratio, ts: Date.now(), due: e.ok ? null : addDays(sod(Date.now()), e.retryIn) };
-  await save(p);
+  await save(p); C.onStep && C.onStep(e.ok);
   C.toast(e.ok ? `Pipeline Ch${c.n} : étape validée (${Math.round(ratio * 100)} %).` : `Pipeline Ch${c.n} : ${Math.round(ratio * 100)} %, sous le seuil. ${s.fail}`);
 }

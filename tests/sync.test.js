@@ -22,7 +22,7 @@ test('chiffrement : aller-retour, clé différente refusée, identifiants dériv
 
 const A = { tomb: { sessions: [], attempts: [], resetTs: 0 }, attempts: [{ itemId: 'a', ts: 10, score: 1 }, { itemId: 'b', ts: 20, score: 0 }], sessions: [{ id: 's1', status: 'active', answered: 2, updatedTs: 5 }],
   notes: [{ id: 'a', page: '12', ts: 1 }], tf: [{ itemId: 'a', l: 'A', ts: 3, ok: true }], purchases: [{ id: 'ocean', price: 100, ts: 1 }], customThemes: [], questsDone: [{ id: 'd:0', reward: 30 }], focusLog: [],
-  doudou: { name: 'Bibi', ts: 5 }, plan: null, showcase: null, settings: { examDate: '2027-01-15', ts: 1 }, lastExam: null };
+  doudou: { name: 'Bibi', ts: 5 }, plan: null, pipe: { chapters: { 10: { start: 1, steps: {} } }, ts: 9 }, showcase: null, settings: { examDate: '2027-01-15', ts: 1 }, lastExam: null };
 const B = { tomb: { sessions: ['s9'], attempts: [], resetTs: 0 }, attempts: [{ itemId: 'a', ts: 10, score: 1 }, { itemId: 'c', ts: 30, score: 0.5 }], sessions: [{ id: 's1', status: 'done', answered: 5, updatedTs: 9 }, { id: 's9', status: 'done' }],
   notes: [{ id: 'a', text: 'mnémo', ts: 2 }], tf: [{ itemId: 'a', l: 'A', ts: 3, ok: true }, { itemId: 'b', l: 'C', ts: 4, ok: false }], purchases: [{ id: 'ocean', price: 100, ts: 2 }, { id: 'ciel', price: 500, ts: 3 }], customThemes: [], questsDone: [{ id: 'd:0', reward: 30 }, { id: 'd:1', reward: 25 }], focusLog: [{ start: 1, end: 2, mins: 25 }],
   doudou: { name: 'Doudou', ts: 1 }, plan: { order: [3], ts: 4 }, showcase: { ids: ['n100'], ts: 2 }, settings: { examDate: '2027-02-01', ts: 7 }, lastExam: { score: 20, max: 36, ts: 8 } };
@@ -34,6 +34,7 @@ test('fusion : union sans doublon, la version la plus avancée gagne', () => {
   assert.equal(m.notes[0].page, '12'); assert.equal(m.notes[0].text, 'mnémo');
   assert.equal(m.tf.length, 2); assert.deepEqual(m.purchases.map(p => p.id), ['ocean', 'ciel']); assert.equal(m.purchases[0].ts, 1);
   assert.equal(m.questsDone.length, 2); assert.equal(m.doudou.name, 'Bibi'); assert.equal(m.settings.examDate, '2027-02-01'); assert.equal(m.lastExam.score, 20);
+  assert.ok(m.pipe.chapters[10]); // pipeline : la version la plus récente gagne
   assert.equal(digest(merge(m, m)), digest(m)); // refusionner ne change rien
   assert.equal(digest(merge(B, A)), digest(m)); // l'ordre n'a pas d'importance
 });

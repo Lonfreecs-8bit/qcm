@@ -236,7 +236,7 @@ async function questsGen() {
   let g = (await DB.kvGet('questsGen')) || {};
   if (g.dk !== dk || g.wk !== wk) {
     let ctx = {};
-    try { const pl = await Plan.current(); const ch = pl.todayChs[0] || (Object.entries(mastery().ch).filter(([, c]) => c.total).sort((a, b) => (a[1].avg ?? 0) - (b[1].avg ?? 0))[0] || [])[0]; if (ch) { const c = S.chapters.find(x => x.n === +ch); ctx = { ch: +ch, chName: c ? c.name : '' }; } } catch (e) { console.error(e); }
+    try { const pl = await Plan.current(), pf = await Pipe.focus(); const ch = pf || pl.todayChs[0] || (Object.entries(mastery().ch).filter(([, c]) => c.total).sort((a, b) => (a[1].avg ?? 0) - (b[1].avg ?? 0))[0] || [])[0]; if (ch) { const c = S.chapters.find(x => x.n === +ch); ctx = { ch: +ch, chName: c ? c.name : '' }; } } catch (e) { console.error(e); }
     const fresh = Quests.generate(now, ctx);
     g = { dk, wk, daily: g.dk === dk ? g.daily : fresh.daily, weekly: g.wk === wk ? g.weekly : fresh.weekly };
     await DB.kvSet('questsGen', g);
@@ -612,18 +612,13 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup')); Pipe.homeCard($('#hpipe')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
-  Plan.current().then(pl => { S.planToday = pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
+  homeGroupCard($('#hgroup')); Pipe.homeCard($('#hpipe')).then(on => { if (!on) Plan.homeCard($('#hplan')); }); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
+  Promise.all([Plan.current(), Pipe.focus()]).then(([pl, pf]) => { S.planToday = pf ? 'Ch' + pf : pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
   v.querySelectorAll('.rsinfo').forEach(b => b.onclick = async () => { const d = v.querySelector(`.rsdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return; const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) d.innerHTML = await sessionDetails(b.dataset.id); });
   v.querySelectorAll('.hb').forEach(a => a.onclick = () => { S.filters.blks = [a.dataset.b]; S.filters.chs = []; S.filters.tab = 'ch'; S.filters.q = ''; });
-  $('#daily').onclick = async () => {
-    let prefer = null;
-    try { const pl = await Plan.current(); const order = [...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))]; const rank = new Map(); order.forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
-      prefer = plan.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id); } catch (e) { console.error(e); }
-    startSession('daily', buildDaily(plan, Math.random, prefer), 'home', 'Séance du jour');
-  };
+  $('#daily').onclick = () => startDaily(plan);
   $('#gtrain').onclick = () => go('train');
   $('#gexam').onclick = () => go('exam');
   if (first) {
@@ -647,7 +642,7 @@ async function viewLauncher() {
   v.innerHTML = `<div class="page wide launcher"><div class="lhead"><span class="lavatar">${Profile.avatarHTML(prof, 56)}</span><div class="grow"><h1>${esc(prof.name || "Aujourd'hui")}</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))} · ${d >= 0 ? `J-${d}` : 'examen terminé'} · ${st} j de suite</p></div>${levelChip(true)}</div>
     <div class="ltiles" id="ltiles">${T.map(([id, l, i, sub, hue, an], k) => `<button type="button" class="ltile brk" data-go="${id}" style="--h:${hue};--k:${k}"><span class="lic an-${an}">${ic(i, { size: 40, w: 1.8 })}</span><b>${esc(l)}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ''}</button>`).join('')}</div>
     <p class="mut" style="margin-top:14px;font-size:15px">Envie de l'accueil classique ? Réglages → Apparence → Accueil.</p></div>`;
-  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startSession('daily', buildDaily(plan), 'home', 'Séance du jour'), quests: () => go('rewards'), doudou: () => go('doudou'), shop: () => go('shop'), focus: openFocus };
+  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startDaily(plan), quests: () => go('rewards'), doudou: () => go('doudou'), shop: () => go('shop'), focus: openFocus };
   v.querySelectorAll('.ltile').forEach(b => b.onclick = () => { const id = b.dataset.go; if (id === 'daily' && !dailyN) return toast('Séance du jour terminée !'); (go2[id] || (() => go(id)))(); });
   // léger effet de profondeur qui suit le doigt ou la souris
   const grid = $('#ltiles');
@@ -656,6 +651,18 @@ async function viewLauncher() {
 }
 
 /* ---------- SESSIONS ---------- */
+// Séance du jour : les QCM réservés aux étapes à venir du pipeline (annales J+2, examens blancs J+7) ne sont pas montrés avant,
+// pour que ces étapes mesurent vraiment la mémoire. Les nouveaux QCM viennent d'abord des chapitres du pipeline, puis du planning.
+async function startDaily(plan) {
+  let p = plan, prefer = null;
+  try {
+    const h = await Pipe.dailyHints(), pl = await Plan.current();
+    p = { ...plan, unseen: plan.unseen.filter(it => !h.reserved.has(it.id)) };
+    const order = [...h.order, ...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))], rank = new Map(); order.forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
+    prefer = p.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id);
+  } catch (e) { console.error(e); }
+  startSession('daily', buildDaily(p, Math.random, prefer), 'home', 'Séance du jour');
+}
 function startSession(mode, list, tab, label = '', pipe = null) {
   if (!list.length) return toast('Aucun QCM à traiter.');
   S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now(), pipe };
@@ -700,6 +707,7 @@ function persistSession(final = false) {
     status: complete ? 'done' : 'active', score: done.reduce((t, a) => t + (a.score || 0), 0), max: s.list.length };
   if (s.mins != null) rec.mins = s.mins;
   if (s.label) rec.label = s.label;
+  if (s.pipe) rec.pipe = s.pipe; // étape du pipeline : le score sera enregistré même après une reprise
   if (s.sim) rec.sim = { noBack: !!s.sim.noBack, discreet: !!s.sim.discreet, leaves: s.sim.leaves || 0, t: s.sim.t || {} };
   const k = S.sessions.findIndex(x => x.id === s.id); if (k >= 0) S.sessions[k] = rec; else S.sessions.push(rec);
   return DB.sessPut(rec).catch(e => console.error(e));
@@ -714,7 +722,7 @@ async function resumeSession(id) {
   const ans = keep.map(([, k]) => { const a = rec.ans[k] || {}; return { picked: (a.p || []).slice(), conf: a.c || null, done: !!a.d, score: a.s == null ? null : a.s, fautes: a.f, strike: (a.x || []).slice() }; });
   let i = keep.findIndex(([, k]) => k === rec.i); if (i < 0) i = 0;
   if (ans[i].done) { const f = ans.findIndex(a => !a.done); if (f >= 0) i = f; }
-  S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', label: rec.label || '', list, i, ans, startTs: Date.now() };
+  S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', label: rec.label || '', list, i, ans, startTs: Date.now(), pipe: rec.pipe || null };
   if (ans.every(a => a.done)) { await persistSession(true); return go('result'); }
   go('q');
 }
@@ -1112,7 +1120,7 @@ function doudouAction(act) {
       return list.length ? startSession('train', list, 'train', `Avec ${Doudou.data().name || 'Doudou'} : chapitre ${act.ch}`) : go('train'); }
     case 'errors': S.sureOnly = true; S.errTab = 'err'; return go('errors');
     case 'focus': return openFocus();
-    case 'plan': case 'rewards': case 'boss': case 'tf': case 'train': case 'exam': case 'stats': return go(act.do);
+    case 'plan': case 'pipe': case 'rewards': case 'boss': case 'tf': case 'train': case 'exam': case 'stats': return go(act.do);
     default: return go('home');
   }
 }
@@ -1526,6 +1534,7 @@ function viewSettings(arg) {
     for (const k of ['questsDone', 'focusLog', 'questsGen']) await DB.kvDel(k);
     for (const x of S.sessions) await DB.sessDel(x.id); S.sessions = [];
     for (const k of ['lastExam', 'examSession', 'badgesSeen', 'raceWins']) await DB.kvDel(k);
+    await DB.kvSet('pipe', { chapters: {}, ts: Date.now() }); // pipeline vidé (et non supprimé) : la version vide, plus récente, gagne aussi à la synchro
     await load();
     Cloud.afterLocalReset(); updateFoot(); toast('Progression effacée'); viewSettings();
   };
@@ -1583,7 +1592,7 @@ async function exportBackup(includeBase = true) {
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
   return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
-    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [] };
+    plan: (await DB.kvGet('plan')) || null, pipe: (await DB.kvGet('pipe')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [] };
 }
 async function exportCSV() {
   download(`qcm-reponses-${stamp()}.csv`, toCSV(await DB.getAll('attempts'), S.byId), 'text/csv;charset=utf-8');
@@ -1820,7 +1829,7 @@ window.addEventListener('hashchange', route);
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
-  Pipe.init({ S, DB, $, esc, ic, go, toast, start: startSession, onChange: () => Sync.schedule(8000) });
+  Pipe.init({ S, DB, $, esc, ic, go, toast, start: startSession, onChange: () => Sync.schedule(8000), onStep: ok => { if (ok) { Doudou.react('party'); FX.chime('badge'); checkBadges(); } } });
   Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '10', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });

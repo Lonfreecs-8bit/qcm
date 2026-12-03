@@ -52,3 +52,49 @@ test('planification : J0 par poids décroissant, J+7 avant la phase d\'examens b
   assert.ok(sc2.today.some(t => t.n === 10 && t.step === 'ann'));
   assert.equal(progressOf(chs[0], prog[10]).done, 6);
 });
+
+test('chapitre absent de la base : pages du sommaire, étapes en auto-évaluation, pas de notions inventées', () => {
+  const c = buildChapter({ n: 26, name: 'Muscles du pied', p: [573, null] }, items);
+  assert.equal(c.pages, 'p.573 à la fin du chapitre');
+  assert.equal(c.notions.length, 0);
+  assert.ok(c.steps.every(s => s.kind !== 'app'));
+  assert.match(c.steps.find(s => s.id === 'blank').action, /grandes parties/);
+});
+
+test('QCM réservés : seulement pour les chapitres commencés, libérés une fois l\'étape validée', async () => {
+  const { hints } = await import('../pipeline.js');
+  const c = buildChapter({ n: 10, name: 'x' }, items);
+  assert.equal(hints([c], {}).reserved.size, 0);
+  const h = hints([c], { 10: { start: 1, steps: {} } });
+  assert.equal(h.reserved.size, 12);
+  assert.deepEqual(h.order, [10]);
+  assert.equal(hints([c], { 10: { start: 1, steps: { ann: { ok: true }, eb: { ok: true } } } }).reserved.size, 0);
+});
+
+test('le pipeline suit l\'ordre et les chapitres sautés du Planning', () => {
+  const chs = [buildChapter({ n: 10, name: 'x' }, items), buildChapter({ n: 2, name: 'y' }, items)];
+  const now = new Date('2026-12-03T10:00').getTime();
+  const sc = schedule({ chapters: chs, examDate: '2027-01-22', order: [2, 10], now });
+  assert.ok(sc.j0.get(2) < sc.j0.get(10));
+  const sk = schedule({ chapters: chs, examDate: '2027-01-22', skip: [2], now });
+  assert.ok(!sk.tasks.some(t => t.n === 2));
+});
+
+test('sauvegarde : l\'avancement du pipeline voyage dans le fichier et la version la plus récente gagne', async () => {
+  const { buildBackup, validateBackup, planImport } = await import('../backup.js');
+  const pipe = { chapters: { 10: { start: 1, steps: { blank: { ok: true, v: 7 } } } }, ts: 50 };
+  const doc = buildBackup({ attempts: [], state: [], notes: [], settings: {}, sessions: [], items: [], pipe, now: 1 });
+  assert.deepEqual(doc.pipe, pipe); assert.ok(validateBackup(doc).ok);
+  const local = { attempts: [], notes: new Map(), sessions: [], settings: {}, byId: new Map(), examDate: '2027-01-22' };
+  for (const mode of ['merge', 'replace']) {
+    assert.deepEqual(planImport(doc, { ...local, pipe: { chapters: {}, ts: 10 } }, mode).ops.find(o => o.key === 'pipe').put, pipe);
+    assert.equal(planImport(doc, { ...local, pipe: { chapters: {}, ts: 99 } }, mode).ops.find(o => o.key === 'pipe'), undefined);
+  }
+});
+
+test('aujourd\'hui : les étapes de J0 d\'un chapitre sont regroupées sur une ligne', async () => {
+  const { groupToday } = await import('../pipeline.js');
+  const g = groupToday([{ n: 2, step: 'blank', title: 'A', min: 8 }, { n: 2, step: 'read', title: 'B', min: 20 }, { n: 10, step: 'ann', title: 'C', min: 15, retry: true }]);
+  assert.equal(g.length, 2);
+  assert.deepEqual([g[0].min, g[0].tag, g[1].tag, g[1].retry], [28, 'J0', 'J+2', true]);
+});
