@@ -2,6 +2,7 @@
 // planifiées de J0 à J+7, avec déblocage ou retour en arrière selon le score.
 // Le cœur (notions, steps, evaluate, schedule) est pur et testé ; l'écran utilise le contexte fourni par app.js.
 import { CURATED } from './pipeline-data.js';
+import { AUTO } from './pipeline-data-auto.js';
 const DAY = 864e5;
 export const REVISION_DAYS = 14; // arrêt des nouveaux chapitres 2 semaines avant le concours (examens blancs complets)
 export const PASS = 0.8;
@@ -91,8 +92,8 @@ export function buildChapter(ch, items) {
       : { id: 'eb', day: 7, kind: 'self', title: 'Carte blanche à J+7', min: 10, max: nn,
           action: 'Recommence la carte blanche de l\'étape 1, sans rien ouvrir.', pass: `au moins ${Math.ceil(nn * PASS)} notions sur ${nn}`, fail: 'Repasse les cartes Anki du chapitre.' },
   ];
-  const cur = CURATED[ch.n];
-  if (cur) curate(steps, cur);
+  const cur = CURATED[ch.n] || AUTO[ch.n];
+  if (cur) curate(steps, cur.recall.rows ? cur : { ...cur, recall: { ...cur.recall, rows: (notions.length ? notions.map(x => x.label) : ['Partie 1', 'Partie 2', 'Partie 3']).slice(0, 8) } });
   // Les longues séries de QCM du TutAnat sont coupées en deux séances.
   const tut = steps.find(s => s.id === 'tut');
   if (tut.max > 24) {
@@ -111,7 +112,7 @@ export function buildChapter(ch, items) {
   steps.find(s => s.id === 'ann').day = day + 2; steps.find(s => s.id === 'eb').day = day + 7;
   const j0min = day;
   return { n: ch.n, name: ch.name, pages: pg, weight: all.length, notions, steps, split: j0min > 0, days: j0min + 1, total: steps.reduce((s, x) => s + x.min, 0),
-    curated: !!cur, traps: cur ? cur.traps : [], mnemos: cur ? cur.mnemos : [], parts: cur ? cur.parts : [], of: cur ? cur.of : null };
+    curated: !!cur, auto: !!(cur && cur.auto), traps: cur ? cur.traps : [], mnemos: cur ? cur.mnemos : [], parts: cur ? cur.parts : [], of: cur ? cur.of : null, recurrent: cur && cur.notions ? cur.notions : [] };
 }
 
 // Remplace les consignes génériques par celles rédigées pour le chapitre (pipeline-data.js).
@@ -291,14 +292,15 @@ function viewChapter(n, chs, p, sch) {
     <div class="pp-head">${ring(pr.pct, 64)}<div class="grow"><h1>Ch${n} · ${esc(c.name)}</h1><p class="sub num">${pr.done}/${pr.total} étapes${cur ? ' · prochaine : ' + esc(cur.title) : ' · chapitre bouclé'}</p></div></div>
     <section class="grp"><div class="kpis pp-kpis">
       <div><label>QCM tombés</label><b class="num">${c.weight}</b></div>
-      <div><label>TutAnat</label><b class="pp-kdate">${esc(c.pages.replace(/^p\./, 'p. '))}</b></div>
+      <div><label>TutAnat</label><b class="pp-kdate">${c.of ? c.of + ' pages' : esc(c.pages.replace(/^p\./, 'p. '))}</b></div>
       <div><label>Durée totale</label><b class="num">${c.total}<small> min</small></b></div>
       <div><label>J0</label><b class="pp-kdate">${fmtD(j0)}</b>${c.days > 1 ? `<small class="pp-kdays">apprentissage sur ${c.days} jours</small>` : ''}</div></div></section>
     <div class="pp-cols ${c.curated ? 'cur' : ''}"><div class="hcol pp-c-steps">
       <section class="grp"><div class="ghead"><span>Étapes</span><span class="num">${pr.done}/${pr.total}</span></div><ol class="pp-steps">${c.steps.map((s, i) => stepRow(s, i, st[s.id], j0, cur)).join('')}</ol></section>
       <section class="grp"><div class="ghead"><span>Règles</span></div><ul class="pp-rules"><li>${ic('x', { size: 16 })} Relire tout le chapitre</li><li>${ic('x', { size: 16 })} Recopier une fiche</li><li>${ic('x', { size: 16 })} Refaire les QCM déjà justes</li><li class="ok">${ic('check', { size: 16 })} Sous le seuil : refaire l'étape</li></ul></section>
     </div><div class="hcol pp-c-side">
-      ${c.curated ? `<section class="grp"><div class="ghead"><span>Pièges tombés en QCM</span><span class="num">${c.traps.length}</span></div><ul class="pp-traps">${c.traps.map(x => `<li><span>${esc(x.t)}</span><small class="num">${esc(x.ref)}</small></li>`).join('')}</ul></section>
+      ${c.traps.length ? `<section class="grp"><div class="ghead"><span>Pièges tombés en QCM</span><span class="num">${c.traps.length}</span></div><ul class="pp-traps">${c.traps.map(x => `<li><span>${esc(x.t)}</span><small class="num">${esc(x.ref)}</small></li>`).join('')}</ul></section>
+      ${c.recurrent.length ? `<section class="grp"><details class="pp-det"><summary class="ghead"><span>Notions récurrentes (pour corriger la carte blanche)</span><span class="num">${c.recurrent.length}</span></summary><ul class="pp-mnemo">${c.recurrent.map(m => `<li>${esc(m)}</li>`).join('')}</ul></details></section>` : ''}
       ${c.mnemos.length ? `<section class="grp"><div class="ghead"><span>Mnémos du TutAnat</span></div><ul class="pp-mnemo">${c.mnemos.map(m => `<li>${esc(m)}</li>`).join('')}</ul></section>` : ''}` : ''}
       ${!c.curated && c.notions.length ? `<section class="grp"><div class="ghead"><span>Notions prioritaires</span><span>QCM</span></div><div class="pad2">${c.notions.map(x => `<div class="pnot"><span>${esc(x.label)}</span><i style="--w:${Math.round(x.n / max * 100)}%"></i><b class="num">${x.n}</b></div>`).join('')}
         <p class="pp-note">Calculé depuis tes annales et examens blancs. Croise avec l'encadré « notions récurrentes » du TutAnat.</p></div></section>` : ''}

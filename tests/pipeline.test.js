@@ -59,7 +59,8 @@ test('chapitre absent de la base : pages du sommaire, étapes en auto-évaluatio
   assert.equal(c.pages, 'p.573 à la fin du chapitre');
   assert.equal(c.notions.length, 0);
   assert.ok(c.steps.every(s => s.kind !== 'app'));
-  assert.match(c.steps.find(s => s.id === 'blank').action, /grandes parties/);
+  assert.equal(c.curated, true); // rédigé depuis le TutAnat même sans QCM dans la base
+  assert.match(c.steps.find(s => s.id === 'blank').action, /Sans rien ouvrir/);
 });
 
 test('QCM réservés : seulement pour les chapitres commencés, libérés une fois l\'étape validée', async () => {
@@ -143,10 +144,12 @@ test('pipeline sur mesure : consignes, tableau, QCM du TutAnat et pièges propre
   assert.match(s('blank').action, /14 muscles/); assert.equal(s('blank').max, 17);
   assert.equal(s('recall').max, 30); assert.match(s('recall').action, /Subscapulaire/);
   assert.equal(s('tut').max, 10); assert.equal(c.traps.length, CURATED[10].traps.length);
-  for (const [n, d] of Object.entries(CURATED)) {
+  const { AUTO } = await import('../pipeline-data-auto.js');
+  assert.equal(Object.keys({ ...CURATED, ...AUTO }).length, 26, 'les 26 chapitres ont un pipeline sur mesure');
+  for (const [n, d] of Object.entries({ ...AUTO, ...CURATED })) {
     assert.ok(d.traps.every(t => t.t && /QCM \d/.test(t.ref)), 'Ch' + n + ' : chaque piège cite son QCM');
     assert.ok(d.parts.every(p => /^\d+(-\d+)?$/.test(p.p)), 'Ch' + n + ' : pages au format x ou x-y');
     assert.ok(d.parts.every(p => +p.p.split('-').pop() <= d.of), 'Ch' + n + ' : pages dans le chapitre');
   }
-  assert.equal(buildChapter({ n: 4, name: 'Rachis' }, items).curated, false); // non rédigé : modèle générique
+  assert.equal(buildChapter({ n: 99, name: 'Inconnu' }, items).curated, false); // chapitre inconnu : modèle générique
 });

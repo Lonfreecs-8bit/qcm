@@ -23,4 +23,7 @@ Source : le PDF `ChNN - Titre.pdf` du TutAnat 2026-2027 (pages = « x/N » en ha
 L'app répartit ensuite les étapes sur plusieurs jours pour ne jamais dépasser 90 min par jour.
 
 ## État
-Rédigés : Ch2, Ch10. À faire, par poids aux examens : Ch5, Ch3, Ch8, Ch4, Ch9, Ch6, Ch1, Ch21, Ch7, Ch14, Ch16, Ch24, Ch20, Ch12, Ch15, Ch25, Ch11, Ch13, Ch18, Ch19, Ch22, Ch17, Ch23, Ch26.
+Les 26 chapitres ont un pipeline sur mesure.
+- Rédigés à la main (`pipeline-data.js`) : Ch2, Ch10.
+- Extraits du TutAnat par script (`pipeline-data-auto.js`) : tous les autres. Un piège n'est gardé que si la lettre de l'item est sur la ligne de correction et que l'item et la correction partagent au moins deux mots.
+Pour affiner un chapitre, copier son entrée de `AUTO` dans `CURATED` et la réécrire (CURATED est prioritaire).

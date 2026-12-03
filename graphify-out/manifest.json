@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "style.css": {
-    "mtime": 1796279707.4011226,
-    "seen": 1796279742.2734601,
-    "ast_hash": "877c4f3577894d1e934614e920d92977",
+    "mtime": 1796279955.3270211,
+    "seen": 1796280032.1461604,
+    "ast_hash": "0eae426d3825a094611bd66015be0a43",
     "semantic_hash": ""
   },
   "suggest.js": {
@@ -372,9 +372,9 @@
     "semantic_hash": ""
   },
   "sw.js": {
-    "mtime": 1796279616.4988372,
-    "seen": 1796279742.2734628,
-    "ast_hash": "25b0f5e0618947a9ea0117a4502183af",
+    "mtime": 1796279955.3327196,
+    "seen": 1796280032.146164,
+    "ast_hash": "17b3bad02c46dd4d49aa88ad6f9745f5",
     "semantic_hash": ""
   },
   "sync.js": {
@@ -654,15 +654,15 @@
     "semantic_hash": ""
   },
   "pipeline.js": {
-    "mtime": 1796279707.4001377,
-    "seen": 1796279742.2734427,
-    "ast_hash": "4e8e7818b4089912304aae350381e3de",
+    "mtime": 1796280021.5602367,
+    "seen": 1796280032.1461427,
+    "ast_hash": "56d09f3cc24a4b3222a8e40ee231b6d8",
     "semantic_hash": ""
   },
   "tests/pipeline.test.js": {
-    "mtime": 1796279664.988034,
-    "seen": 1796279742.2734802,
-    "ast_hash": "349d51d6d99804dcb81cb2df02905376",
+    "mtime": 1796279974.3504531,
+    "seen": 1796280032.1461844,
+    "ast_hash": "fd29b68cabd1e58fb63bcaa421e8de02",
     "semantic_hash": ""
   },
   "pipeline-data.js": {
@@ -672,9 +672,15 @@
     "semantic_hash": ""
   },
   "docs/PIPELINE-CHAPITRES.md": {
-    "mtime": 1796279740.880881,
-    "seen": 1796279742.2734962,
-    "ast_hash": "74f3d4502da949f98fdc5db492c1b381",
+    "mtime": 1796280030.9298468,
+    "seen": 1796280032.1462028,
+    "ast_hash": "9faa86abc0884693f29120cdd81aa9d5",
+    "semantic_hash": ""
+  },
+  "pipeline-data-auto.js": {
+    "mtime": 1796280021.5590181,
+    "seen": 1796280032.146139,
+    "ast_hash": "d81e55da721458a446545fab48944298",
     "semantic_hash": ""
   }
 }
