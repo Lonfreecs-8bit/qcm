@@ -109,7 +109,7 @@ function doudouDraw(g, st, t) {
   drawDoudou(g, bx + dx, by + dy, { sleep, happy }, t, st.c === SKY.night ? 'night' : 'day');
   if (d.kind === 'bad' && since < 1.2) { g.fillStyle = '#9FD3FF'; g.fillRect(bx + HEART.W, by + 2 + Math.round(since * 6), 1, 2); }
   d.hearts = d.hearts.filter(h => t - h.t < 1.6);
-  for (const h of d.hearts) { const p = (t - h.t) / 1.6; g.globalAlpha = 1 - p; pxHeart(g, Math.round(h.x + Math.sin(p * 6 + h.x) * 2), Math.round(h.y - p * 22), '#FF5C86'); }
+  for (const h of d.hearts) { const p = (t - h.t) / 1.6; if (p < 0) continue; g.globalAlpha = 1 - p; pxHeart(g, Math.round(h.x + Math.sin(p * 6 + h.x) * 2), Math.round(h.y - p * 22), '#FF5C86'); }
   d.zz = d.zz.filter(z => t - z.t < 2.4);
   g.fillStyle = st.c === SKY.night ? '#E9D6FF' : '#8A4E86';
   for (const z of d.zz) { const p = (t - z.t) / 2.4; g.globalAlpha = 1 - p; const x = Math.round(z.x + p * 6), y = Math.round(z.y - p * 12); g.fillRect(x, y, 3, 1); g.fillRect(x + 1, y + 1, 1, 1); g.fillRect(x, y + 2, 3, 1); }
@@ -252,7 +252,7 @@ function auroraDraw(g, st, t) {
 }
 
 /* ---------- scènes HD (résolution de l'écran) ---------- */
-function ecgInit(W, H, mode, rand, pal) { return { W, H, pal, mode, buf: new Float32Array(Math.ceil(W) + 2), pen: 0, ph: 0, bpm: 62, target: 62, flash: 0 }; }
+function ecgInit(W, H, mode, rand, pal) { return { W, H, pal, mode, buf: new Float32Array(Math.ceil(W) + 2), pen: 0, ph: 0, bpm: 62, target: 62, flash: 0, acc: 0, fresh: true }; }
 const ecgWave = p => { // une période (0 à 1) : P, QRS, T
   const g = (c, w, a) => a * Math.exp(-(((p - c) / w) ** 2));
   return g(0.1, 0.025, 0.12) + g(0.22, 0.008, -0.12) + g(0.25, 0.01, 1) + g(0.28, 0.01, -0.28) + g(0.46, 0.05, 0.28);
@@ -264,7 +264,9 @@ function ecgDraw(g, st, t, dt) {
   g.strokeStyle = rgba(pal.acc, night ? 0.06 : 0.08); g.lineWidth = 1; g.beginPath();
   for (let x = 0; x < W; x += 28) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); } for (let y = 0; y < H; y += 28) { g.moveTo(0, y + 0.5); g.lineTo(W, y + 0.5); } g.stroke();
   const speed = 150, base = H * 0.74, amp = Math.min(H * 0.14, 120), n = st.buf.length;
-  let steps = Math.min(n, Math.round(speed * dt));
+  // Première image : tracé déjà rempli (sinon la vignette et l'image fixe des animations réduites montrent une ligne plate).
+  if (st.fresh) { st.fresh = false; for (let i = 0; i < n; i++) { st.ph = (st.ph + (62 / 60) / speed) % 1; st.buf[i] = ecgWave(st.ph); } st.pen = n - 1; }
+  st.acc += speed * dt; let steps = Math.min(n, st.acc | 0); st.acc -= st.acc | 0; // fraction reportée : même vitesse à 30 et 60 images/s
   while (steps-- > 0) { st.ph = (st.ph + (st.bpm / 60) / speed) % 1; st.pen = (st.pen + 1) % n; st.buf[st.pen] = ecgWave(st.ph); }
   g.strokeStyle = rgba(pal.acc, night ? 0.85 : 0.75); g.lineWidth = 2; g.lineJoin = 'round';
   if (night) { g.shadowColor = pal.acc; g.shadowBlur = 8; }
@@ -394,7 +396,7 @@ const XMAS = {
 };
 const disk = (g, cx, cy, r, c1, c2) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { if (x * x + y * y > r * r + r * 0.4) continue; g.fillStyle = (x + y * 0.6 > r * 0.45) ? c2 : c1; g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1); } };
 function xmasInit(W, H, mode, rand) {
-  const c = XMAS[mode], hz = Math.round(H * 0.56), st = { W, H, c, mode, hz, lit: 6, litAt: 0, gifts: 2, flakes: [], clouds: [], sp: [], jump: -9, gust: -9 };
+  const c = XMAS[mode], hz = Math.round(H * 0.56), st = { W, H, c, mode, hz, lit: 6, litAt: null, gifts: 2, flakes: [], clouds: [], sp: [], jump: -9, gust: -9 };
   const bg = off(W, H), g = bg.getContext('2d');
   bands(g, W, 0, hz, c.sky[0], c.sky[1], 9);
   if (mode === 'night') { g.fillStyle = '#FFF4E0'; for (let i = 0; i < W * H / 260; i++) g.fillRect(rand() * W | 0, rand() * hz * 0.7 | 0, 1, 1); g.fillStyle = '#FFF6D8'; g.fillRect(Math.round(W * 0.14), Math.round(H * 0.1), 4, 4); g.fillStyle = '#FFE9A8'; g.fillRect(Math.round(W * 0.14) + 1, Math.round(H * 0.1) + 1, 2, 2); }
@@ -442,6 +444,7 @@ function xmasDraw(g, st, t) {
   // étoile du sommet
   const tw = 0.6 + 0.4 * Math.sin(t * 3); g.fillStyle = c.star; g.fillRect(tr.cx, tr.ty - 2, 1, 5); g.fillRect(tr.cx - 2, tr.ty, 5, 1); g.globalAlpha = 0.5 + 0.5 * tw; g.fillRect(tr.cx - 1, tr.ty - 1, 3, 3); g.globalAlpha = 1;
   // guirlande : une ampoule de plus s'allume à chaque bonne réponse (et s'éteint lentement si tu t'arrêtes)
+  st.litAt ??= t; // l'horloge de la scène survit à une reconstruction (rotation, jour/nuit)
   const lit = Math.max(3, st.lit - Math.floor((t - st.litAt) / 45)); if (lit < st.lit) { st.lit = lit; st.litAt = t; }
   st.bulbs.forEach((b, i) => { const on = i < lit; g.fillStyle = on ? b.c : c.off; g.fillRect(b.x, b.y, 2, 2); if (on) { const a = 0.35 + 0.35 * Math.sin(t * 2.4 + b.p); g.globalAlpha = a; g.fillStyle = b.c; g.fillRect(b.x - 1, b.y - 1, 4, 4); g.globalAlpha = 1; } });
   // cadeaux au pied (un de plus à chaque réponse parfaite)

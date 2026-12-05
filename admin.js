@@ -74,7 +74,7 @@ async function members(box) {
   };
 }
 function alertCode(r) {
-  const el = document.createElement('div'); el.className = 'focusov'; el.setAttribute('role', 'dialog'); el.innerHTML = `<div class="fo-card"><h3>Code de récupération</h3><p class="mut">À donner à la personne. Il ne sera plus affiché.</p><p class="num" style="font-size:30px;letter-spacing:.12em;text-align:center;margin:14px 0">${C.esc(r.code)}</p><p class="mut">Utilisable à partir du ${C.esc(fmtD(r.ready_ms))}.</p><button type="button" class="btn pri" id="cd-ok">Fermer</button></div>`;
+  const el = document.createElement('div'); el.className = 'focusov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Code de récupération'); el.innerHTML = `<div class="fo-card"><h3>Code de récupération</h3><p class="mut">À donner à la personne. Il ne sera plus affiché.</p><p class="num" style="font-size:30px;letter-spacing:.12em;text-align:center;margin:14px 0">${C.esc(r.code)}</p><p class="mut">Utilisable à partir du ${C.esc(fmtD(r.ready_ms))}.</p><button type="button" class="btn pri" id="cd-ok">Fermer</button></div>`;
   document.body.appendChild(el); el.querySelector('#cd-ok').onclick = () => el.remove();
 }
 

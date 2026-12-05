@@ -822,6 +822,7 @@ function viewQuestion() {
     if (e.target.closest('#pmore')) { const p = $('#panel'), o = !p.classList.contains('open'); p.classList.toggle('open', o); e.target.closest('#pmore').setAttribute('aria-expanded', String(o)); fitQuestion(); }
   };
   const nav = $('#knav'); if (nav) nav.onclick = e => { const b = e.target.closest('.kn'); if (b) { const k = +b.dataset.k; if (k !== S.session.i) goTo(k, k > S.session.i ? 1 : -1); } };
+  $('#crumb').onkeydown = e => { if (e.target.id === 'tm' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } };
   $('#crumb').onclick = e => { if (e.target.closest('#quit')) quit(); else if (e.target.closest('#t-sheet')) toggleSheet(); else if (e.target.closest('#tm') && S.session && S.session.sim) { S.session.sim.peek = Date.now() + 3000; tickTimer(); } else if (e.target.closest('#t-hl')) Study.setHl(!Study.hlOn()); else if (e.target.closest('#t-pad')) Study.togglePad(); };
   document.body.classList.toggle('sim', !!s.sim);
   if (s.sim) { FX.setSound(false); bindSheet(); }
@@ -847,7 +848,7 @@ function updateChrome() {
   const s = S.session, exam = s.mode === 'exam', n = s.list.length;
   $('#prog').style.setProperty('--p', (s.i + 1) / n);
   $('#crumb').innerHTML = exam
-    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${s.sim ? '' : Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
+    ? `<span class="grow num"><b>${s.i + 1} sur ${n}</b>${s.race ? ' · Course' : ''}</span><span class="timer" id="tm" role="timer" aria-live="off"${s.sim ? ' tabindex="0" title="Afficher le temps 3 secondes"' : ''}></span>${s.sim ? `<button type="button" class="qt brk" id="t-sheet" aria-pressed="${!$('#sheet')?.hidden}" title="Grille de réponses (G)">${ic('map', { size: 20 })}<span>Grille</span></button>` : ''}${s.sim ? '' : Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">${Q.asked ? 'Confirmer ?' : 'Terminer'}</button>`
     : `<span class="grow num">${esc(MODE_LABEL[s.mode] || '')} / <b>${s.i + 1} sur ${n}</b></span>${s.boss ? Loot.bossHUD(s.boss, s.i, n, ic) : ''}${Reports.flagHTML(s.list[s.i])}${Study.toolsHTML()}<button type="button" class="quit brk" id="quit">Quitter <kbd>Échap</kbd></button>`;
   if (exam) {
     document.querySelectorAll('#knav .kn').forEach((b, k) => { b.classList.toggle('cur', k === s.i); b.classList.toggle('done', s.ans[k].picked.length > 0); if (k === s.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
@@ -1725,8 +1726,10 @@ function questionKey(e) {
 }
 document.addEventListener('keydown', e => {
   if (ov.isOpen()) return;
-  const fo = document.getElementById('focusov'); // panneau focus ouvert : Échap le ferme, aucun raccourci n'agit derrière lui
-  if (fo) { if (e.key === 'Escape') { e.preventDefault(); if (fo._close) fo._close(); else fo.remove(); } return; }
+  // Une boîte de dialogue (.focusov) est ouverte : Échap la ferme, et aucun raccourci n'agit derrière elle.
+  // Sans fermeture dédiée, on simule un toucher sur le fond (chaque boîte le gère déjà) ; le signalement a son propre Échap.
+  const fo = [...document.querySelectorAll('.focusov')].pop();
+  if (fo) { if (e.key === 'Escape' && fo.id !== 'flagov') { e.preventDefault(); if (fo._close) fo._close(); else { fo.dispatchEvent(new MouseEvent('click', { bubbles: true })); if (fo.isConnected) fo.remove(); } } return; }
   const more = document.getElementById('more');
   if (more && !more.hidden && e.key === 'Escape') { e.preventDefault(); toggleMore(false); const b = document.getElementById('tabmore'); if (b) b.focus(); return; }
   const t = e.target, typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);

@@ -102,14 +102,15 @@ function decorate() {
   const v = document.getElementById('view'); if (!v || !C) return;
   v.querySelectorAll('.item[data-id], .mine[data-id]').forEach(el => {
     if (el.querySelector('[data-flag]') || !C.S.byId.has(el.dataset.id)) return;
-    const s = document.createElement('span'); s.className = 'flagmini' + (hasOpen(el.dataset.id) ? ' on' : ''); s.dataset.flag = el.dataset.id; s.setAttribute('role', 'button'); s.setAttribute('aria-label', 'Signaler une erreur dans ce QCM'); s.title = 'Signaler une erreur'; s.innerHTML = C.ic('flag', { size: 18 });
-    el.appendChild(s);
+    const s = document.createElement('span'); s.className = 'flagmini' + (hasOpen(el.dataset.id) ? ' on' : ''); s.dataset.flag = el.dataset.id; s.setAttribute('role', 'button'); s.setAttribute('aria-label', 'Signaler une erreur dans ce QCM'); s.title = 'Signaler une erreur (touche F)'; s.innerHTML = C.ic('flag', { size: 18 });
+    el.appendChild(s); el.setAttribute('aria-keyshortcuts', 'F'); // le drapeau est dans un bouton : au clavier, F sur la ligne ouvre le signalement
   });
 }
 export function start() {
   if (obs || !C) return; const v = document.getElementById('view'); if (!v) return;
   obs = new MutationObserver(() => { cancelAnimationFrame(decoRaf); decoRaf = requestAnimationFrame(decorate); }); obs.observe(v, { childList: true, subtree: true });
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-flag]'); if (!b) return; e.preventDefault(); e.stopPropagation(); openFlag(b.dataset.flag); }, true);
+  document.addEventListener('keydown', e => { if ((e.key !== 'f' && e.key !== 'F') || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.focusov')) return; const row = e.target.closest && e.target.closest('.item[data-id], .mine[data-id]'), fl = row && row.querySelector('[data-flag]'); if (!fl) return; e.preventDefault(); e.stopPropagation(); openFlag(fl.dataset.flag); }, true);
 }
 
 const fmtD = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
