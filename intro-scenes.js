@@ -522,16 +522,15 @@ export const pulse = {
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       const back = W * 0.9, step = 3, n = Math.floor(back / step), chunks = 6;
       for (let c = 0; c < chunks; c++) {
+        const a = (1 - c / chunks) * ha, both = () => { ctx.strokeStyle = rgba(col, 0.25 * a); ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = rgba(c === 0 ? WHITE : col, 0.95 * a); ctx.lineWidth = 2; ctx.stroke(); };
         ctx.beginPath(); let last = null;
         for (let i = Math.floor(n * c / chunks); i <= Math.floor(n * (c + 1) / chunks); i++) {
           const tt = t - (i * step) / v; if (tt < t0) break;
           const x = ((tt - t0) * v) % W, y = base - this.ecg(tt) * amp * (flat > 0.9 && tt > 4.8 && tt < 5.6 ? 0 : 1);
-          if (last !== null && x > last) { ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y); } else ctx.lineTo(x, y);
+          if (last !== null && x > last) { both(); ctx.beginPath(); ctx.moveTo(x, y); } else ctx.lineTo(x, y);
           last = x;
         }
-        const a = (1 - c / chunks) * ha;
-        ctx.strokeStyle = rgba(col, 0.25 * a); ctx.lineWidth = 8; ctx.stroke();
-        ctx.strokeStyle = rgba(c === 0 ? WHITE : col, 0.95 * a); ctx.lineWidth = 2; ctx.stroke();
+        both();
       }
       const py = base - this.ecg(t) * amp, g = ctx.createRadialGradient(pen, py, 0, pen, py, 26);
       g.addColorStop(0, rgba(WHITE, ha)); g.addColorStop(1, rgba(col, 0)); ctx.fillStyle = g; ctx.fillRect(pen - 26, py - 26, 52, 52);

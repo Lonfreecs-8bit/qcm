@@ -123,5 +123,5 @@ export async function view() {
     ${last.length ? `<div class="sech"><h2>Derniers tirages</h2></div><section class="grp"><div class="pad2 ghist">${last.map(rc => `<div class="gh"><span class="mut num">${new Date(rc.ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span><span class="gh-d">${rc.res.map(id => { const it = Cat.find(id); return it ? `<i title="${esc(it.name)}" style="background:${Cat.RARITY_COLOR[it.tier]}"></i>` : ''; }).join('')}</span><span class="mut">${rc.n === 10 ? '×10' : '×1'}${rc.free ? ' · gratuit' : ''}</span></div>`).join('')}</div></section>` : ''}</div>`;
   C.bindSeg(box.querySelector('#gbn'), v => { K.banner = v; view(); });
   setTimeout(() => C.tour && C.tour('gacha'), 500); // visite guidée : une seule fois
-  box.onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.pull) pull(+b.dataset.pull); else if ('free' in b.dataset) pull(1, true); else if (b.dataset.redeem) redeem(b.dataset.redeem); };
+  box.onclick = e => { if (document.body.dataset.route !== 'gacha') return; const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.pull) pull(+b.dataset.pull); else if ('free' in b.dataset) pull(1, true); else if (b.dataset.redeem) redeem(b.dataset.redeem); };
 }

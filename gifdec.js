@@ -29,7 +29,7 @@ export function decodeGif(bytes, lift = false) {
       for (let r = 0; r < ih; r++) { const y = iy + (rows ? rows[r] : r); if (y >= h) continue; for (let x = 0; x < iw; x++) { const xx = ix + x; if (xx >= w) continue; const c = pixels[r * iw + x]; if (gce && c === gce.trans) continue; const q = pal[c] || [0, 0, 0], d = (y * w + xx) * 4; canvas[d] = q[0]; canvas[d + 1] = q[1]; canvas[d + 2] = q[2]; canvas[d + 3] = 255; } }
       frames.push({ rgba: canvas.slice(), delay: gce && gce.delay ? gce.delay : 100 });
       prev = { disposal: gce ? gce.disposal : 0, x: ix, y: iy, w: iw, h: ih, snap }; gce = null;
-      if (frames.length >= 200) break;
+      if (frames.length >= Math.max(1, Math.min(200, Math.floor(2e8 / (w * h * 4))))) break; // au plus ~200 Mo d'images décodées en mémoire
     } else break;
   }
   if (!frames.length) throw new Error('GIF vide.');

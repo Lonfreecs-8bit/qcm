@@ -194,10 +194,11 @@ function bindPixel(pane, e, l, hooks, scale) {
   redraw();
   const grid = () => { cv.classList.toggle('grid', ST.grid && scale >= 6); cv.style.setProperty('--gs', scale + 'px'); }; grid();
   const pos = ev => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(l.w - 1, Math.floor((ev.clientX - r.left) / r.width * l.w))), Math.max(0, Math.min(l.h - 1, Math.floor((ev.clientY - r.top) / r.height * l.h)))]; };
-  const eraseIx = () => { let i = l.pal.indexOf(null); if (i < 0) { if (l.pal.length >= V.LIMITS.pal) return 0; l.pal.push(null); i = l.pal.length - 1; } return i; };
+  const eraseIx = () => { let i = l.pal.indexOf(null); if (i < 0) { if (l.pal.length >= V.LIMITS.pal) return -1; l.pal.push(null); i = l.pal.length - 1; } return i; };
   let down = null, last = null, shape = null;
   const apply = (x, y) => {
     const cur = fr[ST.frame], c = ST.tool === 'erase' ? eraseIx() : ST.color;
+    if (c < 0) { C.toast('Palette pleine : retire une couleur pour pouvoir gommer.'); return; } // sans case transparente, gommer peindrait la 1re couleur
     if (ST.tool === 'pen' || ST.tool === 'erase') { if (last) PX.line(cur, l.w, l.h, last[0], last[1], x, y, c, ST.mirror); else PX.put(cur, l.w, l.h, x, y, c, ST.mirror); last = [x, y]; redraw(); }
   };
   cv.onpointerdown = ev => {
@@ -255,7 +256,7 @@ export async function readImages(file) {
     const avg = pick.reduce((a, f) => a + f.delay, 0) / pick.length * step;
     return { images: pick.map(f => f.rgba), w: g.w, h: g.h, fps: Math.max(1, Math.min(12, Math.round(1000 / Math.max(80, avg)))) };
   }
-  const url = URL.createObjectURL(file), im = new Image(); im.src = url; await im.decode(); URL.revokeObjectURL(url);
+  const url = URL.createObjectURL(file), im = new Image(); im.src = url; try { await im.decode(); } finally { URL.revokeObjectURL(url); }
   const k = Math.min(1, 640 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, c.width, c.height);
   return { images: [g.getImageData(0, 0, c.width, c.height).data], w: c.width, h: c.height, fps: 6 };

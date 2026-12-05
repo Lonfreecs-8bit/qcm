@@ -413,7 +413,7 @@ async function suggestFromImage(src) { const im = new Image(); im.src = src; awa
 
 /* ---------- Studio : images de couche, import de pixel art, fichier de thème ---------- */
 async function pickLayerImage(e, idx, hooks) {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,image/gif'; inp.onchange = async () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,image/gif'; inp.oncancel = () => inp.onchange(); /* sélection annulée : le calque vide est retiré */ inp.onchange = async () => {
     const f = inp.files[0]; if (!f) { if (e.layers && e.layers[idx] && e.layers[idx].t === 'img' && !e.layers[idx].src) { e.layers.splice(idx, 1); if (!e.layers.length) e.layers = null; hooks.goto('layers'); } return; }
     try {
       const r = await readImage(f, false, K.admin === 2 ? Infinity : 8e5); if (!e.layers || !e.layers[idx]) return;

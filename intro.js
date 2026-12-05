@@ -339,7 +339,7 @@ export function runIntro(plan, { data = null, beforeHandoff = null } = {}) {
 
     const fonts = d.fonts && d.fonts.load ? Promise.all([d.fonts.load('700 100px Inter'), d.fonts.load('600 20px Inter'), d.fonts.load('500 20px Inter')]).catch(() => {}) : Promise.resolve();
     const timeout = ms => new Promise(r => setTimeout(r, ms));
-    Promise.race([Promise.all([Promise.resolve(data), fonts]), timeout(1200)]).then(res => {
+    Promise.race([Promise.all([Promise.resolve(data).catch(() => null), fonts]), timeout(1200)]).then(res => {
       const D = res && res[0];
       if (D) Object.assign(env.data, D);
       const bits = ['Anatomie UE5'];
