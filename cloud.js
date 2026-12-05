@@ -4,6 +4,7 @@
 import * as Errors from './errors.js';
 import * as DB from './db.js';
 import { CLOUD } from './config.js';
+import { toSend } from './playtime.js';
 
 export const enabled = () => !!(CLOUD && CLOUD.url && CLOUD.key);
 
@@ -70,6 +71,7 @@ export async function init(lookupFn) {
   lookup = lookupFn || lookup;
   ident = (await DB.kvGet('cloud')) || null;
   ST.lastSync = (await DB.kvGet('lastSync')) || 0;
+  ptShareV = (await DB.kvGet('ptShare')) !== false;
   if (ident) ST.pending = await countPending();
 }
 async function setIdent(r, token) {
@@ -77,7 +79,7 @@ async function setIdent(r, token) {
   ST.authLost = false;
   await DB.kvSet('cloud', ident); await DB.kvSet('cloudToken', token); await DB.kvSet('cloudPseudo', r.pseudo);
   await DB.kvSet('syncCursor', 0); await DB.kvDel('groupCache');
-  for (const k of ['syncCursorTF', 'showcaseSent', 'profileSentTs']) await DB.kvDel(k); // nouveau groupe : tout est à renvoyer
+  for (const k of ['syncCursorTF', 'showcaseSent', 'profileSentTs', 'ptSent', 'ptShareSent', 'groupPtCache']) await DB.kvDel(k); v8 = null; // nouveau groupe : tout est à renvoyer
   ST.pending = await countPending(); emit();
   return ident;
 }
@@ -93,7 +95,7 @@ export async function joinGroup(code, pseudo, tokenOpt) {
 }
 async function forget() {
   ident = null; ST.pending = 0; ST.authLost = false;
-  for (const k of ['cloud', 'groupCache', 'syncCursor', 'syncCursorTF', 'showcaseSent', 'profileSentTs', 'racePending', 'pendingClear']) await DB.kvDel(k);
+  for (const k of ['cloud', 'groupCache', 'syncCursor', 'syncCursorTF', 'showcaseSent', 'profileSentTs', 'racePending', 'pendingClear', 'ptSent', 'ptShareSent', 'groupPtCache']) await DB.kvDel(k);
   emit();
 }
 export async function leaveGroup() { await call('qcm_leave_group'); await forget(); }
@@ -167,6 +169,7 @@ export async function sync() {
       const sc = await DB.kvGet('showcase'), sent = await DB.kvGet('showcaseSent');
       if (Array.isArray(sc) && JSON.stringify(sc) !== JSON.stringify(sent)) { await call('qcm_set_showcase', { p_ids: sc.slice(0, 3) }); await DB.kvSet('showcaseSent', sc); }
     }
+    try { await pushPlaytime(); } catch (e) { if (e.offline) throw e; console.error(e); } // le temps de jeu ne bloque jamais la synchro des réponses
     await flushRace();
     ST.lastSync = Date.now(); ST.lastError = null; await DB.kvSet('lastSync', ST.lastSync);
     ST.pending = await countPending();
@@ -175,14 +178,49 @@ export async function sync() {
   finally { ST.syncing = false; emit(); }
 }
 // À appeler quand l'historique local change autrement qu'en répondant (import de sauvegarde) : on renverra tout (sans doublons côté serveur).
-export async function resetCursor() { await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
+export async function resetCursor() { await DB.kvDel('ptSent'); await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
 // Effacement de la progression locale : on efface aussi les réponses du membre côté serveur (réessayé plus tard si hors-ligne).
 export async function afterLocalReset() {
   if (!ident) return;
-  await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = 0;
+  await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); await DB.kvDel('ptSent'); ST.pending = 0;
   try { await call('qcm_clear_events'); } catch (e) { await DB.kvSet('pendingClear', true); }
   emit();
 }
+
+// Serveur v8 (temps de jeu) ?
+let v8 = null;
+export async function serverV8() {
+  if (v8 !== null) return v8;
+  if (!ident) return false;
+  try { await rpc('qcm_server_v8'); v8 = true; } catch (e) { if (e.offline) return false; v8 = !/qcm_server_v8|PGRST202|Could not find|does not exist/i.test(String(e.code || e.message)); }
+  return v8;
+}
+
+/* ---------- temps de jeu ---------- */
+// Partage au groupe (activé par défaut). Le choix est gardé sur l'appareil et renvoyé au serveur à la prochaine synchro.
+let ptShareV = true;
+export const ptShare = () => ptShareV;
+export async function setPtShare(on) { ptShareV = !!on; await DB.kvSet('ptShare', ptShareV); await DB.kvDel('ptShareSent'); scheduleSync(300); }
+async function pushPlaytime() {
+  if (!(await serverV8())) return;
+  const recs = (await DB.kvGet('playtime')) || [], sent = (await DB.kvGet('ptSent')) || {}, rows = toSend(recs, sent);
+  const shareSent = await DB.kvGet('ptShareSent'), share = shareSent === ptShareV ? null : ptShareV;
+  if (!rows.length && share === null) return;
+  for (let i = 0; i < Math.max(rows.length, 1); i += 400) {
+    const chunk = rows.slice(i, i + 400);
+    await call('qcm_push_playtime', { p_rows: chunk, p_share: i === 0 ? share : null }, 15000);
+    for (const r of chunk) sent[r.d + '|' + r.k] = r.ms;
+    await DB.kvSet('ptSent', sent);
+  }
+  if (share !== null) await DB.kvSet('ptShareSent', share);
+}
+export async function fetchPlaytime() {
+  if (!(await serverV8())) return null;
+  const r = await call('qcm_group_playtime', { p_tz: -new Date().getTimezoneOffset() }, 12000);
+  try { await DB.kvSet('groupPtCache', { at: Date.now(), data: r }); } catch (e) { /* cache facultatif */ }
+  return r;
+}
+export const cachedPlaytime = async () => (await DB.kvGet('groupPtCache')) || null;
 
 /* ---------- statistiques du groupe (avec copie locale pour consultation hors-ligne) ---------- */
 export async function fetchStats() {

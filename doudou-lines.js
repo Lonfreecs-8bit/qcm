@@ -50,7 +50,7 @@ export const BANK = [
   { id: 'due', on: ['greet', 'tap'], prio: 0.65, cool: 4 * H, when: (f, c) => (c.due > 0 && c.due <= 60 ? 0.7 : 0),
     say: ['{due} QCM t\'attendent aujourd\'hui.', 'Au programme : {due} QCM à revoir.', '{due} QCM au compteur, c\'est faisable !', 'Petite séance de {due} QCM ?', 'Ta mémoire réclame {due} QCM. On l\'écoute ?'], act: { do: 'daily', label: 'Lancer la séance du jour' } },
   { id: 'plan', on: ['greet', 'tap'], prio: 0.7, cool: 5 * H, when: (f, c) => (c.plan ? 0.75 : 0),
-    say: ['Au planning du jour : {plan}.', 'Aujourd\'hui, on s\'attaque à {plan}.', 'Le planning dit {plan}. Je suis prêt !', 'Chapitre du jour : {plan}. On y va ?'], act: { do: 'plan', label: 'Voir le planning' } },
+    say: ['Au planning du jour : {plan}.', 'Aujourd\'hui, on s\'attaque à {plan}.', 'Le planning dit {plan}. Je suis prêt !', 'Chapitre du jour : {plan}. On y va ?'], act: { do: 'pipe', label: 'Ouvrir le pipeline' } },
   { id: 'exam-near', on: ['greet', 'tap'], prio: 0.9, cool: 8 * H, em: ['inquietude'], when: (f, c) => (c.daysLeft >= 0 && c.daysLeft <= 7 ? 1.1 : c.daysLeft > 7 && c.daysLeft <= 30 ? 0.6 : 0),
     tones: {
       serieux: ['J-{days}. On mise sur les révisions, pas sur le nouveau.', 'Plus que {days} jours : un examen blanc par jour, c\'est l\'idéal maintenant.', 'J-{days} : priorité aux erreurs « sûr de moi ».'],

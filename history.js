@@ -19,6 +19,7 @@ export async function viewStats(arg) {
   v.innerHTML = `<div class="page wide"><h1>Statistiques</h1><div class="sthead">${C.seg('st-tab', [['overview', "Vue d'ensemble"], ['history', 'Historique']], tab, '', 'Section')}</div><div id="st-body"></div></div>`;
   C.bindSeg(C.$('#st-tab'), t => C.go(t === 'overview' ? 'stats' : 'stats/' + t));
   if (tab === 'history') return renderHistory(C.$('#st-body'));
+  if (C.playtime) await C.playtime.flush();
   const attempts = await C.DB.getAll('attempts');
   if (my !== token || document.body.dataset.route !== 'stats') return;
   renderOverview(C.$('#st-body'), attempts);
@@ -52,6 +53,36 @@ const prow = (name, n, avg, extra = '') => {
   return `<span><i class="dot" style="background:${C.colVar(c)}"></i><b>${name}</b></span><span class="r">${n}</span><div class="pb" style="--c:${C.colVar(c)}"><i style="--p:${avg == null ? 0 : avg}"></i></div><span class="r" style="color:${avg == null ? 'var(--mut)' : C.colVar(c)}">${avg == null ? '—' : Math.round(avg * 100) + ' %'}</span>${extra}`;
 };
 
+/* ---------- temps de jeu (visible par toi seul) ---------- */
+const PT_MODES = { daily: 'Séance du jour', train: 'Entraînement', exam: 'Examens', tf: 'Vrai/Faux', learn: 'Apprendre', autre: 'Navigation' };
+function ptBars(sr) {
+  const W = 640, Hh = 150, top = 14, bot = 26, n = sr.bars.length, bw = W / Math.max(n, 1), bwid = Math.max(1, Math.min(40, bw - 2 * Math.min(6, bw * 0.25)));
+  const max = Math.max(60000, ...sr.bars.map(b => b.ms)), fmt = C.playtime.fmt;
+  const body = sr.bars.map((b, i) => {
+    const x = (i * bw + (bw - bwid) / 2).toFixed(1);
+    if (!b.ms) return `<rect x="${x}" y="${Hh - bot - 2}" width="${bwid.toFixed(1)}" height="2" rx="1" class="z"><title>${b.label} : rien</title></rect>`;
+    const h = Math.max(3, (b.ms / max) * (Hh - top - bot));
+    return `<rect x="${x}" y="${(Hh - bot - h).toFixed(1)}" width="${bwid.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--acc)" ${b.est ? 'fill-opacity=".45"' : ''}><title>${sr.step === 7 ? 'Semaine du ' : ''}${b.label} : ${fmt(b.ms)}${b.est ? ' (estimé)' : ''}</title></rect>`;
+  }).join('');
+  const lab = (i, anchor) => (sr.bars[i] ? `<text x="${anchor === 'end' ? W : anchor === 'middle' ? W / 2 : 0}" y="${Hh - 6}" text-anchor="${anchor}">${sr.bars[i].label}</text>` : '');
+  const tot = sr.bars.reduce((t, b) => t + b.ms, 0);
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${C.esc(`Temps de jeu : ${fmt(tot)} sur ${n} ${sr.step === 7 ? 'semaines' : 'jours'}`)}"><line x1="0" x2="${W}" y1="${Hh - bot}" y2="${Hh - bot}" class="ax"/><text x="0" y="10">${fmt(max, true)}</text>${body}${lab(0, 'start')}${n > 4 ? lab(n >> 1, 'middle') : ''}${lab(n - 1, 'end')}</svg>`;
+}
+function playtimeHtml() {
+  if (!C.playtime) return '';
+  const P = C.playtime, t = P.summary(), fmt = P.fmt, sr = P.series(F.period || 0);
+  const kp = (label, val, small = '') => `<div><label>${label}</label><b>${val}${small ? `<small> ${small}</small>` : ''}</b></div>`;
+  const modes = Object.entries(t.byMode).filter(([, v]) => v >= 30000).sort((a, b) => b[1] - a[1]), mt = modes.reduce((x, [, v]) => x + v, 0) || 1;
+  const bestDay = t.bestDay ? new Date(Math.floor(t.bestDay / 10000), Math.floor(t.bestDay / 100) % 100 - 1, t.bestDay % 100).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : '';
+  return `<h2>Temps de jeu <small class="mut">visible par toi seul${C.ptShared && C.ptShared() ? ' (et ton groupe)' : ''}</small></h2>
+    <section class="grp kpis" id="ptk">${kp("Aujourd'hui", fmt(t.today))}${kp('Cette semaine', fmt(t.week))}${kp('Ce mois', fmt(t.month))}${kp('Total', fmt(t.total))}</section>
+    <section class="grp" style="margin-top:12px"><div class="pad2">
+      ${sr.bars.some(b => b.ms) ? ptBars(sr) : '<p class="mut" style="margin:0">Pas encore de temps enregistré sur cette période.</p>'}
+      <p class="mut num" style="margin:10px 0 0">${t.days ? `Moyenne <b>${fmt(t.avg)}</b> par jour actif · record <b>${fmt(t.best)}</b>${bestDay ? ` le ${bestDay}` : ''}.` : ''} Seul le temps actif compte : l'app au premier plan, avec un geste dans les 90 dernières secondes.${t.estimated ? ' Les barres pâles sont estimées d\'après tes réponses (avant la mesure).' : ''}</p>
+      ${modes.length > 1 ? `<div class="tbl st" style="margin-top:12px">${modes.map(([m, v]) => `<div class="tr"><span><b>${C.esc(PT_MODES[m] || m)}</b></span><span class="r num">${fmt(v)}</span><div class="pb" style="--c:var(--acc)"><i style="--p:${(v / mt).toFixed(3)}"></i></div><span class="r num">${Math.round(v / mt * 100)} %</span></div>`).join('')}</div>` : ''}
+    </div></section>`;
+}
+
 async function renderPrediction(el) {
   if (!el) return; const p = await C.predict(); if (!el.isConnected) return;
   el.innerHTML = p.ok ? `<div class="ghead"><span>${C.ic('target', { size: 18 })} Prévision au concours</span><span>2 000 concours simulés</span></div>
@@ -75,6 +106,7 @@ function renderOverview(box, attempts) {
   box.innerHTML = `<section class="grp predc" id="pred" style="margin-top:0;margin-bottom:18px"></section>
     <div class="row wrap stfilters">${C.seg('sp', [['7', '7 j'], ['30', '30 j'], ['90', '90 j'], ['0', 'Tout']], String(F.period), '', 'Période')}
       <select id="sm" aria-label="Mode">${MODES.map(([v, l]) => `<option value="${v}" ${v === F.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${playtimeHtml()}
     ${empty ? '<section class="grp"><div class="pad2"><p class="mut">Aucune réponse enregistrée pour le moment. Tes statistiques apparaîtront dès ta première séance.</p></div></section>' : `
     <section class="grp kpis">
       ${kp('Réponses', st.n)}${kp('Note moyenne', st.avg == null ? '—' : C.fmt(st.avg), '/ 1')}${kp('QCM parfaits', st.perfect == null ? '—' : Math.round(st.perfect * 100), '%')}

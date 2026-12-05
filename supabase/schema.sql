@@ -1451,3 +1451,127 @@ grant execute on function qcm_server_v7(), qcm_admin_state(text), qcm_admin_clai
   qcm_help_create(text, text, text), qcm_help_mine(text), qcm_admin_help(text), qcm_admin_help_resolve(text, bigint, text, text), qcm_market_publish(text, text, jsonb, text), qcm_market_unpublish(text, uuid), qcm_market_list(text, text, int),
   qcm_market_get(text, uuid), qcm_market_buy(text, uuid), qcm_market_refund(text, uuid), qcm_market_mine(text), qcm_market_report(text, uuid, text), qcm_admin_market(text), qcm_admin_market_set(text, uuid, text, text, boolean) to anon, authenticated;
 revoke all on function qcm_join_group(text, text, text) from public; grant execute on function qcm_join_group(text, text, text) to anon, authenticated;
+
+-- =====================================================================================================================
+-- API v8 : temps de jeu
+-- L'app mesure le temps ACTIF (app au premier plan, geste dans les 90 dernières secondes) et envoie un total par appareil et par jour
+-- (jour de l'appareil, AAAAMMJJ). Aucun horaire précis, aucun détail de séance. Pour un jour donné, le temps mesuré (somme des appareils)
+-- remplace l'estimation faite d'après les anciennes réponses (appareil « est »), et le total est plafonné à 16 h.
+-- Visible par le membre lui-même et par son groupe, sauf s'il désactive le partage (pt_share).
+-- =====================================================================================================================
+create table if not exists qcm_playtime (
+  member_id uuid not null references qcm_members(id) on delete cascade,
+  device text not null check (device ~ '^[a-z0-9]{1,24}$'),
+  day int not null check (day between 20200101 and 21000101),
+  ms bigint not null check (ms between 0 and 86400000),
+  updated_ms bigint not null,
+  primary key (member_id, device, day)
+);
+create index if not exists qcm_playtime_member_day on qcm_playtime (member_id, day);
+alter table qcm_playtime enable row level security;
+revoke all on qcm_playtime from anon, authenticated;
+alter table qcm_members add column if not exists pt_share boolean not null default true;
+
+create or replace function qcm_server_v8() returns jsonb language sql stable as $$ select jsonb_build_object('v', 8) $$;
+
+-- Temps d'un jour pour un membre : mesuré s'il existe, sinon estimé ; 16 h au plus.
+create or replace function _qcm_pt_days(p_member uuid) returns table (day int, ms bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select day, least(57600000::bigint, case when sum(ms) filter (where device <> 'est') > 0 then sum(ms) filter (where device <> 'est') else coalesce(max(ms) filter (where device = 'est'), 0) end)::bigint
+  from qcm_playtime where member_id = p_member group by day
+$$;
+
+-- Ligne envoyée valide ? (appareil, vrai jour du calendrier pas dans le futur, durée d'une journée au plus). Ne lève jamais d'erreur.
+create or replace function _qcm_pt_row_ok(e jsonb, p_maxday int) returns boolean
+language plpgsql stable set search_path = public, pg_temp as $$
+declare k text; v text;
+begin
+  if e is null or jsonb_typeof(e) <> 'object' then return false; end if;
+  if coalesce(e ->> 'd', '') !~ '^[a-z0-9]{1,24}$' then return false; end if;
+  k := coalesce(e ->> 'k', ''); v := coalesce(e ->> 'ms', '');
+  if k !~ '^20[2-9][0-9](0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$' or k::int > p_maxday then return false; end if;
+  if to_char(to_date(k, 'YYYYMMDD'), 'YYYYMMDD') <> k then return false; end if;
+  if v !~ '^\d{1,8}$' or v::bigint > 86400000 then return false; end if;
+  return true;
+exception when others then return false;
+end $$;
+
+-- Envoi : p_rows = [{ d: appareil, k: AAAAMMJJ, ms }]. Écriture idempotente, une valeur ne baisse jamais (greatest).
+-- p_share : afficher (true) ou masquer (false) son temps au groupe ; null = inchangé.
+create or replace function qcm_push_playtime(p_token text, p_rows jsonb, p_share boolean default null) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; n int := 0; total int; now_ms bigint := _qcm_now(); maxday int;
+begin
+  me := _qcm_me(p_token);
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then raise exception 'bad_rows'; end if;
+  total := jsonb_array_length(p_rows);
+  if total > 500 then raise exception 'too_many'; end if;
+  maxday := _qcm_daykey(now_ms, 50400000); -- demain au plus tôt du monde (UTC+14)
+  if p_share is not null then update qcm_members set pt_share = p_share where id = me.id; end if;
+  insert into qcm_playtime (member_id, device, day, ms, updated_ms)
+  select distinct on (e ->> 'd', e ->> 'k') me.id, e ->> 'd', (e ->> 'k')::int, (e ->> 'ms')::bigint, now_ms
+  from jsonb_array_elements(p_rows) e
+  where _qcm_pt_row_ok(e, maxday)
+  order by e ->> 'd', e ->> 'k', (e ->> 'ms')::bigint desc
+  on conflict (member_id, device, day) do update set ms = greatest(qcm_playtime.ms, excluded.ms), updated_ms = excluded.updated_ms
+    where excluded.ms > qcm_playtime.ms;
+  get diagnostics n = row_count;
+  update qcm_members set last_seen = now() where id = me.id and last_seen < now() - interval '20 seconds';
+  return jsonb_build_object('received', total, 'new', n, 'share', (select pt_share from qcm_members where id = me.id));
+end $$;
+
+-- Temps de jeu du groupe : pour chaque membre (qui partage), aujourd'hui / semaine (depuis lundi) / mois (calendaire) / total,
+-- dans le fuseau de celui qui regarde (p_tz en minutes), + les 7 derniers jours. Le membre voit toujours ses propres chiffres.
+create or replace function qcm_group_playtime(p_token text, p_tz int default 0) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  me qcm_members; now_ms bigint := _qcm_now(); tz_ms bigint := (greatest(-840, least(840, coalesce(p_tz, 0))))::bigint * 60000;
+  v_today int; d date; v_monday int; v_month int; v_week7 int; v_members jsonb; v_group jsonb;
+begin
+  me := _qcm_me(p_token);
+  v_today := _qcm_daykey(now_ms, tz_ms);
+  d := to_date(v_today::text, 'YYYYMMDD');
+  v_monday := to_char(d - (extract(isodow from d)::int - 1), 'YYYYMMDD')::int;
+  v_month := (v_today / 100) * 100 + 1;
+  v_week7 := to_char(d - 6, 'YYYYMMDD')::int;
+  with mem as (select * from qcm_members where group_id = me.group_id),
+  days as (select m.id as member_id, x.day, x.ms from mem m cross join lateral _qcm_pt_days(m.id) x where x.day <= v_today),
+  per as (select member_id,
+       coalesce(sum(ms) filter (where day = v_today), 0)::bigint as today,
+       coalesce(sum(ms) filter (where day >= v_monday), 0)::bigint as week,
+       coalesce(sum(ms) filter (where day >= v_month), 0)::bigint as month,
+       coalesce(sum(ms), 0)::bigint as total,
+       count(*) filter (where ms > 0) as days
+     from days group by member_id),
+  last7 as (select member_id, jsonb_object_agg(day::text, ms) as j from days where day >= v_week7 group by member_id)
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', mem.id, 'pseudo', mem.pseudo, 'shared', mem.pt_share,
+           'today', case when mem.pt_share or mem.id = me.id then coalesce(per.today, 0) end,
+           'week', case when mem.pt_share or mem.id = me.id then coalesce(per.week, 0) end,
+           'month', case when mem.pt_share or mem.id = me.id then coalesce(per.month, 0) end,
+           'total', case when mem.pt_share or mem.id = me.id then coalesce(per.total, 0) end,
+           'days', case when mem.pt_share or mem.id = me.id then coalesce(per.days, 0) end,
+           'last7', case when mem.pt_share or mem.id = me.id then coalesce(last7.j, '{}'::jsonb) end)
+           order by coalesce(per.week, 0) desc, mem.pseudo), '[]'::jsonb),
+         jsonb_build_object(
+           'today', coalesce(sum(per.today) filter (where mem.pt_share), 0), 'week', coalesce(sum(per.week) filter (where mem.pt_share), 0),
+           'month', coalesce(sum(per.month) filter (where mem.pt_share), 0), 'total', coalesce(sum(per.total) filter (where mem.pt_share), 0))
+  into v_members, v_group
+  from mem left join per on per.member_id = mem.id left join last7 on last7.member_id = mem.id;
+  return jsonb_build_object('today_key', v_today, 'monday_key', v_monday, 'month_key', v_month, 'me_share', me.pt_share, 'members', v_members, 'group', v_group, 'now', now_ms);
+end $$;
+
+-- Effacer sa progression efface aussi son temps de jeu.
+create or replace function qcm_clear_events(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members;
+begin
+  me := _qcm_me(p_token);
+  delete from qcm_events where member_id = me.id;
+  delete from qcm_playtime where member_id = me.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+revoke all on function _qcm_pt_days(uuid), _qcm_pt_row_ok(jsonb, int) from public, anon, authenticated;
+revoke all on function qcm_server_v8(), qcm_push_playtime(text, jsonb, boolean), qcm_group_playtime(text, int) from public;
+grant execute on function qcm_server_v8(), qcm_push_playtime(text, jsonb, boolean), qcm_group_playtime(text, int), qcm_clear_events(text) to anon, authenticated;

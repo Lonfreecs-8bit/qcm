@@ -7,7 +7,7 @@ import { LIMITS } from '../themev2.js';
 import { CHEST_MIN, DAILY_CAP, FREEZE_PRICE, FREEZE_MAX_STOCK, BOSS } from '../loot.js';
 import { EVENTS } from '../events.js';
 
-const ROUTES = /^(home|train|exam|errors|stats|rewards|shop|gacha|doudou|profile|group|plan|boss|tf|guide(\/[a-z0-9-]+)?|settings(\/(donnees|signal|avance))?)$/;
+const ROUTES = /^(home|train|exam|errors|stats|rewards|shop|gacha|doudou|profile|group|plan|pipe(\/\d+)?|boss|tf|guide(\/[a-z0-9-]+)?|settings(\/(donnees|signal|avance))?)$/;
 test('guide : identifiants uniques, pages complètes, boutons vers des écrans qui existent', () => {
   assert.ok(PAGES.length >= 7); assert.ok(ALL.length >= 50, 'une vraie FAQ');
   assert.equal(new Set(ALL.map(x => x.id)).size, ALL.length); assert.equal(new Set(PAGES.map(p => p.id)).size, PAGES.length);

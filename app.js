@@ -31,6 +31,7 @@ import * as BG from './bgfx.js';
 import * as Study from './study.js';
 import * as Learn from './learn.js';
 import * as Plan from './plan.js';
+import * as Pipe from './pipeline.js';
 import * as Print from './print.js';
 import { predict } from './predict.js';
 import * as Quests from './quests.js';
@@ -48,9 +49,10 @@ import * as Admin from './admin.js';
 import * as Market from './market.js';
 import * as Brain from './doudou-brain.js';
 import * as Themes from './themes.js';
+import * as Playtime from './playtime.js';
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 
-const DEFAULT_EXAM = '2027-01-15';
+const DEFAULT_EXAM = '2027-01-22';
 const EXAM_MIN = 45;
 const $ = s => document.querySelector(s);
 const clip = (t, n) => { t = String(t ?? ''); return t.length > n ? t.slice(0, n) + '…' : t; };
@@ -235,7 +237,7 @@ async function questsGen() {
   let g = (await DB.kvGet('questsGen')) || {};
   if (g.dk !== dk || g.wk !== wk) {
     let ctx = {};
-    try { const pl = await Plan.current(); const ch = pl.todayChs[0] || (Object.entries(mastery().ch).filter(([, c]) => c.total).sort((a, b) => (a[1].avg ?? 0) - (b[1].avg ?? 0))[0] || [])[0]; if (ch) { const c = S.chapters.find(x => x.n === +ch); ctx = { ch: +ch, chName: c ? c.name : '' }; } } catch (e) { console.error(e); }
+    try { const pl = await Plan.current(), pf = await Pipe.focus(); const ch = pf || pl.todayChs[0] || (Object.entries(mastery().ch).filter(([, c]) => c.total).sort((a, b) => (a[1].avg ?? 0) - (b[1].avg ?? 0))[0] || [])[0]; if (ch) { const c = S.chapters.find(x => x.n === +ch); ctx = { ch: +ch, chName: c ? c.name : '' }; } } catch (e) { console.error(e); }
     const fresh = Quests.generate(now, ctx);
     g = { dk, wk, daily: g.dk === dk ? g.daily : fresh.daily, weekly: g.wk === wk ? g.weekly : fresh.weekly };
     await DB.kvSet('questsGen', g);
@@ -338,6 +340,7 @@ async function noteRaceWin(raceId) {
 /* ---------- chargement ---------- */
 async function load() {
   S.mode = await DB.open();
+  try { await Playtime.reload(); } catch (e) { /* temps de jeu relu plus tard */ }
   S.items = await DB.getAll('items');
   S.items.sort((a, b) => a.id.localeCompare(b.id));
   S.byId = new Map(S.items.map(i => [i.id, i]));
@@ -444,10 +447,10 @@ function route() {
   const [name, arg] = h.split('/');
   if (name === 'sync') { S.syncPrefill = Sync.validCode(arg) ? Sync.normCode(arg) : null; history.replaceState(null, '', '#/settings/donnees'); setTimeout(() => { const el = $('#syncset'); if (el) el.scrollIntoView({ block: 'center' }); toast(S.syncPrefill ? 'Vérifie le code, puis touche « Relier ».' : 'Lien de synchro invalide.'); }, 300); return route(); }
   if (name === 'stats' && ['rewards', 'shop', 'doudou'].includes(arg)) { history.replaceState(null, '', '#/' + arg); return route(); }
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou'), gacha: () => GachaUI.view(), guide: a => GuideUI.view(a) };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, plan: Plan.viewPlan, pipe: a => Pipe.view(a), print: Print.viewPrint, profile: Profile.view, admin: Admin.view, boss: viewBoss, rewards: () => viewSection('rewards'), shop: () => viewSection('shop'), doudou: () => viewSection('doudou'), gacha: () => GachaUI.view(), guide: a => GuideUI.view(a) };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view; if (view !== 'q') ComboUI.hide();
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : view === 'plan' ? 'home' : view === 'print' ? 'errors' : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : (view === 'tf' || view === 'search') ? 'train' : (view === 'plan' || view === 'pipe') ? 'home' : view === 'print' ? 'errors' : view;
   toggleMore(false); const tm = $('#tabmore'); if (tm) tm.classList.toggle('on', !TAB_MAIN.includes(active));
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup(); Shop.onRoute(view);
@@ -602,7 +605,7 @@ function viewHome() {
         <div><label>Série</label><b>${st}<small> j</small></b><div class="days" aria-label="7 derniers jours">${days.map(x => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div></div>
         <div><label>Dernier blanc</label><b>${S.lastExam ? fmt(S.lastExam.score) : '—'}${S.lastExam ? `<small> / ${S.lastExam.max}</small>` : ''}</b></div></section>
       ${resumeCard()}
-      <section class="grp hplan" id="hplan" hidden></section>
+      <section class="grp hplan" id="hpipe" hidden></section><section class="grp hplan" id="hplan" hidden></section>
       <section class="grp hquests" id="hquests" hidden></section>
       <section class="grp hgroup" id="hgroup" hidden></section>
       <section class="grp hblocks"><div class="ghead"><span title="${esc(info)}">Blocs</span><span class="num" title="${esc(info)}">${n} QCM</span></div><div class="tbl scroll-in" role="group" aria-label="Progression par bloc">
@@ -611,18 +614,13 @@ function viewHome() {
             <div class="pb" style="--c:${colVar(c)}" data-p="${pct / 100}"><i style="--i:${i};${first ? '' : `--p:${pct / 100}`}"></i></div><span class="r" style="color:${o.avg == null ? 'var(--mut)' : colVar(c)}">${o.avg == null ? '—' : pct + ' %'}</span></a>`; }).join('')}
       </div></section>
     </div></div>`;
-  homeGroupCard($('#hgroup')); Plan.homeCard($('#hplan')); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
-  Plan.current().then(pl => { S.planToday = pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
+  homeGroupCard($('#hgroup')); Pipe.homeCard($('#hpipe')).then(on => { if (!on) Plan.homeCard($('#hplan')); }); homeQuests($('#hquests')); Duel.homePill(v.querySelector('.pills')); homeExtras(v);
+  Promise.all([Plan.current(), Pipe.focus()]).then(([pl, pf]) => { S.planToday = pf ? 'Ch' + pf : pl.todayChs.length ? 'Ch' + pl.todayChs.join(', Ch') : ''; Doudou.greet(); }).catch(() => {});
   const fb = $('#hfocus'); if (fb) fb.onclick = openFocus;
   v.querySelectorAll('.rsrow').forEach(b => b.onclick = () => (b.dataset.id === 'pending-exam' ? resumeExam() : resumeSession(b.dataset.id)));
   v.querySelectorAll('.rsinfo').forEach(b => b.onclick = async () => { const d = v.querySelector(`.rsdet[data-for="${CSS.escape(b.dataset.id)}"]`); if (!d) return; const open = d.hidden; d.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) d.innerHTML = await sessionDetails(b.dataset.id); });
   v.querySelectorAll('.hb').forEach(a => a.onclick = () => { S.filters.blks = [a.dataset.b]; S.filters.chs = []; S.filters.tab = 'ch'; S.filters.q = ''; });
-  $('#daily').onclick = async () => {
-    let prefer = null;
-    try { const pl = await Plan.current(); const order = [...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))]; const rank = new Map(); order.forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
-      prefer = plan.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id); } catch (e) { console.error(e); }
-    startSession('daily', buildDaily(plan, Math.random, prefer), 'home', 'Séance du jour');
-  };
+  $('#daily').onclick = () => startDaily(plan);
   $('#gtrain').onclick = () => go('train');
   $('#gexam').onclick = () => go('exam');
   if (first) {
@@ -646,7 +644,7 @@ async function viewLauncher() {
   v.innerHTML = `<div class="page wide launcher"><div class="lhead"><span class="lavatar">${Profile.avatarHTML(prof, 56)}</span><div class="grow"><h1>${esc(prof.name || "Aujourd'hui")}</h1><p class="sub">${esc(dateLong.charAt(0).toUpperCase() + dateLong.slice(1))} · ${d >= 0 ? `J-${d}` : 'examen terminé'} · ${st} j de suite</p></div>${levelChip(true)}</div>
     <div class="ltiles" id="ltiles">${T.map(([id, l, i, sub, hue, an], k) => `<button type="button" class="ltile brk" data-go="${id}" style="--h:${hue};--k:${k}"><span class="lic an-${an}">${ic(i, { size: 40, w: 1.8 })}</span><b>${esc(l)}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ''}</button>`).join('')}</div>
     <p class="mut" style="margin-top:14px;font-size:15px">Envie de l'accueil classique ? Réglages → Apparence → Accueil.</p></div>`;
-  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startSession('daily', buildDaily(plan), 'home', 'Séance du jour'), quests: () => go('rewards'), doudou: () => go('doudou'), shop: () => go('shop'), focus: openFocus };
+  const go2 = { daily: () => $('#ltiles [data-go="daily"]') && startDaily(plan), quests: () => go('rewards'), doudou: () => go('doudou'), shop: () => go('shop'), focus: openFocus };
   v.querySelectorAll('.ltile').forEach(b => b.onclick = () => { const id = b.dataset.go; if (id === 'daily' && !dailyN) return toast('Séance du jour terminée !'); (go2[id] || (() => go(id)))(); });
   // léger effet de profondeur qui suit le doigt ou la souris
   const grid = $('#ltiles');
@@ -655,9 +653,19 @@ async function viewLauncher() {
 }
 
 /* ---------- SESSIONS ---------- */
-function startSession(mode, list, tab, label = '') {
+// Séance du jour : les QCM réservés aux étapes à venir du pipeline (annales J+2, examens blancs J+7) ne sont pas montrés avant,
+// pour que ces étapes mesurent vraiment la mémoire. Les nouveaux QCM viennent d'abord des chapitres du pipeline, puis du planning.
+async function startDaily(plan) {
+  let p = plan, prefer = null;
+  try {
+    const h = await Pipe.dailyHints(), pl = await Plan.current();
+    ({ plan: p, prefer } = Pipe.dailyPool(plan, h, [...pl.todayChs, ...pl.days.flatMap(d => d.chs.map(c => c.n))]));
+  } catch (e) { console.error(e); }
+  startSession('daily', buildDaily(p, Math.random, prefer), 'home', 'Séance du jour');
+}
+function startSession(mode, list, tab, label = '', pipe = null) {
   if (!list.length) return toast('Aucun QCM à traiter.');
-  S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now() };
+  S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now(), pipe };
   go('q');
 }
 async function startExamSession(list, saved, sim = null) {
@@ -699,6 +707,7 @@ function persistSession(final = false) {
     status: complete ? 'done' : 'active', score: done.reduce((t, a) => t + (a.score || 0), 0), max: s.list.length };
   if (s.mins != null) rec.mins = s.mins;
   if (s.label) rec.label = s.label;
+  if (s.pipe) rec.pipe = s.pipe; // étape du pipeline : le score sera enregistré même après une reprise
   if (s.sim) rec.sim = { noBack: !!s.sim.noBack, discreet: !!s.sim.discreet, leaves: s.sim.leaves || 0, t: s.sim.t || {} };
   const k = S.sessions.findIndex(x => x.id === s.id); if (k >= 0) S.sessions[k] = rec; else S.sessions.push(rec);
   return DB.sessPut(rec).catch(e => console.error(e));
@@ -713,7 +722,7 @@ async function resumeSession(id) {
   const ans = keep.map(([, k]) => { const a = rec.ans[k] || {}; return { picked: (a.p || []).slice(), conf: a.c || null, done: !!a.d, score: a.s == null ? null : a.s, fautes: a.f, strike: (a.x || []).slice() }; });
   let i = keep.findIndex(([, k]) => k === rec.i); if (i < 0) i = 0;
   if (ans[i].done) { const f = ans.findIndex(a => !a.done); if (f >= 0) i = f; }
-  S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', label: rec.label || '', list, i, ans, startTs: Date.now() };
+  S.session = { id, createdTs: rec.createdTs, mode: rec.mode, tab: rec.tab || 'train', label: rec.label || '', list, i, ans, startTs: Date.now(), pipe: rec.pipe || null };
   if (ans.every(a => a.done)) { await persistSession(true); return go('result'); }
   go('q');
 }
@@ -1112,7 +1121,7 @@ function doudouAction(act) {
       return list.length ? startSession('train', list, 'train', `Avec ${Doudou.data().name || 'Doudou'} : chapitre ${act.ch}`) : go('train'); }
     case 'errors': S.sureOnly = true; S.errTab = 'err'; return go('errors');
     case 'focus': return openFocus();
-    case 'plan': case 'rewards': case 'boss': case 'tf': case 'train': case 'exam': case 'stats': return go(act.do);
+    case 'plan': case 'pipe': case 'rewards': case 'boss': case 'tf': case 'train': case 'exam': case 'stats': return go(act.do);
     default: return go('home');
   }
 }
@@ -1259,6 +1268,7 @@ function viewResult() {
   if (!s.fromHistory && xp) M.countTo($('#xpg'), xp, { fmtFn: x => `+${Math.round(x)} XP` });
   if (!s.fromHistory && done.length && perfect === done.length && !s.celebrated) { s.celebrated = true; setTimeout(() => { FX.burstFrom($('#tot'), { n: 60 }); FX.chime('level'); }, 500); }
   if (s.race) mountRaceRanking($('#racerank'), s.race, { score: sum, n: done.length });
+  if (s.pipe && !s.pipeSaved && !s.fromHistory && done.length) { s.pipeSaved = true; Pipe.onResult(s.pipe, sum / done.length).catch(console.error); }
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { const k = +b.dataset.k; startReview(s.list[k], s.ans[k], true, 'result'); });
   $('#home').onclick = () => { const h = s.fromHistory; S.session = null; go(h ? 'stats/history' : 'home'); };
   $('#again').onclick = () => { if (s.boss) return startBoss(s.boss.ch); const l = wrong.length ? wrong.map(x => x.it) : s.list; startSession('train', l, s.tab === 'exam' || s.fromHistory ? 'train' : s.tab, wrong.length ? 'Refaire mes erreurs' : 'Rejouer'); };
@@ -1523,8 +1533,10 @@ function viewSettings(arg) {
     if ((await Sync.state()).on) await Sync.tomb({ resetTs: Date.now() }); // la remise à zéro se propage aux autres appareils synchronisés
     for (const st of ['attempts', 'state', 'notes', 'tf']) await DB.clear(st);
     for (const k of ['questsDone', 'focusLog', 'questsGen']) await DB.kvDel(k);
+    await Playtime.reset();
     for (const x of S.sessions) await DB.sessDel(x.id); S.sessions = [];
     for (const k of ['lastExam', 'examSession', 'badgesSeen', 'raceWins']) await DB.kvDel(k);
+    await DB.kvSet('pipe', { chapters: {}, ts: Date.now() }); // pipeline vidé (et non supprimé) : la version vide, plus récente, gagne aussi à la synchro
     await load();
     Cloud.afterLocalReset(); updateFoot(); toast('Progression effacée'); viewSettings();
   };
@@ -1582,7 +1594,7 @@ async function exportBackup(includeBase = true) {
 // Données ajoutées par la version 5 (Vrai/Faux, quêtes, focus, Doudou, planning, vitrine).
 async function extraBackup() {
   return { profile: (await DB.kvGet('profile')) || null, tf: await DB.getAll('tf'), questsDone: (await DB.kvGet('questsDone')) || [], focusLog: (await DB.kvGet('focusLog')) || [], reports: (await DB.kvGet('reports')) || [], chests: (await DB.kvGet('chests')) || [], doudou: (await DB.kvGet('doudou')) || null,
-    plan: (await DB.kvGet('plan')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [] };
+    plan: (await DB.kvGet('plan')) || null, pipe: (await DB.kvGet('pipe')) || null, showcase: { ids: (await DB.kvGet('showcase')) || [], ts: (await DB.kvGet('showcaseTs')) || 0 }, barColors: (await DB.kvGet('barColors')) || null, barPresets: (await DB.kvGet('barPresets')) || [], playtime: (await DB.kvGet('playtime')) || [] };
 }
 async function exportCSV() {
   download(`qcm-reponses-${stamp()}.csv`, toCSV(await DB.getAll('attempts'), S.byId), 'text/csv;charset=utf-8');
@@ -1653,7 +1665,7 @@ function commands() {
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   if (has) { c.push({ label: 'Vrai / Faux éclair', icon: 'cards', words: 'cartes swipe rapide propositions', run: () => go('tf') }); c.push({ label: 'Mes pièges récurrents', icon: 'target', words: 'erreurs propositions piege', run: () => { S.errTab = 'traps'; go('errors'); } }); c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'chercher mot texte enonce', run: () => go('search') }); c.push({ label: 'Mes QCM (favoris, notes, tuteur)', icon: 'star', words: 'favori etiquette note tuteur', run: () => { S.errTab = 'mine'; go('errors'); } }); }
-  if (has) { c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
+  if (has) { c.push({ label: 'Ouvrir mon pipeline de révision', icon: 'target', words: 'pipeline etapes chapitre methode', run: () => go('pipe') }); c.push({ label: 'Ouvrir mon planning', icon: 'calendar', words: 'calendrier programme chapitres jour', run: () => go('plan') }); c.push({ label: 'Simulation concours', icon: 'target', words: 'examen conditions reelles grille', run: () => go('exam') }); c.push({ label: 'Imprimer mon carnet d\'erreurs (PDF)', icon: 'print', words: 'pdf imprimer export', run: () => { Print.setList(null); go('print/errors'); } }); }
   c.push({ label: S.prefs.navHide === 'on' ? 'Afficher le menu' : 'Masquer le menu', icon: 'settings', keys: [MOD, '\\'], words: 'barre laterale bandeau cacher plein ecran', run: () => setNavHidden(S.prefs.navHide !== 'on') });
   c.push({ label: S.prefs.homeStyle === 'launcher' ? 'Accueil classique' : 'Accueil en lanceur (tuiles animées)', icon: 'home', words: 'accueil tuiles lanceur menu', run: () => { setPref('homeStyle', S.prefs.homeStyle === 'launcher' ? 'classic' : 'launcher'); if (currentRoute() === 'home') viewHome(); } });
   c.push({ label: 'Mon profil (photo, bannière, statut)', icon: 'group', words: 'avatar pfp banniere statut profil gif dessin', run: () => go('profile') });
@@ -1782,6 +1794,15 @@ function previewIntro() {
 }
 
 /* ---------- démarrage ---------- */
+// Temps de jeu : à quoi sert le temps passé en ce moment (répartition dans les statistiques).
+function playMode() {
+  const r = currentRoute();
+  if (r === 'q') { const m = S.session && S.session.mode; return m === 'daily' || m === 'exam' ? m : 'train'; }
+  if (r === 'tf') return 'tf';
+  if (['learn', 'pipe', 'plan', 'cards', 'print'].includes(r)) return 'learn';
+  if (r === 'train' || r === 'errors') return 'train';
+  return 'autre';
+}
 // Examen solo : on note l'heure où l'app passe en arrière-plan. Si elle est fermée et rouverte, le temps d'absence n'est pas décompté.
 function markPause(on) {
   const s = S.session; if (!s || s.mode !== 'exam' || s.race || s.finishing) return;
@@ -1821,6 +1842,7 @@ window.addEventListener('hashchange', route);
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
+  Pipe.init({ S, DB, $, esc, ic, go, toast, start: startSession, onChange: () => Sync.schedule(8000), onStep: ok => { if (ok) { Doudou.react('party'); FX.chime('badge'); checkBadges(); } } });
   Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '10', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
@@ -1844,6 +1866,7 @@ window.addEventListener('hashchange', route);
     trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), shopView: box => Shop.view(box), medal, extraRewards: box => renderLootSection(box), doudouName: () => Doudou.data().name || 'Doudou',
     doudouView: box => Doudou.renderSpace(box), questsState, saveShowcase: async ids => { S.showcase = ids.slice(0, 3); await DB.kvSet('showcase', S.showcase); await DB.kvSet('showcaseTs', Date.now()); Cloud.scheduleSync(1500); Sync.schedule(5000); },
+    playtime: { summary: () => Playtime.summary(), series: n => Playtime.series(Playtime.records(), n), fmt: Playtime.fmt, flush: () => Playtime.flush() }, ptShared: () => !!Cloud.me() && Cloud.ptShare(),
     predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }), sessionDetails: id => sessionDetails(id), reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
@@ -1856,9 +1879,11 @@ window.addEventListener('hashchange', route);
   S.syncSt = await Sync.state(); updateFoot();
   if (S.syncSt.on) Sync.schedule(2500);
   setInterval(() => { if (S.syncSt && S.syncSt.on && !document.hidden) Sync.schedule(0); }, 5 * 60000);
+  setInterval(() => { if (Cloud.me() && !document.hidden) Cloud.scheduleSync(0); }, 5 * 60000); // temps de jeu envoyé au groupe régulièrement
   addEventListener('online', () => { Sync.schedule(1000); Duel.flush(); });
   Duel.flush();
   try { await Focus.load(); } catch (e) { console.error(e); }
+  try { await Playtime.init({ DB, mode: playMode }); } catch (e) { console.error(e); }
   checkQuests(); refreshTipCtx();
   if (!intro) { updateFoot(); route(); }
   if ('serviceWorker' in navigator) {
