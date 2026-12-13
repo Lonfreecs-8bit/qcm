@@ -153,3 +153,15 @@ test('pipeline sur mesure : consignes, tableau, QCM du TutAnat et pièges propre
   }
   assert.equal(buildChapter({ n: 99, name: 'Inconnu' }, items).curated, false); // chapitre inconnu : modèle générique
 });
+
+test('les QCM du TutAnat font une étape dans l\'app (20 QCM, seuil 80 %) sans gonfler les stats du chapitre', () => {
+  const tut = Array.from({ length: 30 }, (_, i) => ({ ...mk('t' + i, 10, 'tutanat', 'deltoïde axillaire'), tut: { ch: 10, name: 'x' } }));
+  const base = buildChapter({ n: 10, name: 'Ceinture scapulaire' }, items), c = buildChapter({ n: 10, name: 'Ceinture scapulaire' }, items.concat(tut));
+  const s = c.steps.find(x => x.id === 'tut');
+  assert.equal(s.kind, 'app'); assert.equal(s.take, 20); assert.equal(s.ids.length, 30); assert.match(s.pass, /16\/20/);
+  assert.equal(c.weight, base.weight); assert.equal(c.steps.find(x => x.id === 'eb').ids.length, base.steps.find(x => x.id === 'eb').ids.length);
+  assert.equal(evaluate(s, 0.8).ok, true); assert.equal(evaluate(s, 0.75).ok, false);
+});
+test('sans base TutAnat, l\'étape reste à saisir à la main', () => {
+  assert.equal(buildChapter({ n: 10, name: 'Ceinture scapulaire' }, items).steps.find(x => x.id === 'tut').kind, 'self');
+});

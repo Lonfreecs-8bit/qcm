@@ -8,7 +8,7 @@ export const examTotal = (blocks = EXAM_BLOCKS) => Object.values(blocks).reduce(
 
 // blocks : répartition par bloc { clé: nombre } ; par défaut EXAM_BLOCKS, ou celle fournie par la base (champ "exam").
 export function pickExam(items, stats, rnd = Math.random, blocks = EXAM_BLOCKS) {
-  const pool = items.filter(scorable);
+  const pool = items.filter(it => scorable(it) && it.src !== 'tutanat'); // les QCM de fin de chapitre du TutAnat ne sont pas des sujets de concours
   const byBlk = {};
   pool.forEach(it => (byBlk[it.blk] ||= []).push(it));
   const rank = it => { const s = stats.get(it.id); return (s ? 1 : 0) + rnd() * 0.5 + (s ? (s.lastTs || 0) / 1e15 : 0); };

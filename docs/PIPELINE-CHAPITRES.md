@@ -27,3 +27,11 @@ Les 26 chapitres ont un pipeline sur mesure.
 - Rédigés à la main (`pipeline-data.js`) : Ch2, Ch10.
 - Extraits du TutAnat par script (`pipeline-data-auto.js`) : tous les autres. Un piège n'est gardé que si la lettre de l'item est sur la ligne de correction et que l'item et la correction partagent au moins deux mots.
 Pour affiner un chapitre, copier son entrée de `AUTO` dans `CURATED` et la réécrire (CURATED est prioritaire).
+
+## QCM du TutAnat dans l'app (source « TutAnat »)
+
+- Les QCM de fin de chapitre du TutAnat s'importent comme une base (Réglages → importer la base, format `qcm-base`). Chaque QCM a `src: 'tutanat'`, `exam: 'TutAnat ChNN'` et un `ref` affiché dans le détail (« TutAnat Ch16 · QCM 7 · p.xxx »).
+- Ils n'entrent pas dans « QCM tombés », les notions prioritaires, l'étape Annales/Examens blancs, la séance du jour avant l'étape, ni la simulation de concours.
+- Étape 5 du pipeline : si le chapitre a des QCM TutAnat, elle se lance dans l'app (20 QCM tirés, 90 s chacun, seuil 16/20) et la note revient seule dans le pipeline. Sinon, elle reste à saisir à la main.
+- Le fichier de QCM n'est pas dans le dépôt (public) : le TutAnat est protégé (© Tutorats Santé Sorbonne Université).
+- Carnet d'erreurs : « Télécharger le PDF » (pdf.js) crée un vrai fichier ; « Imprimer » garde `window.print()`, qui ne fait rien sur iPad en PWA installée.

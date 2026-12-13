@@ -9,6 +9,7 @@ export const PASS = 0.8;
 export const MAX_DAY_MIN = 90; // au-delà, le J0 d'un chapitre est coupé sur deux jours
 const sod = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); };
+export const TUT_TAKE = 20;
 const scorable = it => Array.isArray(it.key) && !(it.flags || []).includes('image');
 
 /* ---------- notions les plus tombées (calculées depuis la base) ---------- */
@@ -54,13 +55,15 @@ export function topNotions(items, ch, k = 8, name = '') {
 /* ---------- étapes d'un chapitre ---------- */
 // ch : { n, name } ; items : toute la base. Renvoie les données fixes du pipeline du chapitre.
 export function buildChapter(ch, items) {
-  const all = items.filter(i => i.tut && i.tut.ch === ch.n);
+  // Les QCM de fin de chapitre du TutAnat (src 'tutanat') servent à l'étape « QCM du TutAnat » seulement : ils ne comptent pas dans « QCM tombés » ni dans les notions.
+  const base = items.filter(i => i.src !== 'tutanat'), all = base.filter(i => i.tut && i.tut.ch === ch.n);
+  const tutQ = items.filter(i => i.src === 'tutanat' && i.tut && i.tut.ch === ch.n && scorable(i));
   const ok = p => Array.isArray(p) && p.length === 2 && p[0] && p[1];
   const pr = (ok(ch.p) ? [ch.p] : all.map(i => i.tut.p)).filter(ok);
   const p0 = pr.length ? Math.min(...pr.map(p => p[0])) : (Array.isArray(ch.p) && ch.p[0]) || null, p1 = pr.length ? Math.max(...pr.map(p => p[1])) : null;
   const pages = p0 && p1 ? p1 - p0 + 1 : 15;
   const sc = all.filter(scorable), ann = sc.filter(i => i.src === 'annales'), eb = sc.filter(i => i.src !== 'annales');
-  const notions = topNotions(items, ch.n, 8, ch.name);
+  const notions = topNotions(base, ch.n, 8, ch.name);
   const nn = notions.length || 6, what = notions.length ? `les ${nn} notions prioritaires ci-dessus` : `les ${nn} grandes parties du chapitre (titres du TutAnat)`, eachOf = what.replace(/^les /, 'des ');
   const readMin = Math.min(45, Math.max(10, Math.round(pages * 1.3)));
   const pg = p0 && p1 ? `p.${p0} à ${p1}` : p0 ? `p.${p0} à la fin du chapitre` : 'tout le chapitre';
@@ -94,8 +97,16 @@ export function buildChapter(ch, items) {
   ];
   const cur = CURATED[ch.n] || AUTO[ch.n];
   if (cur) curate(steps, cur.recall.rows ? cur : { ...cur, recall: { ...cur.recall, rows: (notions.length ? notions.map(x => x.label) : ['Partie 1', 'Partie 2', 'Partie 3']).slice(0, 8) } });
-  // Les longues séries de QCM du TutAnat sont coupées en deux séances.
+  // Base TutAnat importée : l'étape se fait dans l'app (20 QCM, 90 s chacun), la note /20 revient seule dans le pipeline.
   const tut = steps.find(s => s.id === 'tut');
+  if (tutQ.length) {
+    const take = Math.min(TUT_TAKE, tutQ.length);
+    Object.assign(tut, { kind: 'app', ids: tutQ.map(i => i.id), take, title: `QCM du TutAnat (${take} QCM)`, min: Math.ceil(take * 1.5) + 3,
+      action: `Dans l'app : ${take} QCM de fin de chapitre du TutAnat, 90 s par QCM, cours fermé. Pour chaque erreur, retrouve la phrase exacte du cours.`,
+      pass: `au moins ${Math.ceil(take * PASS)}/${take} (${Math.round(PASS * 100)} %)`, fail: 'Refais l\'étape 4 uniquement sur les notions ratées.' });
+    delete tut.max;
+  }
+  // Les longues séries de QCM du TutAnat (saisie à la main) sont coupées en deux séances.
   if (tut.max > 24) {
     const h = Math.ceil(tut.max / 2), part = (id, from, to) => ({ ...tut, id, title: `QCM du TutAnat ${from} à ${to}`, max: to - from + 1, min: Math.ceil((to - from + 1) * 1.5),
       action: tut.action.replace(/Les \d+ QCM/, `Les QCM ${from} à ${to}`), pass: `au moins ${Math.ceil((to - from + 1) * PASS)}/${to - from + 1}` });
@@ -216,7 +227,7 @@ export function hints(chs, prog = {}) {
 }
 // Séance du jour : retire les QCM réservés et classe les nouveaux QCM (chapitres du pipeline d'abord, puis l'ordre du planning).
 export function dailyPool(plan, h, planOrder = []) {
-  const p = { ...plan, unseen: plan.unseen.filter(it => !h.reserved.has(it.id)) };
+  const p = { ...plan, unseen: plan.unseen.filter(it => !h.reserved.has(it.id) && it.src !== 'tutanat') };
   const rank = new Map(); [...h.order, ...planOrder].forEach(n => { if (!rank.has(n)) rank.set(n, rank.size); });
   const prefer = p.unseen.filter(it => it.tut && rank.has(it.tut.ch)).sort((a, b) => rank.get(a.tut.ch) - rank.get(b.tut.ch)).map(it => it.id);
   return { plan: p, prefer };
@@ -371,5 +382,6 @@ export async function onResult(tag, ratio) {
   const e = evaluate(s, ratio);
   rec.steps[s.id] = { ok: e.ok, v: ratio, ts: Date.now(), due: e.ok ? null : addDays(sod(Date.now()), e.retryIn) };
   await save(p); C.onStep && C.onStep(e.ok);
-  C.toast(e.ok ? `Pipeline Ch${c.n} : étape validée (${Math.round(ratio * 100)} %).` : `Pipeline Ch${c.n} : ${Math.round(ratio * 100)} %, sous le seuil. ${s.fail}`);
+  const pts = s.id === 'tut' ? ` · ${(ratio * 20).toFixed(1).replace('.0', '')}/20` : '';
+  C.toast(e.ok ? `Pipeline Ch${c.n} : étape validée (${Math.round(ratio * 100)} %${pts}).` : `Pipeline Ch${c.n} : ${Math.round(ratio * 100)} %${pts}, sous le seuil. ${s.fail}`);
 }

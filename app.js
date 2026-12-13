@@ -160,6 +160,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', applyPr
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
 const say = msg => { const s = $('#sr'); if (s) { s.textContent = ''; setTimeout(() => { s.textContent = msg; }, 30); } };
 const tutLabel = it => {
+  if (it.src === 'tutanat' && it.ref) return it.ref;
   const t = it.tut; if (!t) return 'Chapitre non identifié';
   const pg = t.p ? `p. ${t.p[0]}${t.p[1] ? '–' + t.p[1] : '+'}` : '';
   return t.ch ? `Ch${t.ch}, ${t.name}${pg ? ', ' + pg : ''}` : `${t.name}${pg ? ', ' + pg : ''}`;
@@ -980,7 +981,7 @@ function renderPanel(anim) {
   const last = s.i === s.list.length - 1, label = s.mode === 'review' ? 'Retour' : last ? 'Voir le bilan' : 'Suivant';
   const al = m => `<div class="pr al"><label>Attention</label><span class="grow">${m}</span></div>`;
   const p = $('#panel');
-  const L = level(), alerts = flags.length || it.ksrc === 'claude';
+  const L = level(), alerts = flags.length || it.ksrc === 'claude' || it.jsrc === 'claude';
   p.innerHTML = `${a.bossFx && s.boss ? bossFxHTML(a.bossFx, s.boss) : ''}<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
       <span class="grow"></span>${Reports.flagHTML(it)}${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
     ${s.mode !== 'exam' && sc < 1 ? Learn.twinsBar(it, s) : ''}
@@ -991,6 +992,7 @@ function renderPanel(anim) {
     ${flags.includes('question-sur-le-faux') ? al('Question posée sur le FAUX : les lettres attendues sont les propositions fausses.') : ''}
     ${flags.includes('blague') ? al('Une proposition est une plaisanterie du sujet.') : ''}
     ${it.note && !flags.length ? `<div class="pr"><label>Note</label><span class="grow mut">${esc(it.note)}</span></div>` : ''}
+    ${it.jsrc === 'claude' ? al('Justifications rédigées par Claude d\'après le cours TutAnat : le corrigé du tutorat n\'en donnait pas ou était décalé.') : ''}
     ${it.ksrc === 'claude' ? al('Corrigé établi par Claude : à vérifier dans le TutAnat.') : ''}
     <div class="pr"><label>TutAnat</label><span class="grow">${esc(tutLabel(it))}<small style="display:block;font-size:16px">${esc(t ? tutConf(t.conf) : '')}${t && t.alt ? ' · autre possibilité : Ch' + esc([].concat(t.alt).join(', Ch')) : ''}</small></span></div>
     ${s.mode !== 'exam' && sc < 1 ? Learn.twinsHTML(it, s) : ''}
@@ -1854,7 +1856,7 @@ window.addEventListener('hashchange', route);
     owns: id => Shop.ownsItem(id), canBuy: id => Shop.canBuyItem(id), wallet: () => Shop.wallet(), buyItem: id => Shop.buyItem(id), xpFor });
   Focus.init({ S, DB, ic, seg, bindSeg, setPref, reduced: M.reduced, openPanel: openFocus,
     onDone: e => { if (e.type === 'work') { celebrate('Session de focus terminée', `${e.mins} min · fais une vraie pause`, 'focus'); checkQuests(); checkBadges(); } else celebrate('Pause terminée', 'On repart pour une session ?', 'focus'); FX.buzz([30, 60, 30]); FX.chime('level'); Doudou.react('party'); } });
-  Print.init({ S, DB, $, esc, ic, go, fmt });
+  Print.init({ S, DB, $, esc, ic, go, fmt, toast });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
     onTF: ok => { Doudou.onAnswer(ok ? 1 : 0); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
   Shop.init({ S, DB, $, esc, ic, toast, go, seg, bindSeg, setPref, applyPrefs, celebrate, currentRoute, isLight, quests: () => [...(S.questsDone || []), ...Loot.coinRecords(S.chests), ...Shop.marketGains(), ...Shop.seriesBonus()], level, reduced: M.reduced, answeredToday, eventData, tour: (n, f) => GuideUI.runTour(n, f), cloud: { enabled: Cloud.enabled, me: Cloud.me, call: Cloud.call }, onPurchase: () => {},

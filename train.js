@@ -131,7 +131,7 @@ function viewOpts() {
     <div class="fill"><section class="grp"><button type="button" class="scope spot" id="scope"><span class="grow"><small>Contenu</small><b>${esc(scopeText(f))}</b></span><span class="linkbtn">Modifier</span></button>
       <div class="pad2 opts2">
         <div><label class="f">Quels QCM</label>${seg('fp', [['all', 'Tous'], ['unseen', 'Pas encore vus'], ['weak', 'Mes erreurs']], f.pick, 'full', 'Quels QCM')}</div>
-        <div><label class="f">Source</label>${seg('fs', [['all', 'Tout'], ['annales', 'Annales'], ['eb', 'Examens blancs']], f.src, 'full', 'Source')}</div>
+        <div><label class="f">Source</label>${seg('fs', [['all', 'Tout'], ['annales', 'Annales'], ['eb', 'Examens blancs'], ['tutanat', 'TutAnat']], f.src, 'full', 'Source')}</div>
         <div><label class="f">Nombre de QCM</label>${seg('fn', [['10', '10'], ['20', '20'], ['36', '36'], ['0', 'Tous']], String(f.n), 'full', 'Nombre de QCM')}</div>
       </div></section></div>
     <div class="trbar"><span class="grow num" id="cnt"></span><button type="button" class="btn pri big brk" id="go">Commencer<kbd>↵</kbd></button></div></div>`;
