@@ -106,7 +106,7 @@ async function apply(local, merged) {
   const la = new Set(local.attempts.map(akey)), ma = new Set(merged.attempts.map(akey));
   let changed = false, attemptsChanged = false;
   // Une réponse donnée pendant la synchro (après la lecture de « local ») ne doit pas être effacée par la réécriture ci-dessous.
-  for (const a of await DB.getAll('attempts')) if (!la.has(akey(a)) && !ma.has(akey(a))) { merged.attempts.push(a); ma.add(akey(a)); }
+  for (const a of await C.DB.getAll('attempts')) if (!la.has(akey(a)) && !ma.has(akey(a))) { merged.attempts.push(a); ma.add(akey(a)); }
   if (merged.attempts.length !== local.attempts.length || merged.attempts.some(a => !la.has(akey(a))) || local.attempts.some(a => !ma.has(akey(a)))) {
     ops.push({ store: 'attempts', clear: true }); merged.attempts.forEach(a => ops.push({ store: 'attempts', put: a })); attemptsChanged = changed = true;
   }
@@ -128,7 +128,9 @@ async function apply(local, merged) {
   if (!same(local.tomb, merged.tomb)) kvp('syncTomb', merged.tomb);
   if (!ops.length) return false;
   await C.DB.transact(ops);
-  if (changed) await C.afterSync({ attemptsChanged });
+  // Plus ancienne réponse reçue de l'autre appareil : le curseur du groupe doit revenir jusque-là pour l'envoyer aussi.
+  const got = [...merged.attempts.filter(a => !la.has(akey(a))), ...merged.tf.filter(t => !lt.has(tkey(t)))].map(x => x.ts);
+  if (changed) await C.afterSync({ attemptsChanged, oldestTs: got.length ? got.reduce((m, t) => Math.min(m, t), Infinity) : null });
   return changed;
 }
 // Une synchro complète. Renvoie { ok, changed } ; les erreurs sont gardées dans l'état (affichées dans Réglages).
@@ -154,7 +156,7 @@ async function run(first) {
     await saveState({ error: 'busy' }); return { ok: false };
   } catch (e) {
     const code = e.message === 'too_big' ? 'too_big' : /statement timeout|57014/i.test(String(e.message || e.code || '')) ? 'timeout' : /qcm_sync_(get|put)|function .* does not exist|PGRST202|404/i.test(String(e.message || e.code || '')) ? 'server_old' : e.message === 'auth' || e.code === 'auth' ? 'auth' : /decrypt|OperationError/i.test(String(e.name || e.message)) ? 'key' : (e.code || 'erreur');
-    if (code !== 'offline') Errors.log(Errors.fromSyncState(code), 'sync');
+    if (code !== 'offline') Errors.log(Errors.fromSyncState(code), code === 'erreur' ? `sync ${e.name} ${e.message}` : 'sync'); // cause réelle gardée dans le journal : une faute de code ne doit plus se cacher derrière « erreur »
     await saveState({ error: code }); return { ok: false, error: code };
   }
 }

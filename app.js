@@ -529,7 +529,8 @@ function bindSync(v) {
   let armed = false;
   if ($$('syncerase')) $$('syncerase').onclick = () => { if (!armed) { armed = true; $$('syncerase').textContent = 'Appuie encore pour effacer'; return; } run(Sync.eraseRemote().then(() => Sync.disable()), 'Copie en ligne effacée.'); };
 }
-async function afterSync({ attemptsChanged }) {
+async function afterSync({ attemptsChanged, oldestTs = null }) {
+  if (oldestTs != null) await Cloud.rewindCursor(oldestTs);
   if (attemptsChanged) { const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); }
   await load(); applyPrefs(); updateFoot();
   const r = currentRoute(), ae = document.activeElement, typing = ae && $('#view').contains(ae) && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) && !/^(checkbox|radio|button|range)$/.test(ae.type) || ae.isContentEditable);

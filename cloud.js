@@ -178,6 +178,12 @@ export async function sync() {
   finally { ST.syncing = false; emit(); }
 }
 // À appeler quand l'historique local change autrement qu'en répondant (import de sauvegarde) : on renverra tout (sans doublons côté serveur).
+// Des réponses plus anciennes que le curseur viennent d'arriver (synchro entre appareils) : on recule jusqu'à elles.
+export async function rewindCursor(ts) {
+  if (!ident || !Number.isFinite(ts)) return;
+  for (const k of ['syncCursor', 'syncCursorTF']) { const c = (await DB.kvGet(k)) || 0; if (ts < c) await DB.kvSet(k, ts); }
+  ST.pending = await countPending(); emit(); scheduleSync(1500);
+}
 export async function resetCursor() { await DB.kvDel('ptSent'); await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
 // Effacement de la progression locale : on efface aussi les réponses du membre côté serveur (réessayé plus tard si hors-ligne).
 export async function afterLocalReset() {
