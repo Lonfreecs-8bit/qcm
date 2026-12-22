@@ -13,7 +13,7 @@ export function cleanItem(it) {
   return o;
 }
 export const cleanChapters = list => (Array.isArray(list) ? list : []).map(c => (c && typeof c === 'object' && chNum(c.n) ? { ...c, n: chNum(c.n), name: txt(c.name, 200) || '' } : null)).filter(Boolean);
-export const cleanBlocks = b => (b && typeof b === 'object' && !Array.isArray(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => /^[\w-]{1,32}$/.test(k)).map(([k, v]) => [k, txt(v, 120)])) : {});
+export const cleanBlocks = b => (b && typeof b === 'object' && !Array.isArray(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => /^[\p{L}\p{N}_ -]{1,32}$/u.test(k)).map(([k, v]) => [k, txt(v, 120)])) : {});
 
 export function validateBase(doc) {
   const errors = [];

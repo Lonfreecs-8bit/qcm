@@ -23,3 +23,9 @@ test('réponse donnée pendant la synchro : conservée', async () => {
   await use(mac, srv, code); const get = ipad.DB.sessAll; ipad.DB.sessAll = async () => { if (!ipad.st.attempts.some(a => a.itemId === 'live')) ipad.st.attempts.push({ itemId: 'live', ts: 9, score: 1 }); return get(); };
   assert.equal((await use(ipad, srv, code)).ok, true); assert.deepEqual(ipad.st.attempts.map(a => a.itemId).sort(), ['a', 'b', 'live']);
 });
+test('carte Vrai/Faux donnée pendant la synchro : conservée', async () => {
+  const srv = server(), code = Sync.newCode(), mac = device([]), ipad = device([]); mac.st.tf.push({ itemId: 'b', l: 'A', ts: 5, ok: true });
+  await use(mac, srv, code); const get = ipad.DB.getAll; let n = 0;
+  ipad.DB.getAll = async s => { const r = await get(s); if (s === 'tf' && !n++) ipad.st.tf.push({ itemId: 'live', l: 'B', ts: 9, ok: false }); return r; };
+  assert.equal((await use(ipad, srv, code)).ok, true); assert.deepEqual(ipad.st.tf.map(t => t.itemId).sort(), ['b', 'live']);
+});

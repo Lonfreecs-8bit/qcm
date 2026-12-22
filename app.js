@@ -691,7 +691,7 @@ async function startExamSession(list, saved, sim = null) {
   // On ne garde que les QCM encore présents dans la base, et on construit list et ans à partir des MÊMES ids
   // (sinon les réponses se décalent d'une question quand un QCM a disparu).
   const ids = saved ? saved.ids.filter(id => S.byId.has(id)) : [];
-  if (saved && !ids.length) { await closePending(); toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
+  if (saved && !ids.length) { S.session = null; await closePending(); toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
   S.session = saved ? {
     mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, race: saved.race || null, id: saved.sid || newId(), createdTs: saved.createdTs || saved.startTs,
     // Examen solo repris après une fermeture : le temps passé hors de l'app n'est pas décompté (ni dans le chrono, ni dans la durée affichée).
@@ -769,9 +769,10 @@ const resumeExam = () => { if (S.pending) startExamSession(null, S.pending); };
 // Supprime des sessions de l'historique. withAnswers : retire aussi leurs réponses de la progression (la répétition espacée est recalculée).
 async function deleteSessions(ids, { withAnswers = false } = {}) {
   try {
+    if (S.session && ids.includes('pending-exam') && S.session.mode === 'exam') S.session = null; // avant de rendre l'épreuve rangée
     for (const id of ids) { if (id === 'pending-exam') await closePending(); else await dropSession(id); }
     await Sync.tomb({ sessions: ids.filter(id => id !== 'pending-exam') });
-    if (S.session && (ids.includes(S.session.id) || (ids.includes('pending-exam') && S.session.mode === 'exam'))) S.session = null;
+    if (S.session && ids.includes(S.session.id)) S.session = null;
     if (withAnswers) {
       const set = new Set(ids);
       await Sync.tomb({ attempts: (await DB.getAll('attempts')).filter(a => a.sid && set.has(a.sid)).map(a => `${a.itemId}|${a.ts}`) });
@@ -817,6 +818,7 @@ function viewExam() {
     drop.onclick = async () => {
       if (!armed) { drop.textContent = n ? `Confirmer : perdre ${n} réponse${plural(n, '', 's')}` : 'Appuie encore pour confirmer'; drop.classList.add('ko'); armed = setTimeout(() => { armed = 0; if (drop.isConnected) { drop.textContent = DROP; drop.classList.remove('ko'); } }, 4000); return; }
       clearTimeout(armed); drop.disabled = true;
+      S.session = null; // sinon la mise en arrière-plan réenregistrerait l'épreuve abandonnée par-dessus celle qui revient
       if (await closePending()) return viewExam(); // une épreuve rangée revient : on la propose au lieu d'en lancer une nouvelle
       fresh();
     };

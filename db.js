@@ -20,12 +20,13 @@ function openOnce() {
 const toMemory = e => { why = String((e && (e.name !== 'Error' && e.name || e.message)) || e); db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map(), tf: [] }; };
 // lost : prévenu si la base se ferme en cours d'utilisation (Safari, mise à jour dans un autre onglet).
 export async function open(lost) {
+  if (db || mem) return storageMode(); // une seule ouverture par page : après une fermeture, on reste en mémoire jusqu'au rechargement
   onLost = lost || onLost; why = '';
   for (let i = 0; ; i++) {
     try { db = await openOnce(); break; } catch (e) { if (i >= 2) { toMemory(e); return storageMode(); } await wait(300 * (i + 1)); }
   }
-  const gone = () => { toMemory(new Error('closed')); if (onLost) onLost(); };
-  db.onversionchange = () => { db.close(); gone(); }; db.onclose = gone;
+  const conn = db, gone = () => { toMemory(new Error('closed')); if (onLost) onLost(); };
+  db.onversionchange = () => { conn.close(); gone(); }; db.onclose = gone;
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
   return storageMode();
 }

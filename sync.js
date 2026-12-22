@@ -110,7 +110,9 @@ async function apply(local, merged) {
   if (merged.attempts.length !== local.attempts.length || merged.attempts.some(a => !la.has(akey(a))) || local.attempts.some(a => !ma.has(akey(a)))) {
     ops.push({ store: 'attempts', clear: true }); merged.attempts.forEach(a => ops.push({ store: 'attempts', put: a })); attemptsChanged = changed = true;
   }
-  const lt = new Set(local.tf.map(tkey)); if (merged.tf.length !== local.tf.length || merged.tf.some(t => !lt.has(tkey(t)))) { ops.push({ store: 'tf', clear: true }); merged.tf.forEach(t => ops.push({ store: 'tf', put: t })); changed = true; }
+  const lt = new Set(local.tf.map(tkey)), mt = new Set(merged.tf.map(tkey));
+  for (const t of await C.DB.getAll('tf')) if (!lt.has(tkey(t)) && !mt.has(tkey(t))) merged.tf.push(t);
+  if (merged.tf.length !== local.tf.length || merged.tf.some(t => !lt.has(tkey(t)))) { ops.push({ store: 'tf', clear: true }); merged.tf.forEach(t => ops.push({ store: 'tf', put: t })); changed = true; }
   const ls = new Map(local.sessions.map(s => [s.id, s])), ms = new Set(merged.sessions.map(s => s.id));
   for (const s of merged.sessions) { const o = ls.get(s.id); if (!o || JSON.stringify(o) !== JSON.stringify(s)) { kvp('sess:' + s.id, { ...s, kind: 'session' }); changed = true; } }
   for (const s of local.sessions) if (!ms.has(s.id)) { ops.push({ store: 'kv', del: 'sess:' + s.id }); changed = true; }
@@ -142,8 +144,8 @@ async function run(first) {
     const k = await keys();
     for (let attempt = 0; attempt < 4; attempt++) {
       const remote = await C.rpc('qcm_sync_get', { p_box: k.box, p_auth: k.auth }, 20000);
-      const local = await snapshot();
       let theirs = null; if (remote && remote.blob) theirs = await open(remote.blob, k.key);
+      const local = await snapshot(); // lu après le déchiffrement (long), pour ne rien manquer de ce qui est fait entre-temps
       const merged = merge(local, theirs);
       const changed = await apply(local, merged);
       if (theirs && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }

@@ -1621,7 +1621,7 @@ declare l qcm_limits; w text := _qcm_who(); u bigint; cap bigint;
 begin
   select * into l from qcm_limits;
   cap := case p_kind when 'box' then l.ip_box when 'group' then l.ip_group when 'join' then l.ip_join when 'bytes' then l.ip_bytes end;
-  delete from qcm_quota where day < current_date - 1;
+  delete from qcm_quota where ctid in (select ctid from qcm_quota where day < current_date - 1 for update skip locked); -- sans attendre un autre appel qui fait le même ménage
   if w is not null then
     insert into qcm_quota values (current_date, p_kind, w, p_n) on conflict (day, kind, who) do update set used = qcm_quota.used + excluded.used returning used into u;
     if u > cap then raise exception 'rate_limited'; end if;

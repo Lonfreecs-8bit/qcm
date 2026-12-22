@@ -149,23 +149,24 @@ export async function rotateToken() {
 // Retrouver sa place avec un code de récupération donné par un administrateur (nouvel appareil).
 export async function rescueUse(code) { const token = genToken(); return setIdent(await rpc('qcm_rescue_use', { p_code: String(code || '').trim(), p_new_token: token }), token); }
 const toTF = t => { const m = lookup(t.itemId) || {}; return { i: `${t.itemId}|${t.l}`.slice(0, 80), b: m.blk || null, c: m.ch || 0, s: t.ok ? 1 : 0, f: t.ok ? 0 : 1, m: 'tf', t: t.ts }; };
+let cursorGen = 0; // change quand le curseur est déplacé de l'extérieur : un envoi en cours ne doit alors plus l'écrire
 export async function sync() {
   if (!enabled() || !ident || ST.syncing) return false;
-  ST.syncing = true; emit();
+  ST.syncing = true; emit(); const gen = cursorGen;
   try {
     if (await DB.kvGet('pendingClear')) { await call('qcm_clear_events'); await DB.kvDel('pendingClear'); await DB.kvSet('syncCursor', 0); }
     let cursor = (await DB.kvGet('syncCursor')) || 0;
     const todo = (await DB.getAll('attempts')).filter(a => a.ts >= cursor).sort((a, b) => a.ts - b.ts);
     for (let i = 0; i < todo.length; i += 400) {
       const chunk = todo.slice(i, i + 400);
-      await call('qcm_push_events', { p_events: chunk.map(toEvent) }, 20000);
+      await call('qcm_push_events', { p_events: chunk.map(toEvent) }, 20000); if (gen !== cursorGen) return false;
       cursor = chunk[chunk.length - 1].ts; await DB.kvSet('syncCursor', cursor); // l'envoi est idempotent : rejouer la dernière ligne est sans risque
     }
     // cartes Vrai/Faux : seulement vers un serveur à jour (sinon elles compteraient comme des QCM)
     if (await serverV5()) {
       let tc = (await DB.kvGet('syncCursorTF')) || 0;
       const tf = (await DB.getAll('tf')).filter(t => t.ts >= tc).sort((a, b) => a.ts - b.ts);
-      for (let i = 0; i < tf.length; i += 400) { const chunk = tf.slice(i, i + 400); await call('qcm_push_events', { p_events: chunk.map(toTF) }, 20000); tc = chunk[chunk.length - 1].ts; await DB.kvSet('syncCursorTF', tc); }
+      for (let i = 0; i < tf.length; i += 400) { const chunk = tf.slice(i, i + 400); await call('qcm_push_events', { p_events: chunk.map(toTF) }, 20000); if (gen !== cursorGen) return false; tc = chunk[chunk.length - 1].ts; await DB.kvSet('syncCursorTF', tc); }
       const sc = await DB.kvGet('showcase'), sent = await DB.kvGet('showcaseSent');
       if (Array.isArray(sc) && JSON.stringify(sc) !== JSON.stringify(sent)) { await call('qcm_set_showcase', { p_ids: sc.slice(0, 3) }); await DB.kvSet('showcaseSent', sc); }
     }
@@ -175,19 +176,19 @@ export async function sync() {
     ST.pending = await countPending();
     return true;
   } catch (e) { ST.lastError = e.code || 'erreur'; if (!e.offline) Errors.log(Errors.classify(e, 'CLD'), 'groupe'); return false; }
-  finally { ST.syncing = false; emit(); }
+  finally { ST.syncing = false; emit(); if (gen !== cursorGen) scheduleSync(500); }
 }
-// À appeler quand l'historique local change autrement qu'en répondant (import de sauvegarde) : on renverra tout (sans doublons côté serveur).
 // Des réponses plus anciennes que le curseur viennent d'arriver (synchro entre appareils) : on recule jusqu'à elles.
 export async function rewindCursor(ts) {
-  if (!ident || !Number.isFinite(ts)) return;
+  if (!ident || !Number.isFinite(ts)) return; cursorGen++;
   for (const k of ['syncCursor', 'syncCursorTF']) { const c = (await DB.kvGet(k)) || 0; if (ts < c) await DB.kvSet(k, ts); }
   ST.pending = await countPending(); emit(); scheduleSync(1500);
 }
-export async function resetCursor() { await DB.kvDel('ptSent'); await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
+// À appeler quand l'historique local change autrement qu'en répondant (import de sauvegarde) : on renverra tout (sans doublons côté serveur).
+export async function resetCursor() { cursorGen++; await DB.kvDel('ptSent'); await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); ST.pending = await countPending(); emit(); scheduleSync(500); }
 // Effacement de la progression locale : on efface aussi les réponses du membre côté serveur (réessayé plus tard si hors-ligne).
 export async function afterLocalReset() {
-  if (!ident) return;
+  if (!ident) return; cursorGen++;
   await DB.kvSet('syncCursor', 0); await DB.kvSet('syncCursorTF', 0); await DB.kvDel('ptSent'); ST.pending = 0;
   try { await call('qcm_clear_events'); } catch (e) { await DB.kvSet('pendingClear', true); }
   emit();
