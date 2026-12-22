@@ -231,6 +231,7 @@ export const cachedPlaytime = async () => (await DB.kvGet('groupPtCache')) || nu
 /* ---------- statistiques du groupe (avec copie locale pour consultation hors-ligne) ---------- */
 export async function fetchStats() {
   const gs = await call('qcm_group_stats', { p_tz: -new Date().getTimezoneOffset() }, 12000);
+  if (ident && gs.group && gs.group.code && gs.group.code !== ident.code) { ident = { ...ident, code: gs.group.code }; await DB.kvSet('cloud', ident); emit(); } // code renouvelé par un administrateur
   try { await DB.kvSet('groupCache', { at: Date.now(), data: gs }); } catch (e) { /* cache facultatif */ }
   return gs;
 }

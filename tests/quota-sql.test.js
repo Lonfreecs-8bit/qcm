@@ -30,3 +30,12 @@ test('groupes : 10 par jour et par connexion', { skip: !RUN }, () => {
 test('droits : fonctions internes et tables inaccessibles', { skip: !RUN }, () => {
   for (const q of ["select _qcm_quota('box', 1);", 'select _qcm_room(1);', 'select * from qcm_limits;', 'select * from qcm_quota;']) assert.throws(() => psql('set role anon; ' + q), /permission denied/);
 });
+test('exclusion : le code change, nouvelle clé + ancien code refusés, les autres membres restent', { skip: !RUN }, () => {
+  reset(); const A = rid(), B = rid(), D = rid(), g = mk('8.8.8.8', A); const b = join('8.8.8.8', g.code, 'bob', B); join('8.8.8.8', g.code, 'dan', D);
+  as('8.8.8.8', `select qcm_admin_claim('${A}');`); const k = as('8.8.8.8', `select qcm_admin_kick('${A}', '${b.member}');`);
+  assert.match(k.code, /^[A-Z2-9]{6}$/); assert.notEqual(k.code, g.code);
+  assert.throws(() => join('9.9.9.9', g.code, 'bob2', rid()), /group_not_found/); assert.throws(() => join('9.9.9.9', k.code, 'bob2', B), /banned/);
+  assert.equal(as('8.8.8.8', `select qcm_group_stats('${D}');`).group.code, k.code);
+  assert.throws(() => as('8.8.8.8', `select qcm_admin_rotate_code('${D}');`), /forbidden/);
+  const n = as('8.8.8.8', `select qcm_admin_rotate_code('${A}');`).code; assert.notEqual(n, k.code); assert.equal(join('9.9.9.9', n, 'eve', rid()).pseudo, 'eve');
+});

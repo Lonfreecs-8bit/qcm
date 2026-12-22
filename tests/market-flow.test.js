@@ -42,7 +42,8 @@ test('administration + marché de bout en bout', { skip: !RUN }, () => {
   assert.equal(call('qcm_admin_kick', T.B, call('qcm_admin_members', T.A).members.find(m => m.pseudo === 'Alice').id, 'test').err, 'forbidden', 'un co-admin ne peut pas exclure le propriétaire');
   const mem = Object.fromEntries(call('qcm_admin_members', T.A).members.map(m => [m.pseudo, m]));
   assert.equal(call('qcm_admin_kick', T.A, mem.Alice.id).err, 'self'); assert.equal(call('qcm_admin_kick', T.A, mem.Bob.id).ok, true, 'le propriétaire peut exclure un co-admin');
-  assert.equal(call('qcm_admin_state', T.B).err, 'auth', 'le membre exclu n\'existe plus'); assert.equal(call('qcm_join_group', g.code, 'Bob', T.B).err, 'banned');
+  assert.equal(call('qcm_admin_state', T.B).err, 'auth', 'le membre exclu n\'existe plus'); assert.equal(call('qcm_join_group', g.code, 'Bob', T.B).err, 'group_not_found', 'l\'ancien code ne marche plus');
+  g.code = call('qcm_group_stats', T.A).group.code; assert.equal(call('qcm_join_group', g.code, 'Bob', T.B).err, 'banned');
   assert.equal(call('qcm_admin_members', T.A).bans.length, 1);
   const ban = call('qcm_admin_members', T.A).bans[0]; assert.equal(call('qcm_admin_unban', T.A, ban.id).ok, true); assert.ok(call('qcm_join_group', g.code, 'Bob', T.B).member, 'revenir après levée du bannissement');
   assert.equal(call('qcm_admin_rename', T.A, mem.Dan.id, 'Daniel', 'à sa demande').ok, true); assert.equal(call('qcm_admin_rename', T.A, mem.Dan.id, 'Alice').err, 'pseudo_taken');

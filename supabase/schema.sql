@@ -1063,7 +1063,7 @@ end $$;
 -- Exclure : le membre est retiré, sa clé est bannie du groupe (il ne peut plus rejoindre), son pseudo est libéré, ses thèmes en vente sont retirés.
 create or replace function qcm_admin_kick(p_token text, p_member uuid, p_reason text default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare me qcm_members; t qcm_members; tr text;
+declare me qcm_members; t qcm_members; tr text; v_code text := _qcm_newcode();
 begin
   me := _qcm_admin(p_token);
   select * into t from qcm_members where id = p_member and group_id = me.group_id; if not found then raise exception 'not_found'; end if;
@@ -1074,7 +1074,8 @@ begin
   update qcm_market_items set status = 'removed' where seller_id = t.id and status <> 'removed';
   perform _qcm_log(me.group_id, me.pseudo, t.id, t.pseudo, 'kick', coalesce(nullif(btrim(p_reason), ''), 'Exclu du groupe'));
   delete from qcm_members where id = t.id;
-  return jsonb_build_object('ok', true);
+  update qcm_groups set code = v_code where id = me.group_id; -- la personne exclue connaît l'ancien code : il ne doit plus ouvrir le groupe
+  return jsonb_build_object('ok', true, 'code', v_code);
 end $$;
 
 create or replace function qcm_admin_unban(p_token text, p_ban bigint) returns jsonb
@@ -1641,3 +1642,17 @@ begin
 end $$;
 
 revoke all on function _qcm_who(), _qcm_quota(text, bigint), _qcm_room(bigint) from public, anon, authenticated;
+
+-- Nouveau code du groupe : l'ancien ne marche plus. Les membres actuels ne sont pas touchés (leur clé personnelle les identifie).
+create or replace function qcm_admin_rotate_code(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare me qcm_members; v_code text := _qcm_newcode();
+begin
+  me := _qcm_admin(p_token);
+  update qcm_groups set code = v_code where id = me.group_id;
+  perform _qcm_log(me.group_id, me.pseudo, null, null, 'code', 'Code du groupe renouvelé');
+  return jsonb_build_object('ok', true, 'code', v_code);
+end $$;
+
+revoke all on function qcm_admin_rotate_code(text) from public;
+grant execute on function qcm_admin_rotate_code(text) to anon, authenticated;

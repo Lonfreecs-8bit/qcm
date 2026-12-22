@@ -37,7 +37,7 @@ const ERR = {
   too_late: 'Le remboursement n\'est possible que pendant 10 minutes.', bad_status: 'Statut invalide.', bad_kind: 'Type de demande invalide.', bad_text: 'Texte invalide (1 à 300 caractères).', auth: 'Appareil non reconnu : rejoins à nouveau le groupe.',
 };
 export const errorText = code => ERR[code] || (code ? `Erreur (${code}).` : 'Erreur inconnue.');
-export const ACTION_TEXT = { claim: 'a réclamé l\'administration', invite: 'a créé un code de co-administrateur', admin_added: 'est devenu co-administrateur', admin_removed: 'a été retiré des administrateurs', kick: 'a été exclu', unban: 'bannissement levé',
+export const ACTION_TEXT = { claim: 'a réclamé l\'administration', invite: 'a créé un code de co-administrateur', admin_added: 'est devenu co-administrateur', admin_removed: 'a été retiré des administrateurs', kick: 'a été exclu', code: 'code du groupe renouvelé', unban: 'bannissement levé',
   rename: 'pseudo modifié', rescue: 'code de récupération créé', rescue_cancel: 'code de récupération annulé', rescue_used: 'nouvel appareil rattaché', rotate: 'clé changée', help_done: 'demande traitée', help_declined: 'demande refusée',
   market_live: 'thème validé', market_hidden: 'thème masqué', market_removed: 'thème retiré' };
 export const HELP_KINDS = [['rename', 'Changer mon pseudo'], ['remove_item', 'Retirer un de mes thèmes'], ['refund', 'Faire rembourser un achat'], ['unban', 'Demander à revenir'], ['other', 'Autre demande']];
@@ -53,7 +53,7 @@ async function call(fn, args) {
 }
 export const api = {
   state: () => call('qcm_admin_state'), claim: () => call('qcm_admin_claim'), inviteCreate: () => call('qcm_admin_invite_create'), inviteUse: code => call('qcm_admin_invite_use', { p_code: code }),
-  revoke: id => call('qcm_admin_revoke', { p_member: id }), members: () => call('qcm_admin_members'), kick: (id, reason) => call('qcm_admin_kick', { p_member: id, p_reason: reason || null }), unban: id => call('qcm_admin_unban', { p_ban: id }),
+  revoke: id => call('qcm_admin_revoke', { p_member: id }), members: () => call('qcm_admin_members'), rotateCode: () => call('qcm_admin_rotate_code'), kick: (id, reason) => call('qcm_admin_kick', { p_member: id, p_reason: reason || null }), unban: id => call('qcm_admin_unban', { p_ban: id }),
   rename: (id, pseudo, reason) => call('qcm_admin_rename', { p_member: id, p_pseudo: pseudo, p_reason: reason || null }), rescueCreate: id => call('qcm_admin_rescue_create', { p_member: id }), rescueCancel: () => call('qcm_rescue_cancel'),
   log: () => call('qcm_admin_log', { p_limit: 100 }), myLog: () => call('qcm_my_admin_log'), helpCreate: (kind, body) => call('qcm_help_create', { p_kind: kind, p_body: body }), helpMine: () => call('qcm_help_mine'),
   helpList: () => call('qcm_admin_help'), helpResolve: (id, status, note) => call('qcm_admin_help_resolve', { p_id: id, p_status: status, p_note: note || null }),
