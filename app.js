@@ -1,7 +1,7 @@
 import * as DB from './db.js';
 import { LETTERS, fautes, scoreFromFautes, fmt } from './scoring.js';
 import { next as nextState, daysUntil } from './scheduler.js';
-import { validateBase, parseCorrections } from './validate.js';
+import { validateBase, parseCorrections, cleanItem, cleanChapters, cleanBlocks } from './validate.js';
 import { buildBackup, validateBackup, describeBackup, planImport } from './backup.js';
 import { replayState, toCSV } from './analytics.js';
 import { initHistory, viewStats, viewSection } from './history.js';
@@ -342,7 +342,7 @@ async function noteRaceWin(raceId) {
 async function load() {
   S.mode = await DB.open();
   try { await Playtime.reload(); } catch (e) { /* temps de jeu relu plus tard */ }
-  S.items = await DB.getAll('items');
+  S.items = (await DB.getAll('items')).map(cleanItem); // bases importées avant ce contrôle
   S.items.sort((a, b) => a.id.localeCompare(b.id));
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
@@ -366,7 +366,7 @@ async function load() {
   S.raceWins = (await DB.kvGet('raceWins')) || [];
   MASTERY = null;
   const meta = await DB.kvGet('meta');
-  if (meta) { S.blocks = meta.blocks || {}; S.chapters = meta.chapters || []; S.examBlocks = meta.exam || EXAM_BLOCKS; }
+  if (meta) { S.blocks = cleanBlocks(meta.blocks); S.chapters = cleanChapters(meta.chapters); S.examBlocks = meta.exam || EXAM_BLOCKS; }
   S.sessions = await DB.sessAll();
   const saved = await DB.kvGet('examSession');
   S.pending = saved && saved.endAt ? saved : null;

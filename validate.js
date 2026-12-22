@@ -1,6 +1,20 @@
 // Validation des fichiers importés, avec erreurs lisibles.
 import { LETTERS } from './scoring.js';
 
+// Champs affichés ou utilisés comme clés : type imposé. Un numéro de chapitre est un entier, jamais du texte (il finit dans du HTML).
+const chNum = v => { const n = typeof v === 'string' && /^\d{1,3}$/.test(v.trim()) ? +v : v; return Number.isInteger(n) && n > 0 && n < 1000 ? n : null; };
+const txt = (v, max) => (v == null ? v : String(v).slice(0, max));
+export function cleanItem(it) {
+  const o = { ...it };
+  if (it.tut != null) { if (typeof it.tut !== 'object' || Array.isArray(it.tut)) delete o.tut; else { o.tut = { ...it.tut, name: txt(it.tut.name, 200) || '' }; const c = chNum(it.tut.ch); if (c) o.tut.ch = c; else delete o.tut.ch; } }
+  for (const k of ['blk', 'src', 'exam']) if (o[k] != null) o[k] = txt(o[k], 120);
+  if (o.n != null && typeof o.n !== 'number') o.n = txt(o.n, 12);
+  if (o.flags != null && !Array.isArray(o.flags)) delete o.flags;
+  return o;
+}
+export const cleanChapters = list => (Array.isArray(list) ? list : []).map(c => (c && typeof c === 'object' && chNum(c.n) ? { ...c, n: chNum(c.n), name: txt(c.name, 200) || '' } : null)).filter(Boolean);
+export const cleanBlocks = b => (b && typeof b === 'object' && !Array.isArray(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => /^[\w-]{1,32}$/.test(k)).map(([k, v]) => [k, txt(v, 120)])) : {});
+
 export function validateBase(doc) {
   const errors = [];
   if (!doc || typeof doc !== 'object') return { ok: false, errors: ['Le fichier n\'est pas un objet JSON.'], items: [] };
@@ -18,7 +32,7 @@ export function validateBase(doc) {
     if (typeof it.q !== 'string' || !it.q) return bad('énoncé manquant.');
     if (!it.p || LETTERS.some(l => typeof it.p[l] !== 'string')) return bad('il faut 5 propositions A à E.');
     if (it.key != null && (!Array.isArray(it.key) || it.key.some(l => !LETTERS.includes(l)))) return bad('"key" doit être une liste de lettres A–E.');
-    seen.add(it.id); items.push(it);
+    seen.add(it.id); items.push(cleanItem(it));
   });
   return { ok: errors.length === 0, errors, items };
 }

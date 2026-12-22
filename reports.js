@@ -191,7 +191,7 @@ export function settingsHTML() {
     <div class="setrow"><label class="lb" for="rb-d">Description</label><textarea id="rb-d" rows="4" maxlength="${MAX_DESC}" placeholder="Qu'est-ce qui ne va pas ? Qu'attendais-tu ?"></textarea>
       <label class="lb sm" for="rb-s">Comment le reproduire (facultatif)</label><textarea id="rb-s" rows="3" maxlength="${MAX_DESC}" placeholder="1. J'ouvre… 2. Je touche… 3. Il se passe…"></textarea></div>
     <div class="setrow"><span class="lb">Capture ou croquis (facultatif)</span><p class="desc">Joins une image de l'appareil (réduite automatiquement) ou dessine ce qui cloche.</p>
-      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="btn" for="rb-f" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">${ic('upload', { size: 18 })}Joindre une image</label><input type="file" id="rb-f" accept="image/*" hidden><button type="button" class="btn" id="rb-sk">${ic('note', { size: 18 })}Dessiner</button><span class="mut" id="rb-fn"></span></div><div id="rb-pad"></div></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="btn" for="rb-f" tabindex="0" role="button">${ic('upload', { size: 18 })}Joindre une image</label><input type="file" id="rb-f" accept="image/*" hidden><button type="button" class="btn" id="rb-sk">${ic('note', { size: 18 })}Dessiner</button><span class="mut" id="rb-fn"></span></div><div id="rb-pad"></div></div>
     <div class="setrow"><label class="lb row" style="gap:10px;align-items:center"><input type="checkbox" id="rb-t" checked style="width:22px;height:22px;flex:none">Joindre les informations techniques</label>
       <p class="desc">Appareil, navigateur, taille d'écran, version, réglages d'affichage, fluidité mesurée et les 20 dernières erreurs. Aucun contenu de QCM.</p><details><summary class="linkbtn">Voir ce qui sera joint</summary><pre class="techpre" id="rb-tp"></pre></details></div>
     <div class="setrow"><p class="koc" id="rb-err" role="alert" hidden></p><button type="button" class="btn pri big block brk" id="rb-go">${ic('flag', { size: 18 })}Enregistrer le signalement</button></div></section>
@@ -236,6 +236,7 @@ export function bindSettings(root) {
   let cat = 'bug', sev = 'gênant', pad = null, shot = null;
   C.bindSeg(root.querySelector('#rb-cat'), x => { cat = x; }); C.bindSeg(root.querySelector('#rb-sev'), x => { sev = x; });
   root.querySelector('#rb-sk').onclick = e => { if (!pad) { pad = sketchPad(root.querySelector('#rb-pad')); e.currentTarget.hidden = true; } };
+  root.querySelector('label[for="rb-f"]').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } };
   root.querySelector('#rb-f').onchange = async e => { const f = e.target.files[0]; if (!f) return; shot = await shrinkImage(f); e.target.value = ''; root.querySelector('#rb-fn').textContent = shot ? f.name : "Image illisible."; };
   root.querySelector('#rb-go').onclick = async () => {
     const withTech = root.querySelector('#rb-t').checked, sketch = (pad && pad.getURL()) || shot;

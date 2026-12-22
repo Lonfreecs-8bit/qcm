@@ -117,7 +117,7 @@ export function viewSearch() {
   v.innerHTML = `<div class="page wide"><h1>Recherche</h1><p class="sub">Dans tous les énoncés et propositions, sans tenir compte des accents.</p>
     <label class="search big">${ic('search')}<input type="search" id="sq" placeholder="ex. nerf fibulaire, ménisque, 22" value="${esc(SR.q)}" autocomplete="off" spellcheck="false" aria-label="Rechercher dans les QCM"></label>
     <div class="row wrap stfilters" style="margin-top:12px">${C.seg('sst', [['all', 'Tous'], ['unseen', 'Jamais vus'], ['wrong', 'Ratés']], SR.st, '', 'État')}
-      <select id="sch" aria-label="Chapitre"><option value="0">Tous les chapitres</option>${chs.map(c => { const it = S.items.find(i => i.tut && i.tut.ch === c); return `<option value="${c}" ${SR.ch === c ? 'selected' : ''}>Ch${c}${it ? ', ' + esc(it.tut.name) : ''}</option>`; }).join('')}</select>
+      <select id="sch" aria-label="Chapitre"><option value="0">Tous les chapitres</option>${chs.map(c => { const it = S.items.find(i => i.tut && i.tut.ch === c); return `<option value="${esc(c)}" ${SR.ch === c ? 'selected' : ''}>Ch${c}${it ? ', ' + esc(it.tut.name) : ''}</option>`; }).join('')}</select>
       ${srcs.length > 1 ? `<select id="ssrc" aria-label="Source"><option value="all">Toutes les sources</option>${srcs.map(s => `<option value="${esc(s)}" ${SR.src === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}</div>
     <div id="sres"></div></div>`;
   const run = () => {
