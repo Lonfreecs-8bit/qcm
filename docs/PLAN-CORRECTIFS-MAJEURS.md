@@ -1,6 +1,6 @@
 # QCM Pro ! : plan de correction des 6 points majeurs
 
-> **État au 22 décembre 2026 : appliqué.** Serveur mis à jour (migration `qcm_v11_plafonds_et_code_groupe`), app publiée (`qcm-trainer-v32`). Restent la recette sur vrais appareils (§ 5), le contrôle de l'adresse IP depuis deux réseaux et `graphify update .`.
+> **État au 22 décembre 2026 : appliqué.** Serveur mis à jour (migration `qcm_v11_plafonds_et_code_groupe`), app publiée (`qcm-trainer-v32`). Graphe `graphify` à jour. Restent la recette sur vrais appareils (§ 5) et le contrôle de l'adresse IP depuis deux réseaux.
 >
 > Copie des tables avant mise à jour : schéma privé `qcm_backup_20261222` dans Supabase, à supprimer après la recette (`drop schema qcm_backup_20261222 cascade;`).
 >
