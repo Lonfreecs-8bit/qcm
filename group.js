@@ -372,7 +372,7 @@ function renderRace() {
   const missing = r ? r.ids.filter(x => !C.S.byId.has(x)).length : 0;
   const soloPending = C.S.pending && C.S.pending.endAt && !C.S.pending.race;
   const idle = `<p class="mut">Les mêmes QCM pour tout le monde, départ synchronisé. Les notes des autres ne s'affichent que quand tu as fini.</p>
-    ${soloPending ? '<p class="mut">Ton examen solo en cours sera abandonné si tu lances ou rejoins une course.</p>' : ''}
+    ${soloPending ? '<p class="mut">Ton examen en cours sera mis en pause si tu lances ou rejoins une course, puis te sera rendu.</p>' : ''}
     ${newBtns()}${on ? '' : '<p class="mut" style="margin-top:10px">Importe d\'abord ta base de QCM.</p>'}`;
   let body = '', title = 'Course', right = '';
   if (unknown) body = Cloud.status().online ? '<p class="mut">Chargement…</p>' : '<p class="mut">Les courses demandent une connexion.</p>';
@@ -381,7 +381,7 @@ function renderRace() {
     title = 'Course en préparation'; right = `${r.n} QCM, ${r.duration_min || min} min · par ${esc(r.host_pseudo || '?')}`;
     const host = r.host === id.member;
     body = `${playersChips(r)}${missing ? `<div class="alert">Il te manque ${missing} QCM de cette course : importe la même base que les autres pour participer.</div>` : ''}
-      ${soloPending && !r.me_joined ? '<p class="mut">Ton examen solo en cours sera abandonné si tu rejoins.</p>' : ''}
+      ${soloPending && !r.me_joined ? '<p class="mut">Ton examen en cours sera mis en pause si tu rejoins, puis te sera rendu.</p>' : ''}
       ${!r.me_joined ? `<button type="button" class="btn pri big block brk" id="r-join" ${missing ? 'disabled' : ''}>Rejoindre la course</button>`
         : host ? `<div class="row wrap"><button type="button" class="btn pri big grow brk" id="r-start">Lancer pour tous (départ dans 10 s)</button><button type="button" class="btn big" id="r-cancel">Annuler</button></div>`
         : `<p class="mut">Tu es inscrit. En attente du lancement par ${esc(r.host_pseudo || "l'organisateur")}…</p>`}`;

@@ -40,6 +40,7 @@ import * as Focus from './focus.js';
 import { extraStats, BADGES } from './gamify.js';
 import * as Sync from './sync.js';
 import * as Duel from './duel.js';
+import * as Guard from './examguard.js';
 import * as Profile from './profile.js';
 import * as Reports from './reports.js';
 import * as Loot from './loot.js';
@@ -369,7 +370,8 @@ async function load() {
   if (meta) { S.blocks = cleanBlocks(meta.blocks); S.chapters = cleanChapters(meta.chapters); S.examBlocks = meta.exam || EXAM_BLOCKS; }
   S.sessions = await DB.sessAll();
   const saved = await DB.kvGet('examSession');
-  S.pending = saved && saved.endAt ? saved : null;
+  S.pending = saved && saved.endAt ? saved : null; S.parked = (await DB.kvGet(Guard.PARK_KEY)) || [];
+  if (!S.pending && S.parked.length) await closePending(); // app fermée entre les deux : l'épreuve rangée revient
   // Badges déjà connus : au tout premier lancement de cette version, tout ce qui est acquis est considéré comme vu (pas d'avalanche de bannières).
   const seen = await DB.kvGet('badgesSeen');
   if (Array.isArray(seen)) S.badgesSeen = new Set(seen);
@@ -537,9 +539,12 @@ async function afterSync({ attemptsChanged, oldestTs = null }) {
   if (!['q', 'tf'].includes(r) && !typing) route(); // pas de réaffichage pendant une saisie : elle serait perdue
 }
 /* ---------- duels ---------- */
-function startDuel(d) {
+async function startDuel(d) {
+  if (S.pending && S.pending.duel === d.id) return startExamSession(null, S.pending); // reprise de mon propre duel
+  if (Guard.liveRace(S.pending)) { toast('Termine d\'abord ta course en cours.'); return go('exam'); }
   const list = d.ids.map(id => S.byId.get(id));
   if (list.some(x => !x)) return toast('Il te manque des QCM de ce duel : importe la même base que ton adversaire.');
+  await parkPending();
   const now = Date.now();
   S.session = { id: newId(), createdTs: now, mode: 'exam', tab: 'group', list, i: 0, startTs: now, endAt: now + (d.duration_min || 10) * 60000, duel: d.id, label: `Duel contre ${d.opponent || '?'}`,
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })) };
@@ -674,7 +679,7 @@ async function startExamSession(list, saved, sim = null) {
   // On ne garde que les QCM encore présents dans la base, et on construit list et ans à partir des MÊMES ids
   // (sinon les réponses se décalent d'une question quand un QCM a disparu).
   const ids = saved ? saved.ids.filter(id => S.byId.has(id)) : [];
-  if (saved && !ids.length) { await DB.kvDel('examSession'); S.pending = null; toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
+  if (saved && !ids.length) { await closePending(); toast('Examen en cours introuvable dans la base : il a été abandonné.'); return go('exam'); }
   S.session = saved ? {
     mode: 'exam', tab: 'exam', list: ids.map(id => S.byId.get(id)), i: 0, race: saved.race || null, id: saved.sid || newId(), createdTs: saved.createdTs || saved.startTs,
     // Examen solo repris après une fermeture : le temps passé hors de l'app n'est pas décompté (ni dans le chrono, ni dans la durée affichée).
@@ -688,6 +693,17 @@ async function startExamSession(list, saved, sim = null) {
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })),
   };
   saveExam(); go('q');
+}
+// Range l'épreuve en cours avant d'en lancer une autre ; la rend quand celle-ci se termine (voir examguard.js).
+async function parkPending() {
+  if (!S.pending) return;
+  S.parked = Guard.park(S.pending, S.parked); S.pending = null;
+  await DB.transact([{ store: 'kv', put: S.parked, key: Guard.PARK_KEY }, { store: 'kv', del: 'examSession' }]);
+}
+async function closePending() {
+  const r = Guard.unpark(S.parked);
+  await DB.transact([{ store: 'kv', put: r.stack, key: Guard.PARK_KEY }, r.pending ? { store: 'kv', put: r.pending, key: 'examSession' } : { store: 'kv', del: 'examSession' }]);
+  S.parked = r.stack; S.pending = r.pending; return r.pending;
 }
 const saveExam = () => {
   const s = S.session; if (!s || s.mode !== 'exam' || s.finishing) return;
@@ -741,7 +757,7 @@ const resumeExam = () => { if (S.pending) startExamSession(null, S.pending); };
 // Supprime des sessions de l'historique. withAnswers : retire aussi leurs réponses de la progression (la répétition espacée est recalculée).
 async function deleteSessions(ids, { withAnswers = false } = {}) {
   try {
-    for (const id of ids) { if (id === 'pending-exam') { await DB.kvDel('examSession'); S.pending = null; } else await dropSession(id); }
+    for (const id of ids) { if (id === 'pending-exam') await closePending(); else await dropSession(id); }
     await Sync.tomb({ sessions: ids.filter(id => id !== 'pending-exam') });
     if (S.session && (ids.includes(S.session.id) || (ids.includes('pending-exam') && S.session.mode === 'exam'))) S.session = null;
     if (withAnswers) {
@@ -761,18 +777,20 @@ async function startRace(race, offset) {
   if (S.pending && S.pending.race === race.id) return startExamSession(null, S.pending); // reprise de ma propre course
   const list = race.ids.map(id => S.byId.get(id));
   if (list.some(x => !x)) return toast('Il te manque des QCM de cette course : importe la même base que les autres.');
+  await parkPending();
   S.session = { id: newId(), createdTs: Date.now(), mode: 'exam', tab: 'exam', list, i: 0, startTs: race.start_at - offset, endAt: race.end_at - offset, race: race.id,
     ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })) };
-  S.pending = null; saveExam(); go('q');
+  saveExam(); go('q');
 }
 
+const DROP = 'Abandonner et recommencer';
 function viewExam() {
   const v = $('#view');
   if (!S.items.length) return go('home');
   const hasPending = S.pending && S.pending.endAt, tot = examTotal(S.examBlocks);
   v.innerHTML = `<div class="page fit"><h1>Examen blanc</h1><p class="sub num">${tot} QCM en ${EXAM_MIN} minutes, répartis par bloc comme au concours.</p>
     <section class="grp"><div class="pad2"><p class="mut">Pas de correction avant la fin. Barème : 0 faute = 1, 1 faute = 0,5, 2 fautes = 0,2, 3 fautes ou plus = 0.</p>
-    <div style="margin-top:16px;display:grid;gap:12px">${hasPending ? `<button class="btn pri big block brk" id="resume">Reprendre l'examen en cours<kbd>↵</kbd></button><button class="btn big block" id="drop">Abandonner et recommencer</button>`
+    <div style="margin-top:16px;display:grid;gap:12px">${hasPending ? `<button class="btn pri big block brk" id="resume">Reprendre l'examen en cours<kbd>↵</kbd></button><button class="btn big block" id="drop">${DROP}</button>`
       : `<button class="btn pri big block brk" id="start">Démarrer le chrono<kbd>↵</kbd></button>`}</div></div></section>
     ${hasPending ? '' : `<section class="grp"><div class="ghead"><span>${ic('target', { size: 18 })} Simulation concours</span><span>conditions réelles</span></div><div class="pad2">
       <p class="mut" style="margin-top:0">Grille de réponses façon feuille de concours, plein écran, sans Doudou, fond animé ni son. Les sorties de l'app sont comptées et le bilan donne le temps par question.</p>
@@ -783,7 +801,13 @@ function viewExam() {
   const fresh = () => startExamSession(pickExam(S.items, S.stats, Math.random, S.examBlocks));
   if (hasPending) {
     $('#resume').onclick = () => startExamSession(null, S.pending);
-    $('#drop').onclick = async () => { await DB.kvDel('examSession'); S.pending = null; fresh(); };
+    const drop = $('#drop'), n = Guard.answered(S.pending); let armed = 0;
+    drop.onclick = async () => {
+      if (!armed) { drop.textContent = n ? `Confirmer : perdre ${n} réponse${plural(n, '', 's')}` : 'Appuie encore pour confirmer'; drop.classList.add('ko'); armed = setTimeout(() => { armed = 0; if (drop.isConnected) { drop.textContent = DROP; drop.classList.remove('ko'); } }, 4000); return; }
+      clearTimeout(armed); drop.disabled = true;
+      if (await closePending()) return viewExam(); // une épreuve rangée revient : on la propose au lieu d'en lancer une nouvelle
+      fresh();
+    };
   } else {
     $('#start').onclick = fresh;
     S.simPrefs ||= { noBack: false, discreet: false };
@@ -1085,7 +1109,8 @@ async function finishExam() {
   S.lastExam = { score, max: s.list.length, ts: Date.now(), mins: Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs) / 60000) };
   await DB.kvSet('lastExam', S.lastExam);
   s.mins = S.lastExam.mins; await persistSession(true);
-  await DB.kvDel('examSession'); S.pending = null;
+  const back = await closePending();
+  if (back) setTimeout(() => toast('Ton épreuve mise en pause t\'attend dans Examen.'), 3000);
   if (s.duel) Duel.finish(s.duel, score, Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs))).then(ok => toast(ok ? 'Score du duel envoyé' : 'Score du duel gardé : il partira au retour du réseau.'));
   if (s.race) Cloud.raceFinish({ race: s.race, score, answered: s.ans.filter(a => a.picked.length).length, elapsed: Math.round(Math.max(0, Math.min(Date.now(), s.endAt) - s.startTs)) }); // sans attendre : mis de côté, envoyé dès que possible
   updateFoot(); go('result'); checkQuests(); updateAppBadge();
@@ -1538,7 +1563,7 @@ function viewSettings(arg) {
     for (const k of ['questsDone', 'focusLog', 'questsGen']) await DB.kvDel(k);
     await Playtime.reset();
     for (const x of S.sessions) await DB.sessDel(x.id); S.sessions = [];
-    for (const k of ['lastExam', 'examSession', 'badgesSeen', 'raceWins']) await DB.kvDel(k);
+    for (const k of ['lastExam', 'examSession', Guard.PARK_KEY, 'badgesSeen', 'raceWins']) await DB.kvDel(k);
     await DB.kvSet('pipe', { chapters: {}, ts: Date.now() }); // pipeline vidé (et non supprimé) : la version vide, plus récente, gagne aussi à la synchro
     await load();
     Cloud.afterLocalReset(); updateFoot(); toast('Progression effacée'); viewSettings();
@@ -1588,7 +1613,7 @@ const stamp = () => new Date().toISOString().slice(0, 10);
 async function exportBackup(includeBase = true) {
   try {
     const doc = buildBackup({ attempts: await DB.getAll('attempts'), state: await DB.getAll('state'), notes: await DB.getAll('notes'), settings: S.settings, lastExam: S.lastExam,
-      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false, ...Shop.backupData(includeBase !== false), ...(await extraBackup()) });
+      sessions: S.sessions, pending: Guard.exportable(S.pending, S.parked), items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false, ...Shop.backupData(includeBase !== false), ...(await extraBackup()) });
     download(`qcm-sauvegarde-${stamp()}${includeBase === false ? '-progression' : ''}.json`, JSON.stringify(doc), 'application/json');
     S.lastBackup = Date.now(); await DB.kvSet('lastBackup', S.lastBackup);
     toast(`Sauvegarde exportée : ${doc.attempts.length} réponse${plural(doc.attempts.length, '', 's')}, ${doc.sessions.length} session${plural(doc.sessions.length, '', 's')}`);
