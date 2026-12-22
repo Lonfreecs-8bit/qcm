@@ -1583,7 +1583,7 @@ revoke all on function qcm_server_v8(), qcm_push_playtime(text, jsonb, boolean),
 grant execute on function qcm_server_v8(), qcm_push_playtime(text, jsonb, boolean), qcm_group_playtime(text, int), qcm_clear_events(text) to anon, authenticated;
 
 -- =====================================================================
--- v10 : plafonds de stockage et de créations, renouvellement du code du groupe
+-- v11 : plafonds de stockage et de créations, renouvellement du code du groupe
 -- =====================================================================
 -- Une seule ligne, modifiable à la main : update qcm_limits set sync_total = 600000000;
 create table if not exists qcm_limits (

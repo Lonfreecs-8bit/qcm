@@ -169,6 +169,7 @@ Réglages → Signalements → Exporter produit un fichier JSON compact (ou `.js
 | `catalog.js`, `gacha.js`, `events.js` | Catalogue des objets (données pures), gacha (chances, garanties, éclats, boutique du jour), événements limités (Noël) |
 | `shopx.js`, `gachaui.js` | Onglets du catalogue dans la boutique, écran du gacha (machine à capsules) |
 | `guide.js`, `guideui.js` | Guide et FAQ (contenu, recherche, astuces) et écran du guide, visites guidées |
+| `examguard.js` | Met en pause l'examen en cours quand un duel ou une course démarre, et le rend ensuite (fonctions pures) |
 | `sync.js`, `duel.js` | Synchro chiffrée, ligue, duels, membres et chemin parcouru |
 | `profile.js` | Profil : photo, bannière, statut, éditeur de dessin, cartes du groupe |
 | `fx.js` | Effets de récompense (éclats, son, « +XP ») |
@@ -196,6 +197,14 @@ Réglages → Signalements → Exporter produit un fichier JSON compact (ou `.js
 - **Petits plus** : bandeau « Nouvelle version installée, Recharger » (plus besoin de rouvrir l'app deux fois) ; Réglages, Synchro : bouton « Tester la connexion » (temps de réponse et code d'erreur, rien n'est modifié) ; les combos prennent le pack de sons et l'effet équipés, Doudou réagit aux paliers, les cartes Vrai/Faux alimentent aussi la chaîne, le bilan de séance affiche la plus longue chaîne (et le record) ; l'échange d'éclats utilise la révélation avec le bouton Équiper ; l'aperçu de palette de l'éditeur montre la barre et le combo.
 - **Synchro** : la copie en ligne affiche sa taille dans Réglages ; elle n'est plus envoyée au-delà de 15 Mo (code `E-SYN-BIG`).
 
+### Serveur du groupe (v11) : à relancer une fois
+
+**Exécute à nouveau `supabase/schema.sql`** dans le SQL Editor (relançable sans risque, l'ancienne version de l'app continue de marcher avec).
+
+- **Plafonds** : 300 Mo pour toutes les copies de synchro, et des limites par connexion et par jour (nouvelles copies, groupes, entrées dans un groupe). Elles se règlent sans toucher au code, par exemple `update qcm_limits set sync_total = 400000000;`. L'adresse IP n'est jamais enregistrée, seulement une empreinte effacée après deux jours.
+- **À vérifier juste après** : ajoute une réponse, synchronise, puis lance `select kind, left(who, 8), used from qcm_quota;`. Une ligne `bytes` avec une empreinte doit apparaître, et l'empreinte doit changer depuis un autre réseau (4G). Table vide : seuls les plafonds globaux protègent.
+- **Exclusion** : exclure quelqu'un renouvelle le code du groupe, l'ancien lien d'invitation cesse de marcher. Les autres membres n'ont rien à faire. Le code se change aussi à la main dans Administration, Membres.
+
 ### Serveur du groupe (v10) : à relancer une fois
 
 La synchro chiffrée pouvait échouer avec `57014 canceling statement due to statement timeout` : Supabase coupe par défaut les requêtes du rôle anonyme au bout de 3 secondes, trop court pour une copie de plusieurs Mo. **Exécute à nouveau `supabase/schema.sql`** dans le SQL Editor (le script peut être relancé sans risque) : les deux fonctions de synchro ont maintenant leur propre délai de 90 secondes.
@@ -218,7 +227,7 @@ Les tests du SQL tournent sur une vraie base PostgreSQL (rôles `anon` et `authe
 
 1. Remplacer les fichiers modifiés sur GitHub (Add file → Upload files).
 2. Ouvrir l'app, puis la fermer et la rouvrir : la nouvelle version est téléchargée en arrière-plan au premier lancement et affichée au suivant.
-3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v19`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
+3. À chaque mise à jour du code, changer la version du cache dans `sw.js` (actuellement `qcm-trainer-v32`) : le téléchargement des fichiers devient alors atomique (tout ou rien), donc jamais de mélange entre anciens et nouveaux fichiers si la connexion coupe en route.
 
 La progression n'est pas touchée par une mise à jour.
 
