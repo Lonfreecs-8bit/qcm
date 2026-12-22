@@ -12,6 +12,8 @@ export const TABLE = {
   'E-SYN-BUSY': ['L\'autre appareil écrit en même temps.', 'Nouvel essai automatique bientôt ; sinon relance la synchro.'],
   'E-SYN-57014': ['La copie en ligne est trop lourde ou le serveur trop lent : requête coupée.', 'Relance supabase/schema.sql dans Supabase (SQL Editor, New query, Run), puis réessaie.'],
   'E-SYN-BIG': ['La copie en ligne est trop grosse (limite 16 Mo).', 'Supprime d\'anciennes images ou GIF de thèmes personnels, ou désactive la synchro des gros thèmes, puis réessaie.'],
+  'E-SYN-FULL': ['Le serveur de synchro est plein.', 'Tes données restent sur cet appareil. Préviens la personne qui gère le serveur Supabase.'],
+  'E-SYN-RATE': ['Trop de créations depuis cette connexion aujourd\'hui.', 'Réessaie demain, ou depuis un autre réseau.'],
   'E-SYN-OFF': ['La synchro n\'est pas activée.', 'Réglages, Synchro et sauvegarde : active-la avec un code.'],
   'E-SYN-UNKNOWN': ['La synchro a échoué pour une raison inconnue.', 'Copie le rapport d\'erreurs (Réglages, Avancé) et envoie-le pour qu\'on regarde.'],
   'E-CLD-AUTH': ['Ta clé personnelle n\'est plus reconnue par le groupe.', 'Rejoins à nouveau le groupe, ou utilise un code de récupération donné par un administrateur.'],
@@ -33,6 +35,8 @@ export function classify(e, domain = 'GEN') {
   if (e && e.offline === true || /offline|failed to fetch|networkerror|load failed/i.test(s)) return 'E-NET-OFFLINE';
   if (/statement timeout|57014/i.test(s)) return domain === 'SYN' ? 'E-SYN-57014' : 'E-SRV-57014';
   if (/too_big/i.test(s)) return 'E-SYN-BIG';
+  if (/server_full/i.test(s)) return 'E-SYN-FULL';
+  if (/rate_limited/i.test(s)) return 'E-SYN-RATE';
   if (/not_configured|disabled/i.test(s)) return domain === 'SYN' ? 'E-SYN-OFF' : 'E-SRV-OFF';
   if (/abort|timed? ?out|timeout/i.test(s)) return 'E-NET-TIMEOUT';
   if (/qcm_sync_|PGRST202|could not find|does not exist|server_old/i.test(s)) return 'E-SRV-OLD';
@@ -47,7 +51,7 @@ export function classify(e, domain = 'GEN') {
   return domain === 'SYN' ? 'E-SYN-UNKNOWN' : 'E-GEN-UNKNOWN';
 }
 // Le champ « error » de l'état de la synchro (sync.js) vers un code.
-export const fromSyncState = v => !v ? null : v === 'offline' ? 'E-NET-OFFLINE' : v === 'server_old' ? 'E-SRV-OLD' : v === 'auth' ? 'E-SYN-AUTH' : v === 'key' ? 'E-SYN-KEY' : v === 'busy' ? 'E-SYN-BUSY' : v === 'disabled' ? 'E-SYN-OFF' : v === 'timeout' ? 'E-SYN-57014' : v === 'too_big' ? 'E-SYN-BIG' : known(v) ? v : classify(v, 'SYN');
+export const fromSyncState = v => !v ? null : v === 'offline' ? 'E-NET-OFFLINE' : v === 'server_old' ? 'E-SRV-OLD' : v === 'auth' ? 'E-SYN-AUTH' : v === 'key' ? 'E-SYN-KEY' : v === 'busy' ? 'E-SYN-BUSY' : v === 'disabled' ? 'E-SYN-OFF' : v === 'timeout' ? 'E-SYN-57014' : v === 'server_full' ? 'E-SYN-FULL' : v === 'rate_limited' ? 'E-SYN-RATE' : v === 'too_big' ? 'E-SYN-BIG' : known(v) ? v : classify(v, 'SYN');
 
 // Nettoyage du contexte avant journalisation : adresses, clés, courriels et longues suites de caractères disparaissent.
 export function sanitize(s, max = 80) {

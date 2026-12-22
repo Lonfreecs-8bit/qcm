@@ -194,6 +194,7 @@ begin
   if char_length(nm) not between 1 and 40 then raise exception 'bad_name'; end if;
   if char_length(ps) not between 1 and 24 then raise exception 'bad_pseudo'; end if;
   if exists (select 1 from qcm_members where token_hash = sha256(convert_to(p_token, 'UTF8'))) then raise exception 'token_in_use'; end if;
+  perform _qcm_quota('group', 1);
   insert into qcm_groups (code, name) values (_qcm_newcode(), nm) returning * into g;
   insert into qcm_members (group_id, token_hash, pseudo) values (g.id, sha256(convert_to(p_token, 'UTF8')), ps) returning * into m;
   return jsonb_build_object('code', g.code, 'name', g.name, 'member', m.id, 'pseudo', m.pseudo, 'share', m.share);
@@ -260,6 +261,7 @@ begin
   if p_events is null or jsonb_typeof(p_events) <> 'array' then raise exception 'bad_events'; end if;
   total := jsonb_array_length(p_events);
   if total > 1000 then raise exception 'too_many'; end if;
+  if (select count(*) from qcm_events where member_id = me.id) + total > 200000 then raise exception 'too_many_events'; end if;
   insert into qcm_events (member_id, item_id, ts, blk, ch, score, fautes, mode)
   select me.id, e ->> 'i', (e ->> 't')::bigint, left(e ->> 'b', 32), coalesce((e ->> 'c')::int, 0),
          (e ->> 's')::real, coalesce((e ->> 'f')::int, 0), left(coalesce(e ->> 'm', 'train'), 12)
@@ -487,20 +489,22 @@ end $$;
 -- Écriture « si personne n'a écrit entre-temps » : p_rev = version lue ; sinon on renvoie la version actuelle et l'appareil recommence.
 create or replace function qcm_sync_put(p_box text, p_auth text, p_rev bigint, p_blob text) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp set statement_timeout = '90s' as $$
-declare r qcm_sync; now_ms bigint := _qcm_now();
+declare r qcm_sync; now_ms bigint := _qcm_now(); v_size bigint := octet_length(p_blob);
 begin
   if p_box !~ '^[0-9a-f]{64}$' or char_length(coalesce(p_auth, '')) not between 32 and 128 then raise exception 'bad_box'; end if;
   if p_blob is null or char_length(p_blob) > 16000000 then raise exception 'too_big'; end if;
   select * into r from qcm_sync where box = p_box for update;
   if not found then
     if coalesce(p_rev, 0) <> 0 then return jsonb_build_object('ok', false, 'rev', 0); end if;
-    insert into qcm_sync (box, auth_hash, rev, blob, updated_ms) values (p_box, sha256(convert_to(p_auth, 'UTF8')), 1, p_blob, now_ms) on conflict (box) do nothing;
+    perform _qcm_quota('box', 1); perform _qcm_room(v_size);
+    insert into qcm_sync (box, auth_hash, rev, blob, updated_ms, size) values (p_box, sha256(convert_to(p_auth, 'UTF8')), 1, p_blob, now_ms, v_size) on conflict (box) do nothing;
     if not found then return jsonb_build_object('ok', false, 'rev', 1); end if;
     return jsonb_build_object('ok', true, 'rev', 1);
   end if;
   if r.auth_hash <> sha256(convert_to(p_auth, 'UTF8')) then raise exception 'auth'; end if;
   if r.rev <> p_rev then return jsonb_build_object('ok', false, 'rev', r.rev); end if;
-  update qcm_sync set rev = rev + 1, blob = p_blob, updated_ms = now_ms where box = p_box;
+  if v_size > r.size then perform _qcm_room(v_size - r.size); end if;
+  update qcm_sync set rev = rev + 1, blob = p_blob, updated_ms = now_ms, size = v_size where box = p_box;
   return jsonb_build_object('ok', true, 'rev', r.rev + 1);
 end $$;
 
@@ -1240,6 +1244,7 @@ begin
     if char_length(ps) not between 1 and 24 then raise exception 'bad_pseudo'; end if;
     if (select count(*) from qcm_members where group_id = g.id) >= 40 then raise exception 'group_full'; end if;
     if exists (select 1 from qcm_members where group_id = g.id and lower(pseudo) = lower(ps)) then raise exception 'pseudo_taken'; end if;
+    perform _qcm_quota('join', 1);
     insert into qcm_members (group_id, token_hash, pseudo) values (g.id, h, ps) returning * into m;
   end if;
   return jsonb_build_object('code', g.code, 'name', g.name, 'member', m.id, 'pseudo', m.pseudo, 'share', m.share);
@@ -1575,3 +1580,64 @@ end $$;
 revoke all on function _qcm_pt_days(uuid), _qcm_pt_row_ok(jsonb, int) from public, anon, authenticated;
 revoke all on function qcm_server_v8(), qcm_push_playtime(text, jsonb, boolean), qcm_group_playtime(text, int) from public;
 grant execute on function qcm_server_v8(), qcm_push_playtime(text, jsonb, boolean), qcm_group_playtime(text, int), qcm_clear_events(text) to anon, authenticated;
+
+-- =====================================================================
+-- v10 : plafonds de stockage et de créations, renouvellement du code du groupe
+-- =====================================================================
+-- Une seule ligne, modifiable à la main : update qcm_limits set sync_total = 600000000;
+create table if not exists qcm_limits (
+  id boolean primary key default true check (id),
+  sync_total bigint not null default 300000000, -- octets, toutes copies confondues (offre gratuite Supabase : 500 Mo pour toute la base)
+  ip_bytes bigint not null default 100000000,   -- octets ajoutés par jour et par connexion
+  ip_box int not null default 20, ip_group int not null default 10, ip_join int not null default 80, -- larges : une promo entière partage le même wifi
+  day_group int not null default 300,
+  salt uuid not null default gen_random_uuid()
+);
+insert into qcm_limits default values on conflict do nothing;
+-- Compteurs du jour. « who » est une empreinte salée de l'adresse IP (jamais l'adresse), effacée au bout de 2 jours ; '*' = tout le monde.
+create table if not exists qcm_quota (day date not null, kind text not null, who text not null, used bigint not null default 0, primary key (day, kind, who));
+alter table qcm_sync add column if not exists size bigint;
+update qcm_sync set size = octet_length(blob) where size is distinct from octet_length(blob);
+alter table qcm_sync alter column size set default 0, alter column size set not null;
+alter table qcm_limits enable row level security; alter table qcm_quota enable row level security;
+revoke all on qcm_limits, qcm_quota from anon, authenticated;
+
+-- Empreinte de la connexion ; null si l'en-tête manque (SQL Editor, tests) : seuls les plafonds globaux s'appliquent alors.
+create or replace function _qcm_who() returns text
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare h jsonb; ip text;
+begin
+  h := nullif(current_setting('request.headers', true), '')::jsonb;
+  ip := coalesce(nullif(h ->> 'cf-connecting-ip', ''), nullif(btrim(split_part(h ->> 'x-forwarded-for', ',', 1)), ''));
+  if ip is null then return null; end if;
+  return encode(sha256(convert_to(ip || (select salt::text from qcm_limits), 'UTF8')), 'hex');
+end $$;
+
+-- Ajoute p_n au compteur du jour ; au-delà du plafond, 'rate_limited' annule toute la requête (compteur compris).
+create or replace function _qcm_quota(p_kind text, p_n bigint) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare l qcm_limits; w text := _qcm_who(); u bigint; cap bigint;
+begin
+  select * into l from qcm_limits;
+  cap := case p_kind when 'box' then l.ip_box when 'group' then l.ip_group when 'join' then l.ip_join when 'bytes' then l.ip_bytes end;
+  delete from qcm_quota where day < current_date - 1;
+  if w is not null then
+    insert into qcm_quota values (current_date, p_kind, w, p_n) on conflict (day, kind, who) do update set used = qcm_quota.used + excluded.used returning used into u;
+    if u > cap then raise exception 'rate_limited'; end if;
+  end if;
+  if p_kind = 'group' then
+    insert into qcm_quota values (current_date, p_kind, '*', p_n) on conflict (day, kind, who) do update set used = qcm_quota.used + excluded.used returning used into u;
+    if u > l.day_group then raise exception 'rate_limited'; end if;
+  end if;
+end $$;
+
+-- Y a-t-il la place pour p_n octets de plus ? Le verrou évite que deux envois simultanés passent ensemble sous le plafond.
+create or replace function _qcm_room(p_n bigint) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('qcm_sync_room'));
+  if (select coalesce(sum(size), 0) from qcm_sync) + p_n > (select sync_total from qcm_limits) then raise exception 'server_full'; end if;
+  perform _qcm_quota('bytes', p_n);
+end $$;
+
+revoke all on function _qcm_who(), _qcm_quota(text, bigint), _qcm_room(bigint) from public, anon, authenticated;

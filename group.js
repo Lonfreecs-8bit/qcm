@@ -26,6 +26,7 @@ const ERR = {
   pseudo_taken: 'Ce pseudo est déjà pris dans ce groupe.', bad_pseudo: 'Pseudo : 1 à 24 caractères.', bad_name: 'Nom du groupe : 1 à 40 caractères.',
   token_in_use: "Cette clé est déjà utilisée dans un autre groupe : quitte-le d'abord.", group_full: 'Le groupe est complet (40 membres).',
   race_active: 'Une course est déjà en cours dans le groupe.', race_closed: "Cette course n'accepte plus de joueurs.", race_not_found: 'Course introuvable.',
+  rate_limited: "Trop de créations ou d'entrées depuis cette connexion aujourd'hui. Réessaie demain, ou depuis un autre réseau.",
   not_host: "Seul l'organisateur peut faire ça.", no_group: "Tu n'es dans aucun groupe.", no_base: "Importe d'abord ta base de QCM.",
 };
 const errMsg = e => ERR[e && e.code] || `Erreur du serveur (${(e && e.code) || 'inconnue'}).`;
