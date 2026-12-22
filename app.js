@@ -339,9 +339,21 @@ async function noteRaceWin(raceId) {
   checkBadges();
 }
 
+// Stockage indisponible : bandeau permanent, sur tous les écrans. Rien n'est effacé sur l'appareil, mais rien n'est enregistré non plus.
+function memoryBar() {
+  if (DB.storageMode() === 'indexeddb' || document.getElementById('membar')) return;
+  const closed = DB.openError() === 'closed', before = S.attempts || 0; // fermée en cours d'usage : un export serait presque vide, on propose seulement de recharger
+  const b = document.createElement('div'); b.id = 'membar'; b.className = 'membar'; b.setAttribute('role', 'alert');
+  b.innerHTML = `<span><b>Rien n'est enregistré pour l'instant.</b> ${closed ? 'Le stockage s\'est fermé : recharge l\'app.' : 'Le stockage du navigateur est bloqué (navigation privée ?).'} Tes données déjà enregistrées ne sont pas effacées.</span><button type="button" class="btn pri" id="memretry">Réessayer</button>${closed ? '' : '<button type="button" class="btn" id="memexp">Exporter</button>'}`;
+  document.body.prepend(b);
+  b.querySelector('#memretry').onclick = () => location.reload(); if (!closed) b.querySelector('#memexp').onclick = () => exportBackup(false);
+  addEventListener('beforeunload', e => { if ((S.attempts || 0) > before) e.preventDefault(); });
+  Errors.log('E-DB-MEM', DB.openError());
+}
+
 /* ---------- chargement ---------- */
 async function load() {
-  S.mode = await DB.open();
+  S.mode = await DB.open(memoryBar); memoryBar();
   try { await Playtime.reload(); } catch (e) { /* temps de jeu relu plus tard */ }
   S.items = (await DB.getAll('items')).map(cleanItem); // bases importées avant ce contrôle
   S.items.sort((a, b) => a.id.localeCompare(b.id));

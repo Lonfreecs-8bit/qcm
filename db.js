@@ -5,17 +5,28 @@ const STORES = { items: { keyPath: 'id' }, attempts: { autoIncrement: true }, st
 let db = null, mem = null;
 export const storageMode = () => (db ? 'indexeddb' : 'memoire');
 
-export async function open() {
-  try {
-    db = await new Promise((res, rej) => {
-      const r = indexedDB.open(NAME, VERSION);
-      r.onupgradeneeded = () => { for (const [n, o] of Object.entries(STORES)) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, o); };
-      r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); }; r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
-    });
-    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
-  } catch (e) {
-    db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map(), tf: [] };
+let why = '', onLost = null;
+export const openError = () => why;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function openOnce() {
+  return new Promise((res, rej) => {
+    let late = false; const r = indexedDB.open(NAME, VERSION);
+    const tm = setTimeout(() => { late = true; rej(new Error('timeout')); }, 4000); // « blocked » n'est pas une erreur : l'autre onglet va fermer la base
+    r.onupgradeneeded = () => { for (const [n, o] of Object.entries(STORES)) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, o); };
+    r.onsuccess = () => { clearTimeout(tm); if (late) return r.result.close(); res(r.result); };
+    r.onerror = () => { clearTimeout(tm); rej(r.error); };
+  });
+}
+const toMemory = e => { why = String((e && (e.name !== 'Error' && e.name || e.message)) || e); db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map(), tf: [] }; };
+// lost : prévenu si la base se ferme en cours d'utilisation (Safari, mise à jour dans un autre onglet).
+export async function open(lost) {
+  onLost = lost || onLost; why = '';
+  for (let i = 0; ; i++) {
+    try { db = await openOnce(); break; } catch (e) { if (i >= 2) { toMemory(e); return storageMode(); } await wait(300 * (i + 1)); }
   }
+  const gone = () => { toMemory(new Error('closed')); if (onLost) onLost(); };
+  db.onversionchange = () => { db.close(); gone(); }; db.onclose = gone;
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
   return storageMode();
 }
 

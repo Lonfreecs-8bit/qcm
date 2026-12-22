@@ -4,7 +4,7 @@ import { TABLE, known, describe, text, classify, fromSyncState, sanitize, pushLo
 
 test('table : codes au bon format, message et piste de réparation pour chacun', () => {
   for (const [k, v] of Object.entries(TABLE)) { assert.match(k, /^E-[A-Z]{2,3}-[A-Z0-9]{2,8}$/, k); assert.equal(v.length, 2); assert.ok(v[0].length > 8 && v[1].length > 8, k); assert.ok(!/[<>]/.test(v[0] + v[1]), k); }
-  assert.equal(describe('nimporte quoi').code, 'E-GEN-UNKNOWN'); assert.match(text('E-SYN-57014'), /\[E-SYN-57014\]$/); assert.equal(known('toString'), false);
+  assert.equal(describe('nimporte quoi').code, 'E-GEN-UNKNOWN'); assert.match(text('E-SYN-57014'), /\[E-SYN-57014\]$/); assert.equal(known('toString'), false); assert.equal(known('E-DB-MEM'), true);
 });
 test('classify : les erreurs réelles de l\'app donnent le bon code', () => {
   const cases = [[{ offline: true }, 'SYN', 'E-NET-OFFLINE'], [new TypeError('Failed to fetch'), 'GEN', 'E-NET-OFFLINE'], [{ message: 'canceling statement due to statement timeout' }, 'SYN', 'E-SYN-57014'], [{ code: '57014' }, 'CLD', 'E-SRV-57014'],

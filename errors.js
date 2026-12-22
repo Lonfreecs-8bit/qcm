@@ -19,6 +19,7 @@ export const TABLE = {
   'E-CLD-AUTH': ['Ta clé personnelle n\'est plus reconnue par le groupe.', 'Rejoins à nouveau le groupe, ou utilise un code de récupération donné par un administrateur.'],
   'E-DB-QUOTA': ['Plus de place sur cet appareil.', 'Libère de l\'espace (exporte une sauvegarde, supprime d\'anciennes images de thèmes) puis réessaie.'],
   'E-DB-WRITE': ['L\'enregistrement sur cet appareil a échoué.', 'Réessaie ; si ça continue, exporte une sauvegarde et recharge l\'app.'],
+  'E-DB-MEM': ['Le stockage du navigateur est bloqué : rien n\'est enregistré.', 'Quitte la navigation privée, ferme les autres onglets de l\'app, puis recharge.'],
   'E-IMP-FORMAT': ['Ce fichier n\'a pas le bon format.', 'Utilise un fichier exporté par l\'app (JSON de sauvegarde ou de base de QCM).'],
   'E-THM-REFUSED': ['Ce thème a été refusé.', 'Réduis le nombre de couches ou le poids des images, puis réessaie.'],
   'E-APP-JS': ['Une erreur inattendue s\'est produite dans l\'app.', 'Recharge l\'app ; si elle revient, copie le rapport d\'erreurs (Réglages, Avancé).'],
