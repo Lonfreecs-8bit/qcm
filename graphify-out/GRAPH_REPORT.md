@@ -1,17 +1,17 @@
 # Graph Report - qcm  (2026-12-29)
 
 ## Corpus Check
-- 120 files · ~271,712 words
+- 120 files · ~271,846 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: .woff2 11, (none) 2)
 
 ## Summary
-- 2138 nodes · 6138 edges · 79 communities (77 shown, 2 thin omitted)
+- 2138 nodes · 6141 edges · 79 communities (77 shown, 2 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 204 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f3bc1968`
+- Built from commit: `5cf95a84`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -109,16 +109,16 @@
 10. `renderShop()` - 28 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Tâche B1 : plafonner le serveur (point 4)` --references--> `classify()`  [INFERRED]
-  docs/PLAN-CORRECTIFS-MAJEURS.md → errors.js
 - `Tâche B2 : une exclusion qui tient (point 6)` --references--> `fetchStats()`  [INFERRED]
   docs/PLAN-CORRECTIFS-MAJEURS.md → cloud.js
+- `Tâche B1 : plafonner le serveur (point 4)` --references--> `classify()`  [INFERRED]
+  docs/PLAN-CORRECTIFS-MAJEURS.md → errors.js
 - `Reste à faire sur les couleurs (liste d'origine, voir « FAIT » ci-dessus) (ajouté à 09:0x, à traiter dans la foulée de l'étape 1)` --references--> `applyRoles()`  [INFERRED]
   docs/ROADMAP-v10.md → suggest.js
+- `Tâche A3 : stockage bloqué, prévenir au lieu de perdre (point 3)` --references--> `memoryBar()`  [INFERRED]
+  docs/PLAN-CORRECTIFS-MAJEURS.md → app.js
 - `1. Synthèse` --references--> `saveExam()`  [INFERRED]
   docs/PLAN-CORRECTIFS-MAJEURS.md → app.js
-- `Tâche A1 : réparer la synchro (point 1)` --references--> `resetCursor()`  [INFERRED]
-  docs/PLAN-CORRECTIFS-MAJEURS.md → cloud.js
 
 ## Import Cycles
 - None detected.
@@ -439,17 +439,17 @@ Nodes (5): chip(), frames(), pixelTab(), snap(), startPlay()
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `init()` connect `market.js` to `shop.js`, `app.js`, `studio.js`, `catalog.js`, `shopx.js`?**
+- **Why does `reduced()` connect `reduced` to `app.js`, `updateFoot`, `study.js`, `advance`, `comboui.js`, `viewHome`, `checkEventsNow`, `build`?**
   _High betweenness centrality (0.014) - this node is a cross-community bridge._
-- **Are the 4 inferred relationships involving `viewSettings()` (e.g. with `route()` and `applyCorrections()`) actually correct?**
+- **Are the 4 inferred relationships involving `viewSettings()` (e.g. with `previewBackup()` and `route()`) actually correct?**
   _`viewSettings()` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **Should `loot.js` be split into smaller, more focused modules?**
   _Cohesion score 0.10609756097560975 - nodes in this community are weakly interconnected._
-- **Why does `viewSettings()` connect `viewSettings` to `shop.js`, `app.js`, `sync.js`, `suggest.test.js`, `reports.js`, `updateFoot`, `playtime.js`, `advance`, `route`, `viewHome`, `checkEventsNow`, `db.js`, `react`, `load`?**
-  _High betweenness centrality (0.012) - this node is a cross-community bridge._
+- **Why does `initOverlay()` connect `reduced` to `app.js`, `viewHome`?**
+  _High betweenness centrality (0.010) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `viewHome()` (e.g. with `route()` and `previewBase()`) actually correct?**
   _`viewHome()` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `bgfx.js` be split into smaller, more focused modules?**
   _Cohesion score 0.059379217273954114 - nodes in this community are weakly interconnected._
-- **Why does `homeGroupCard()` connect `cloud.js` to `app.js`, `viewHome`, `viewSettings`, `group.js`?**
+- **Why does `fetchStats()` connect `cloud.js` to `group.js`, `db.js`, `4. Tâches`?**
   _High betweenness centrality (0.009) - this node is a cross-community bridge._

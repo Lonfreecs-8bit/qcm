@@ -33,6 +33,7 @@ export const text = code => { const d = describe(code); return `${d.msg} [${d.co
 // Cherche le code qui correspond à une erreur (objet, texte ou code serveur). Le domaine précise le contexte (SYN synchro, CLD groupe, DB, IMP import, THM thème).
 export function classify(e, domain = 'GEN') {
   const s = String(e == null ? '' : (e.code || e.message || e.name || e)), n = e && Number(e.status);
+  if (e && known(e.code)) return e.code;
   if (e && e.offline === true || /offline|failed to fetch|networkerror|load failed/i.test(s)) return 'E-NET-OFFLINE';
   if (/statement timeout|57014/i.test(s)) return domain === 'SYN' ? 'E-SYN-57014' : 'E-SRV-57014';
   if (/too_big/i.test(s)) return 'E-SYN-BIG';

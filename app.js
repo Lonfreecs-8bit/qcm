@@ -548,7 +548,8 @@ async function afterSync({ attemptsChanged, oldestTs = null }) {
   if (attemptsChanged) { const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); }
   await load(); applyPrefs(); updateFoot();
   const r = currentRoute(), ae = document.activeElement, typing = ae && $('#view').contains(ae) && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) && !/^(checkbox|radio|button|range)$/.test(ae.type) || ae.isContentEditable);
-  if (!['q', 'tf'].includes(r) && !typing) route(); // pas de réaffichage pendant une saisie : elle serait perdue
+  // Pas de réaffichage pendant une saisie (elle serait perdue), ni sur Groupe (il s'actualise seul). Ailleurs, on garde la position dans la page.
+  if (!['q', 'tf', 'group'].includes(r) && !typing) { const y = scrollY; route(); scrollTo(0, y); }
 }
 /* ---------- duels ---------- */
 async function startDuel(d) {

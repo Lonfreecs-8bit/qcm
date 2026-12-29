@@ -36,7 +36,8 @@ export async function rpc(fn, args = {}, timeout = 8000) {
   try {
     res = await fetch(`${CLOUD.url.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args), signal: ctl.signal });
   } catch (e) {
-    if (e && e.name !== 'AbortError' && ST.online) { ST.online = false; emit(); } // un délai dépassé (serveur lent) n'est pas « hors-ligne »
+    if (e && e.name === 'AbortError') throw new CloudError('E-NET-TIMEOUT', 0, true); // un délai dépassé (serveur lent) n'est pas « hors-ligne », mais se réessaie pareil
+    if (ST.online) { ST.online = false; emit(); }
     throw new CloudError('offline', 0, true);
   } finally { clearTimeout(tm); }
   const rtt = performance.now() - t0;

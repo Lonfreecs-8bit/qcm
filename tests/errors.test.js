@@ -31,3 +31,11 @@ test('report : lisible, sans donnée personnelle', () => {
   const l = pushLog([], 'E-SYN-57014', 'put https://x.supabase.co/a', 1700000000000), r = report(l, { version: 'v21', ua: 'Mozilla/5.0 (iPad)', now: 1700000001000 });
   assert.match(r, /E-SYN-57014/); assert.ok(!/supabase/.test(r)); assert.match(report([], {}), /Aucune erreur/);
 });
+test('serveur trop lent : « trop de temps à répondre », pas « Hors-ligne » (mais toujours à réessayer)', async () => {
+  const { rpc } = await import('../cloud.js'), real = globalThis.fetch;
+  const fail = async name => { globalThis.fetch = async () => { throw Object.assign(new Error('x'), { name }); }; return rpc('f').catch(e => e); };
+  try {
+    const slow = await fail('AbortError'); assert.equal(classify(slow, 'SYN'), 'E-NET-TIMEOUT'); assert.equal(fromSyncState(slow.code), 'E-NET-TIMEOUT'); assert.equal(slow.offline, true);
+    assert.equal(classify(await fail('TypeError'), 'SYN'), 'E-NET-OFFLINE');
+  } finally { globalThis.fetch = real; }
+});

@@ -21,7 +21,7 @@ export function stopGroup() {
 }
 
 const ERR = {
-  offline: 'Pas de connexion. Réessaie quand tu es en ligne.', not_configured: "Le mode en ligne n'est pas configuré.",
+  offline: 'Pas de connexion. Réessaie quand tu es en ligne.', 'E-NET-TIMEOUT': 'Le serveur met trop de temps à répondre. Réessaie dans un moment.', not_configured: "Le mode en ligne n'est pas configuré.",
   auth: "Cet appareil n'est plus reconnu par le groupe. Rejoins-le à nouveau.", group_not_found: 'Code de groupe inconnu.',
   pseudo_taken: 'Ce pseudo est déjà pris dans ce groupe.', bad_pseudo: 'Pseudo : 1 à 24 caractères.', bad_name: 'Nom du groupe : 1 à 40 caractères.',
   token_in_use: "Cette clé est déjà utilisée dans un autre groupe : quitte-le d'abord.", group_full: 'Le groupe est complet (40 membres).',
