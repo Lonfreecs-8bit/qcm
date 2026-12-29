@@ -389,7 +389,8 @@ async function load() {
   if (Array.isArray(seen)) S.badgesSeen = new Set(seen);
   else { S.badgesSeen = new Set(badgesNow().filter(b => b.got).map(b => b.id)); await DB.kvSet('badgesSeen', [...S.badgesSeen]); }
   let hasLocal = false; try { hasLocal = !!localStorage.getItem('qcm-prefs'); } catch (e) { /* ignoré */ }
-  const kp = hasLocal ? null : await DB.kvGet('prefs'); if (kp) { S.prefs = cleanPrefs(kp); try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ } }
+  const kv = await DB.kvGet('prefs'), kp = hasLocal ? null : kv; if (hasLocal && !kv) await DB.kvSet('prefs', S.prefs); // la synchro lit cette copie
+  if (kp) { S.prefs = cleanPrefs(kp); try { localStorage.setItem('qcm-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ } }
   S.questsDone = (await DB.kvGet('questsDone')) || []; S.showcase = (await DB.kvGet('showcase')) || [];
   S.duelWins = (await DB.kvGet('duelWins')) || 0; S.leagueBest = (await DB.kvGet('leagueBest')) || 0;
   try { await Doudou.load(); } catch (e) { console.error(e); }
@@ -496,7 +497,7 @@ function blockStats() {
 }
 function importCard() {
   return `<div class="grp"><div class="pad2"><h3>Aucune base chargée</h3>
-    <p class="mut">Importe ton fichier <b>qcm-base.json</b> (il reste sur cet appareil, jamais en ligne).</p>
+    <p class="mut">Importe ton fichier <b>qcm-base.json</b> (il ne quitte cet appareil que chiffré, si tu actives la synchro). Tu as déjà un code de synchro ? <a href="#/settings/donnees">Récupère tout avec ton code</a>.</p>
     <p style="margin-top:14px"><button type="button" class="btn pri big block brk" id="p-fbase">${ic('upload')}Choisir le fichier</button><input id="fbase" type="file" accept=".json,application/json" hidden></p><div id="prev"></div></div></div>`;
 }
 // Vitrine : 3 badges choisis (menu Récompenses).
@@ -514,12 +515,12 @@ function syncHTML() {
   return `<section class="grp" id="syncset"><div class="ghead"><span>${ic('sync', { size: 18 })} Synchro iPad ↔ Mac</span><span>chiffrée de bout en bout</span></div>
     ${st.on ? `<div class="setrow"><span class="lb">État</span><p class="desc num" id="syncst">${st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.`}${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.</p>
         <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn pri" id="syncnow">${ic('sync', { size: 18 })}Synchroniser maintenant</button></div></div>
-      <div class="setrow"><span class="lb">Ton code de synchro</span><p class="desc">À saisir sur l'autre appareil (ou envoie-lui le lien par AirDrop). C'est la seule clé de tes données en ligne : garde-le pour toi.</p>
+      <div class="setrow"><span class="lb">Ton code de synchro</span><p class="desc">À saisir sur l'autre appareil (ou envoie-lui le lien par AirDrop). Un appareil neuf récupère tout : base de QCM, progression, thèmes, réglages et groupe. C'est la seule clé de tes données en ligne : garde-le pour toi, et note-le ailleurs que sur cet appareil.</p>
         <p class="synccode num" id="synccode">${SYNC_UI.show ? esc(Sync.showCode(st.code)) : '••••-••••-••••-••••-••••'}</p>
         <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="syncshow">${SYNC_UI.show ? 'Masquer' : 'Afficher'}</button><button type="button" class="btn" id="synclink">${ic('upload', { size: 18 })}Envoyer le lien</button></div></div>
       <div class="setrow"><span class="lb">Tester la connexion</span><p class="desc">Vérifie que le serveur répond et mesure le temps de réponse. Rien n'est envoyé ni modifié.</p><div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" id="synctest">Tester</button><span class="num" id="synctestout" aria-live="polite"></span></div></div>
       <div class="setrow"><span class="lb">Arrêter</span><div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="syncoff">Désactiver sur cet appareil</button><button type="button" class="btn ko" id="syncerase">Effacer la copie en ligne</button></div></div>`
-    : `<div class="setrow"><p class="desc">Tes réponses, sessions, notes, thèmes, quêtes et Doudou passent automatiquement de l'iPad au Mac. Tout est chiffré sur l'appareil avec un code que toi seul connais : le serveur ne voit que des données illisibles. La base de QCM, elle, ne part jamais en ligne.</p>
+    : `<div class="setrow"><p class="desc">Un seul code pour tout retrouver sur un autre appareil : base de QCM, progression, notes, thèmes, réglages et groupe. Ensuite, tes réponses passent automatiquement d'un appareil à l'autre. Tout est chiffré sur l'appareil avec ce code : le serveur ne voit que des données illisibles.</p>
         <button type="button" class="btn pri big block" id="syncnew">${ic('sync', { size: 20 })}Activer : créer un code</button></div>
       <div class="setrow"><label class="lb" for="synccodein">J'ai déjà un code</label><div class="row" style="gap:10px"><input id="synccodein" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" value="${esc(S.syncPrefill ? Sync.showCode(S.syncPrefill) : '')}" class="grow"><button type="button" class="btn pri" id="syncjoin">Relier</button></div></div>`}</section>`;
 }
@@ -1886,7 +1887,7 @@ window.addEventListener('hashchange', route);
   Study.init({ S, DB, toast, ic, esc, buzz: FX.buzz, onNotes: () => {} });
   Plan.init({ S, DB, $, esc, ic, go, toast, scorable, onPlan: () => Sync.schedule(8000) });
   Pipe.init({ S, DB, $, esc, ic, go, toast, start: startSession, onChange: () => Sync.schedule(8000), onStep: ok => { if (ok) { Doudou.react('party'); FX.chime('badge'); checkBadges(); } } });
-  Sync.init({ DB, rpc: Cloud.rpc, afterSync, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
+  Sync.init({ DB, rpc: Cloud.rpc, afterSync, items: () => S.items, onRestored: () => { if (!['q', 'tf'].includes(currentRoute())) location.reload(); }, onState: st => { S.syncSt = st; updateFoot(); const el = $('#syncst'); if (el && currentRoute() === 'settings') el.innerHTML = st.error ? `<b class="koc">${esc(Sync.errorText(st.error))}</b>` : `Synchronisé ${esc(ago(st.last))}.${st.size ? ` Copie en ligne : ${esc(Sync.sizeText(st.size))} sur 15 Mo.` : ''} Automatique à l'ouverture, après tes réponses et toutes les 5 minutes.`; } });
   Profile.init({ S, DB, $, esc, ic, toast, seg, bindSeg, level, onChange: () => Sync.schedule(8000) });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '10', storageMode: DB.storageMode, qctx: qctxFor, onChange: () => { Sync.schedule(8000); if (currentRoute() === 'settings' && S.setTab === 'signal') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();

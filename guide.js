@@ -114,7 +114,7 @@ export const PAGES = [
   ] },
   { id: 'data', title: 'Données et appareils', icon: 'sync', blurb: 'Synchro, sauvegarde, import de QCM, signalements, dépannage.', items: [
     { id: 'sync', pop: 1, q: 'Comment relier mon iPad et mon Mac ?', tags: 'synchro synchroniser appareil ipad mac code chiffre lien', act: [{ label: 'Ouvrir la synchro', go: 'settings/donnees' }],
-      a: 'Réglages → **Synchro et sauvegarde** : un code de 20 caractères, saisi sur chaque appareil (ou envoyé par lien), sert de **clé de chiffrement** : le serveur ne voit que des données chiffrées. Les achats, thèmes, tirages du gacha et quêtes suivent.' },
+      a: 'Réglages → **Synchro et sauvegarde** : un code de 20 caractères, saisi sur chaque appareil (ou envoyé par lien), sert de **clé de chiffrement** : le serveur ne voit que des données chiffrées. Un appareil neuf récupère **tout** avec ce code : base de QCM, progression, thèmes, réglages et groupe.' },
     { id: 'perdu', q: 'J\'ai perdu mes thèmes ou mes achats', tags: 'perdu disparu achat theme recuperer sauvegarde restaurer',
       a: 'Tes achats et thèmes sont dans la **sauvegarde** et la **synchro**. Sur un nouvel appareil : relie-le avec ton code de synchro, ou importe ta sauvegarde (Réglages → Synchro et sauvegarde → Importer). Les thèmes achetés au marché du groupe se récupèrent aussi en ouvrant l\'onglet Groupe de la boutique.' },
     { id: 'backup', q: 'Comment faire une sauvegarde ?', tags: 'sauvegarde exporter importer json fichier', act: [{ label: 'Sauvegarde', go: 'settings/donnees' }],
@@ -126,7 +126,7 @@ export const PAGES = [
     { id: 'horsligne', q: 'Est-ce que ça marche sans internet ?', tags: 'hors ligne internet connexion reseau wifi',
       a: 'Oui, **tout** marche hors-ligne, sauf ce qui est par nature en ligne : groupe, marché, course d\'examen et synchro. Le tirage du gacha et la boutique fonctionnent sans connexion.' },
     { id: 'code', q: 'À quoi sert « Entrer un code » ?', tags: 'code debloquer reglages avance acces',
-      a: 'Réglages → Avancé → Accès : un code personnel peut donner un accès particulier **sur cet appareil seulement**. Il ne change ni tes pièces ni tes achats enregistrés.' },
+      a: 'Réglages → Avancé → Accès : un code personnel peut donner un accès particulier sur cet appareil (et sur un appareil neuf relié avec ton code de synchro). Il ne change ni tes pièces ni tes achats enregistrés.' },
   ] },
   { id: 'keys', title: 'Raccourcis et gestes', icon: 'keyboard', blurb: 'Clavier, palette de commandes, tactile, Apple Pencil.', items: [
     { id: 'k-palette', q: 'La palette de commandes', tags: 'palette commandes cmd k ctrl recherche action',

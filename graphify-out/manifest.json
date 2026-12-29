@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "app.js": {
-    "mtime": 1798536893.303602,
-    "seen": 1798536917.4676714,
-    "ast_hash": "327569c198e5792d975d6863d42b9548",
+    "mtime": 1798538047.4399307,
+    "seen": 1798538089.6317956,
+    "ast_hash": "b354dbd0d55c75acc1de2e71fa742ced",
     "semantic_hash": ""
   },
   "backup.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "guide.js": {
-    "mtime": 1798535641.655161,
-    "seen": 1798535915.595382,
-    "ast_hash": "5a7d4b888798170fd8902732278a5614",
+    "mtime": 1798537914.4546723,
+    "seen": 1798537926.3671381,
+    "ast_hash": "56d9b64cd5c6ca9d7ba8066844b15f52",
     "semantic_hash": ""
   },
   "guideui.js": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "sync.js": {
-    "mtime": 1798536983.8339958,
-    "seen": 1798537039.4971383,
-    "ast_hash": "cc29fb08cd9e51efd6f505bc20cbb11e",
+    "mtime": 1798537951.2009003,
+    "seen": 1798538089.6318715,
+    "ast_hash": "b2349b77e10a8b104a038445ee8a72aa",
     "semantic_hash": ""
   },
   "tests/anim.test.js": {
@@ -576,9 +576,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798535641.6286163,
-    "seen": 1798535915.5955071,
-    "ast_hash": "795cd22129bbb7f7ed0773bdd999189c",
+    "mtime": 1798537914.4543517,
+    "seen": 1798537926.3672345,
+    "ast_hash": "71e368fc8a46ca20d8dbc61b1cea6b8e",
     "semantic_hash": ""
   },
   "docs/ROADMAP-v10.md": {
@@ -756,9 +756,9 @@
     "semantic_hash": ""
   },
   "tests/sync-run.test.js": {
-    "mtime": 1798536982.2974317,
-    "seen": 1798537039.4971778,
-    "ast_hash": "5225658a179c5b8f0fe108c2cbcf26aa",
+    "mtime": 1798537880.1579914,
+    "seen": 1798537926.3672225,
+    "ast_hash": "2fdc4cdaffbfccb1962acc5366b3293d",
     "semantic_hash": ""
   },
   "docs/PLAN-CORRECTIFS-MAJEURS.md": {

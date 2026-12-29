@@ -47,7 +47,7 @@ Application web installable (PWA) pour s'entraîner aux QCM d'anatomie (UE5, LAS
 - **Badges** : 37 badges dont 9 secrets, avec barre de progression ; une **vitrine** de 3 badges sur l'accueil et dans le groupe.
 - **Mode focus** : minuteur travail / pause (25 / 5 par défaut, réglable), sans son d'ambiance, journal des sessions.
 - **Pastille sur l'icône** : le nombre de QCM à revoir sur l'icône de l'app installée (Réglages ; iPadOS demande l'autorisation des notifications, aucune n'est envoyée).
-- **Synchro iPad ↔ Mac chiffrée de bout en bout** (Réglages) : un code de 20 caractères, saisi sur chaque appareil (ou envoyé par lien), sert de clé ; le serveur ne voit qu'un identifiant anonyme et des données illisibles. Fusion automatique sans doublon (à l'ouverture, après tes réponses, toutes les 5 minutes), suppressions propagées. La base de QCM ne part jamais en ligne.
+- **Synchro iPad ↔ Mac chiffrée de bout en bout** (Réglages) : un code de 20 caractères, saisi sur chaque appareil (ou envoyé par lien), sert de clé ; le serveur ne voit qu'un identifiant anonyme et des données illisibles. Fusion automatique sans doublon (à l'ouverture, après tes réponses, toutes les 5 minutes), suppressions propagées. Le même code récupère tout sur un appareil neuf : base de QCM, progression, thèmes, réglages et groupe. La base de QCM part donc en ligne, chiffrée, dans sa propre copie, renvoyée seulement quand elle change.
 - **Menu masquable** : bouton dans la barre latérale, glissement vers le bas sur le bandeau du bas, ou `⌘`/`Ctrl` + `\` ; un petit bouton (ou un glissement depuis le bord) le rappelle.
 - **Accueil « Lanceur »** (Réglages → Apparence → Accueil) : une grille de grandes tuiles colorées aux icônes animées (Séance, Entraîner, Vrai/Faux, Examen, Carnet, Planning, Quêtes, Doudou, Groupe, Boutique, Stats, Focus, Recherche, Réglages).
 - **Thème perso** : une **photo ou un GIF animé** en fond (4 Mo au plus, image fixe en « animations réduites ») et des **palettes assorties** proposées d'après les couleurs de l'image.
@@ -244,7 +244,7 @@ Sans configuration, l'onglet **Groupe** explique comment l'activer et le reste d
 
 ### Ce qui est envoyé
 
-Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de chapitre, le mode et la date (et, à partir de la version 5, pour chaque carte Vrai/Faux : l'identifiant, la lettre et juste/faux ; les 3 badges de ta vitrine). **Jamais le texte des QCM ni des annales.** La synchro iPad ↔ Mac, elle, n'envoie que des données chiffrées sur l'appareil. Chaque membre choisit de partager « Tout » (notes par chapitre) ou « Activité » seulement (nombre de QCM et série).
+Pour chaque réponse : l'identifiant du QCM, la note, le bloc, le numéro de chapitre, le mode et la date (et, à partir de la version 5, pour chaque carte Vrai/Faux : l'identifiant, la lettre et juste/faux ; les 3 badges de ta vitrine). **Jamais le texte des QCM ni des annales.** La synchro iPad ↔ Mac, elle, n'envoie que des données chiffrées sur l'appareil (base de QCM comprise). Chaque membre choisit de partager « Tout » (notes par chapitre) ou « Activité » seulement (nombre de QCM et série).
 
 ### Mise en place (une seule fois, environ 10 minutes)
 
