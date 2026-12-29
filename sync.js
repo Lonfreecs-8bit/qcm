@@ -76,7 +76,7 @@ export const digest = s => [s.attempts.length, s.sessions.length, s.notes.length
 
 /* ---------- branchement sur l'app ---------- */
 let C = null;
-export const init = ctx => { C = ctx; };
+export const init = ctx => { C = ctx; Z.st = Z.keys = null; };
 const Z = { st: null, keys: null, running: null, timer: 0 };
 export async function state() { if (!Z.st) Z.st = (await C.DB.kvGet('syncState')) || { on: false }; return Z.st; }
 async function saveState(p) { Z.st = { ...(await state()), ...p }; await C.DB.kvSet('syncState', Z.st); C.onState && C.onState(Z.st); }
@@ -140,16 +140,16 @@ async function apply(local, merged) {
   if (changed) await C.afterSync({ attemptsChanged, oldestTs: got.length ? got.reduce((m, t) => Math.min(m, t), Infinity) : null });
   return changed;
 }
-// Réglages propres à l'appareil : copiés sur un appareil neuf (ou là où ils manquent) quand on entre le code, jamais imposés ensuite.
+// Réglages propres à l'appareil : copiés en entier sur un appareil neuf quand on entre le code ; ailleurs, seulement ce qui manque et n'a pas été retiré ici.
 const DEV = ['prefs', 'cloud', 'cloudToken', 'cloudPseudo', 'ptShare', 'barPresets', 'unlockAll', 'combo', 'marketGains', 'raceWins', 'duelWins', 'leagueBest', 'badgesSeen', 'questsGen'];
 const js = JSON.stringify;
 async function readDev() { const o = {}; for (const k of DEV) { const v = await C.DB.kvGet(k); if (v != null) o[k] = v; } return o; }
-async function restoreDev(dev) {
-  const DB = C.DB, own = await readDev(), fresh = !(await DB.getAll('attempts')).length && !(await DB.getAll('items')).length;
-  const todo = DEV.filter(k => dev[k] != null && (fresh || own[k] == null) && js(dev[k]) !== js(own[k]));
+async function restoreDev(dev, first, prev) {
+  const DB = C.DB, own = await readDev(), fresh = first && !(await DB.getAll('attempts')).length && !(await DB.getAll('items')).length;
+  const todo = DEV.filter(k => dev[k] != null && (fresh || (own[k] == null && !(prev && prev[k] != null))) && js(dev[k]) !== js(own[k]));
   for (const k of todo) await DB.kvSet(k, dev[k]);
   if (todo.includes('prefs')) try { localStorage.removeItem('qcm-prefs'); } catch (e) { /* stockage local indisponible */ } // sinon il passerait avant les préférences récupérées
-  if (todo.includes('cloud')) for (const k of ['syncCursor', 'syncCursorTF']) await DB.kvSet(k, 0);
+  if (todo.includes('cloud')) { await DB.kvSet('cloudToken', dev.cloud.token); for (const k of ['syncCursor', 'syncCursorTF']) await DB.kvSet(k, 0); } // même identité que le groupe récupéré
   setLift(levelOf(await DB.kvGet('unlockAll')) === 2); // avant la fusion des thèmes : sans cet accès, leurs grosses images seraient retirées
   if (todo.length) await saveState({ reload: true });
 }
@@ -198,8 +198,8 @@ async function syncMain(k) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const remote = await C.rpc('qcm_sync_get', { p_box: k.box, p_auth: k.auth }, 20000);
     const main = remote && remote.blob ? await open(remote.blob, k.key) : null, sigIn = (main && main.themeSig) || '', legacy = (main && main.customThemes) || []; // legacy : thèmes écrits par une version de l'app d'avant la copie à part
-    if ((await state()).restore && main && main.dev) await restoreDev(main.dev);
-    const own = await readDev(), prev = (await state()).dev, theirDev = (main && main.dev) || {}, dev = { ...own, ...theirDev };
+    const { restore, dev: prev } = await state(); if (main && main.dev) await restoreDev(main.dev, restore, prev);
+    const own = await readDev(), theirDev = (main && main.dev) || {}, dev = prev && main && main.dev ? { ...theirDev } : { ...own, ...theirDev }; // déjà échangé : ce qui manque à la copie a été retiré ailleurs, on ne le remet pas
     if (prev) for (const x of DEV) if (js(own[x]) !== js(prev[x])) dev[x] = own[x]; // seul ce qui a changé ici remplace la copie : deux appareils réglés différemment ne se répondent pas sans fin
     let local = await snapshot(), tr = null, there = []; // lu après le déchiffrement (long), pour ne rien manquer de ce qui est fait entre-temps
     if (themeSig(mergeCustom(local.customThemes, legacy)) !== sigIn) {

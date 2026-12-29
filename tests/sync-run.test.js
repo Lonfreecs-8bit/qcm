@@ -97,3 +97,13 @@ test('récupération coupée en route : elle se termine à la synchro suivante',
   assert.equal((await use(b, srv, code)).ok, false); assert.ok(!b.restored);
   assert.equal((await Sync.syncNow()).ok, true); assert.equal(b.restored, true); assert.equal(b.st.items.size, 2); assert.deepEqual(b.st.kv.get('prefs'), PREFS); setLift(false);
 });
+
+test('appareil relié avant la mise à jour : il reçoit le groupe, même envoyé plus tard, et un groupe quitté ici ne revient pas', async () => {
+  const srv = server(), code = Sync.newCode(), pc = device([{ itemId: 'z', ts: 3, score: 0 }]); fill(pc, [qcm('q9', ['C'])]); pc.st.kv.set('prefs', { theme: 'dark' }); pc.st.kv.set('cloudToken', 'vieux');
+  await use(pc, srv, code); const st = pc.st.kv.get('syncState'); delete st.restore; pc.restored = false; // déjà relié, et la tablette n'a encore rien envoyé
+  const a = tablet(); await use(a, srv, code); setLift(false);
+  const back = async d => { d.st.kv.set('syncState', { ...d.st.kv.get('syncState'), on: true, code }); /* use() l'avait désactivée */ Sync.init({ DB: d.DB, rpc: (f, x) => srv.rpc(f, x), items: () => [...d.st.items.values()], onRestored: () => { d.restored = true; }, afterSync: async () => {} }); return Sync.syncNow(); };
+  assert.equal((await back(pc)).ok, true); assert.deepEqual(pc.st.kv.get('cloud'), ME); assert.equal(pc.st.kv.get('cloudToken'), 'tok'); assert.equal(pc.restored, true); assert.deepEqual(pc.st.kv.get('prefs'), { theme: 'dark' });
+  pc.restored = false; pc.st.kv.delete('cloud'); await back(pc); await back(a); await back(pc); await back(pc);
+  assert.equal(pc.st.kv.get('cloud'), undefined); assert.equal(pc.restored, false); assert.deepEqual(a.st.kv.get('cloud'), ME); setLift(false);
+});
