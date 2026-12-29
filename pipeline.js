@@ -17,7 +17,9 @@ const STOP = new Set(('les des une est sont par pour dans sur avec aux qui que l
   + 'parmi suivantes propositions proposition concernant exacte exactes inexacte inexactes laquelle lesquelles cochez bonne bonnes réponse réponses reponse reponses vrai vraie faux fausse '
   + 'provient proviennent donne donnent passe passent situé située situés situées forme forment trouve trouvent termine terminent toutes tous tout aucune aucun niveau partie face bord muscle muscles nerf nerfs artère artères veine veines os chapitre plan région').split(' '));
 const words = s => (s || '').toLowerCase().replace(/[’']/g, ' ').replace(/[^a-zàâçéèêëîïôûùüÿœæ0-9-]+/g, ' ').split(' ').filter(Boolean);
+const GRAMS = new WeakMap(); // un QCM ne change pas de texte en cours d'usage : on ne le découpe qu'une fois
 const grams = it => {
+  if (GRAMS.has(it)) return GRAMS.get(it);
   const out = new Set();
   for (const txt of [it.q, ...Object.values(it.p || {})]) {
     const w = words(txt);
@@ -28,6 +30,7 @@ const grams = it => {
       out.add(g.join(' '));
     }
   }
+  GRAMS.set(it, out);
   return out;
 };
 // Renvoie [{ label, n }] : n = nombre de QCM distincts (annales + examens blancs) qui citent la notion.
@@ -205,11 +208,15 @@ export const init = ctx => { C = ctx; };
 const fmtD = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 async function load() { return (await C.DB.kvGet('pipe')) || { chapters: {}, ts: 0 }; }
 async function save(p) { p.ts = Date.now(); await C.DB.kvSet('pipe', p); C.onChange && C.onChange(); }
+let memo = null; // S.items et S.chapters sont remplacés (jamais modifiés) quand la base change : la référence suffit
 function chapterList() {
   const S = C.S, m = new Map();
+  if (memo && memo.items === S.items && memo.chapters === S.chapters) return memo.list;
   (S.chapters && S.chapters.length ? S.chapters : []).forEach(c => m.set(c.n, { n: c.n, name: c.name, p: c.p }));
   S.items.forEach(i => { if (i.tut && i.tut.ch && !m.has(i.tut.ch)) m.set(i.tut.ch, { n: i.tut.ch, name: i.tut.name }); });
-  return [...m.values()].sort((a, b) => a.n - b.n).map(c => buildChapter(c, S.items));
+  const list = [...m.values()].sort((a, b) => a.n - b.n).map(c => buildChapter(c, S.items));
+  memo = { items: S.items, chapters: S.chapters, list };
+  return list;
 }
 async function current() {
   const S = C.S, chs = chapterList(), p = await load(), plan = (await C.DB.kvGet('plan')) || {};

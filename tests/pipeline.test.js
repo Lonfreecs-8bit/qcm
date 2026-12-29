@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildChapter, evaluate, schedule, progressOf, topNotions, REVISION_DAYS } from '../pipeline.js';
+import { buildChapter, evaluate, schedule, progressOf, topNotions, REVISION_DAYS, init, focus, dailyHints } from '../pipeline.js';
 
 const mk = (id, ch, src, txt, key = ['A']) => ({ id, src, key, q: 'Parmi les propositions suivantes concernant ' + txt, p: { A: txt + ' grand rond', B: 'subscapulaire tubercule mineur' }, tut: { ch, name: 'Ch' + ch, p: [100 * ch, 100 * ch + 14] } });
 const items = [];
@@ -164,4 +164,16 @@ test('les QCM du TutAnat font une étape dans l\'app (20 QCM, seuil 80 %) sans g
 });
 test('sans base TutAnat, l\'étape reste à saisir à la main', () => {
   assert.equal(buildChapter({ n: 10, name: 'Ceinture scapulaire' }, items).steps.find(x => x.id === 'tut').kind, 'self');
+});
+
+test('notions : un QCM n\'est découpé qu\'une fois, et une base remplacée est bien reprise', async () => {
+  let reads = 0;
+  const its = items.map(i => ({ ...i, get q() { reads++; return i.q; } })), S = { items: its, chapters: [], settings: { examDate: '2027-01-22' } };
+  const pipe = { chapters: { 10: { start: Date.now(), steps: {} } } };
+  init({ S, DB: { kvGet: async k => (k === 'pipe' ? pipe : null) } });
+  await focus(); await focus();
+  assert.equal(reads, its.length);
+  assert.ok((await dailyHints()).reserved.has('a0'));
+  S.items = items.filter(i => i.id !== 'a0');
+  assert.ok(!(await dailyHints()).reserved.has('a0'));
 });
