@@ -2,6 +2,7 @@
 // Un code de synchro (20 caractères) est saisi sur chaque appareil. Il ne quitte jamais l'appareil : on en tire, par PBKDF2,
 // une clé AES-GCM, un identifiant de boîte anonyme et un jeton d'écriture. Le serveur ne voit que l'identifiant et des données illisibles.
 // Chaque synchro : on récupère la dernière version, on la fusionne avec la nôtre (sans doublon, sans rien perdre), et on renvoie le résultat.
+// Les thèmes perso (images de plusieurs Mo) ont leur propre copie, transférée seulement quand un thème change ; la copie principale n'en garde que la signature (themeSig).
 // Les suppressions sont mémorisées (« pierres tombales ») pour qu'une session supprimée sur un appareil ne revienne pas depuis l'autre.
 import { mergePurchases, mergeCustom } from './themes.js';
 import { mergeNote } from './study.js';
@@ -77,10 +78,11 @@ export const init = ctx => { C = ctx; };
 const Z = { st: null, keys: null, running: null, timer: 0 };
 export async function state() { if (!Z.st) Z.st = (await C.DB.kvGet('syncState')) || { on: false }; return Z.st; }
 async function saveState(p) { Z.st = { ...(await state()), ...p }; await C.DB.kvSet('syncState', Z.st); C.onState && C.onState(Z.st); }
-async function keys() { const st = await state(); if (!st.on || !st.code) return null; if (!Z.keys || Z.keys.code !== st.code) Z.keys = { code: st.code, ...(await deriveKeys(st.code)) }; return Z.keys; }
-export async function enable(code) { if (!validCode(code)) throw new Error('code'); Z.keys = null; await saveState({ on: true, code: normCode(code), rev: 0, last: 0, error: null }); return syncNow(true); }
+async function keys() { const st = await state(); if (!st.on || !st.code) return null; if (!Z.keys || Z.keys.code !== st.code) { const d = await deriveKeys(st.code); Z.keys = { code: st.code, ...d, themeBox: hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(d.box + ':themes'))) }; } return Z.keys; }
+const themeSig = l => l.map(t => t.id + ':' + t.updatedTs).sort().join();
+export async function enable(code) { if (!validCode(code)) throw new Error('code'); Z.keys = null; await saveState({ on: true, code: normCode(code), rev: 0, last: 0, themeSize: 0, error: null }); return syncNow(true); }
 export async function disable() { Z.keys = null; await saveState({ on: false, code: null, rev: 0, error: null }); }
-export async function eraseRemote() { const k = await keys(); if (!k) return; await C.rpc('qcm_sync_delete', { p_box: k.box, p_auth: k.auth }); await saveState({ rev: 0 }); }
+export async function eraseRemote() { const k = await keys(); if (!k) return; for (const b of [k.box, k.themeBox]) await C.rpc('qcm_sync_delete', { p_box: b, p_auth: k.auth }); await saveState({ rev: 0 }); }
 // Suppressions à propager.
 export async function tomb(patch) {
   const t = (await C.DB.kvGet('syncTomb')) || { sessions: [], attempts: [], resetTs: 0 };
@@ -144,15 +146,28 @@ async function run(first) {
     const k = await keys();
     for (let attempt = 0; attempt < 4; attempt++) {
       const remote = await C.rpc('qcm_sync_get', { p_box: k.box, p_auth: k.auth }, 20000);
-      let theirs = null; if (remote && remote.blob) theirs = await open(remote.blob, k.key);
-      const local = await snapshot(); // lu après le déchiffrement (long), pour ne rien manquer de ce qui est fait entre-temps
-      const merged = merge(local, theirs);
+      const main = remote && remote.blob ? await open(remote.blob, k.key) : null, sigIn = (main && main.themeSig) || '', legacy = (main && main.customThemes) || []; // legacy : thèmes écrits par une version de l'app d'avant la copie à part
+      let local = await snapshot(), tr = null, there = []; // lu après le déchiffrement (long), pour ne rien manquer de ce qui est fait entre-temps
+      if (themeSig(mergeCustom(local.customThemes, legacy)) !== sigIn) {
+        tr = (await C.rpc('qcm_sync_get', { p_box: k.themeBox, p_auth: k.auth }, 20000)) || {};
+        if (tr.blob) { there = await open(tr.blob, k.key); await saveState({ themeSize: tr.blob.length }); }
+        local = await snapshot();
+      }
+      const theirs = { ...main, customThemes: tr ? mergeCustom(there, legacy) : local.customThemes };
+      const merged = merge(local, theirs), sig = themeSig(merged.customThemes);
       const changed = await apply(local, merged);
-      if (theirs && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
-      const blob = await seal(merged, k.key);
+      if (tr && sig !== themeSig(there)) { // avant la copie principale : sa signature ne doit jamais annoncer des thèmes pas encore envoyés
+        const tb = await seal(merged.customThemes, k.key);
+        if (tb.length > LIMIT_CHARS) { await saveState({ size: tb.length }); throw new Error('too_big'); }
+        const r = await C.rpc('qcm_sync_put', { p_box: k.themeBox, p_auth: k.auth, p_rev: tr.rev || 0, p_blob: tb }, 30000);
+        if (!r || !r.ok) continue;
+        await saveState({ themeSize: tb.length });
+      }
+      if (main && sig === sigIn && digest(merge(theirs, merged)) === digest(theirs) && digest(theirs) === digest(merged)) { await saveState({ rev: remote.rev, last: Date.now(), error: null }); return { ok: true, changed }; }
+      const blob = await seal({ ...merged, customThemes: [], themeSig: sig }, k.key);
       if (blob.length > LIMIT_CHARS) { await saveState({ size: blob.length }); throw new Error('too_big'); } // inutile d'envoyer : le serveur refuserait (16 Mo)
       const r = await C.rpc('qcm_sync_put', { p_box: k.box, p_auth: k.auth, p_rev: remote ? remote.rev || 0 : 0, p_blob: blob }, 30000);
-      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null, size: blob.length }); return { ok: true, changed }; }
+      if (r && r.ok) { await saveState({ rev: r.rev, last: Date.now(), error: null, size: Math.max(blob.length, (await state()).themeSize || 0) }); return { ok: true, changed }; }
       // quelqu'un a écrit entre-temps : on recommence avec la nouvelle version
     }
     await saveState({ error: 'busy' }); return { ok: false };

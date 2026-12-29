@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "sync.js": {
-    "mtime": 1798535641.6591609,
-    "seen": 1798535915.595454,
-    "ast_hash": "fcbd02e92cfe3b1c2f5e5ff1e184fee0",
+    "mtime": 1798536983.8339958,
+    "seen": 1798537039.4971383,
+    "ast_hash": "cc29fb08cd9e51efd6f505bc20cbb11e",
     "semantic_hash": ""
   },
   "tests/anim.test.js": {
@@ -756,9 +756,9 @@
     "semantic_hash": ""
   },
   "tests/sync-run.test.js": {
-    "mtime": 1798535641.6657062,
-    "seen": 1798535915.5954947,
-    "ast_hash": "dfa65f365bfa8ee0957d6b8a38d653cd",
+    "mtime": 1798536982.2974317,
+    "seen": 1798537039.4971778,
+    "ast_hash": "5225658a179c5b8f0fe108c2cbcf26aa",
     "semantic_hash": ""
   },
   "docs/PLAN-CORRECTIFS-MAJEURS.md": {
