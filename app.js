@@ -1919,8 +1919,8 @@ window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (document.hidden) { if (S.syncSt && S.syncSt.on) Sync.syncNow(); } else { applyFreezes().catch(() => {}); refreshBrain(); refreshMarket(); Cloud.scheduleSync(800); updateAppBadge(); checkQuests(); if (S.syncSt && S.syncSt.on) Sync.schedule(1500); } });
   addEventListener('pagehide', () => markPause(true));
   Cloud.scheduleSync(1500);
-  appReady(); Learn.warmIndex(); updateAppBadge();
-  S.syncSt = await Sync.state(); updateFoot();
+  S.syncSt = await Sync.state(); // avant l'affichage : sinon Réglages propose de créer un code alors que l'appareil est relié
+  appReady(); Learn.warmIndex(); updateAppBadge(); updateFoot();
   if (S.syncSt.on) Sync.schedule(2500);
   setInterval(() => { if (S.syncSt && S.syncSt.on && !document.hidden) Sync.schedule(0); }, 5 * 60000);
   setInterval(() => { if (Cloud.me() && !document.hidden) Cloud.scheduleSync(0); }, 5 * 60000); // temps de jeu envoyé au groupe régulièrement

@@ -1,7 +1,7 @@
 # Graph Report - qcm  (2026-12-29)
 
 ## Corpus Check
-- 120 files · ~273,800 words
+- 120 files · ~273,816 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: .woff2 11, (none) 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ad178a3f`
+- Built from commit: `20c06d37`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -435,17 +435,17 @@ Nodes (4): apply(), store(), varsOf(), cssVars()
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `runIntro()` connect `intro-scenes.js` to `app.js`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Why does `me()` connect `group.js` to `app.js`, `market.js`, `cloud.js`, `profile.js`, `db.js`, `call`?**
+  _High betweenness centrality (0.013) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `viewSettings()` (e.g. with `previewBackup()` and `route()`) actually correct?**
   _`viewSettings()` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **Should `loot.js` be split into smaller, more focused modules?**
   _Cohesion score 0.07562008469449485 - nodes in this community are weakly interconnected._
-- **Why does `init()` connect `init` to `shop.js`, `app.js`, `market.js`?**
-  _High betweenness centrality (0.010) - this node is a cross-community bridge._
+- **Why does `route()` connect `viewQuestion` to `loot.js`, `anim.js`, `app.js`, `sync.js`, `layers.js`, `focus.js`, `train.js`, `pipeline.js`, `study.js`, `route`, `comboui.js`, `viewHome`, `history.js`, `viewSettings`, `group.js`, `view`, `renderPanel`, `react`, `guideui.js`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `viewHome()` (e.g. with `route()` and `previewBase()`) actually correct?**
   _`viewHome()` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `bgfx.js` be split into smaller, more focused modules?**
   _Cohesion score 0.05920444033302498 - nodes in this community are weakly interconnected._
-- **Why does `load()` connect `viewSettings` to `shop.js`, `app.js`, `sync.js`, `reports.js`, `profile.js`, `doudou-brain.js`, `updateFoot`, `playtime.js`, `learn.js`, `route`, `comboui.js`, `record`, `colorui.js`, `events.js`, `gamify.js`, `db.js`, `shopx.js`, `4. Tâches`?**
-  _High betweenness centrality (0.010) - this node is a cross-community bridge._
+- **Why does `v10 : état d'avancement (mis à jour le 2026-12-02 à 07:56)` connect `paletteTab` to `sync.js`, `cloud.js`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
